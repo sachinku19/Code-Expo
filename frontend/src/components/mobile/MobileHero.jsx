@@ -1,7 +1,11 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowRight, Compass } from "lucide-react";
+import {
+  ArrowRight,
+  ChevronRight,
+  Layers
+} from "lucide-react";
 import "./MobileHero.css";
 
 export default function MobileHero({ user, totalUser }) {
@@ -23,56 +27,93 @@ export default function MobileHero({ user, totalUser }) {
   };
 
   return (
-    <section className="mobile-hero-section" id="hero">
+    <section className="mobile-hero-section" id="hero" aria-labelledby="mobile-hero-title">
+      {/* Subtle atmospheric grid & radial glow */}
+      <div className="mobile-hero-backdrop" aria-hidden="true">
+        <div className="mobile-hero-glow amber" />
+        <div className="mobile-hero-glow indigo" />
+        <div className="mobile-hero-dot-grid" />
+      </div>
+
       <div className="mobile-hero-container">
-        {/* Status Badge (Exact desktop text) */}
-        <motion.div
+        {/* Live Presence Pill */}
+        <motion.button
+          type="button"
           className="mobile-hero-badge"
-          initial={{ opacity: 0, y: 15 }}
+          onClick={handlePrimaryClick}
+          initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
+          transition={{ duration: 0.35 }}
         >
           <span className="badge-pulse-dot" />
           <span className="badge-text">
-            {totalUser > 0 ? `${totalUser} developers online coding right now` : "Developers hub online"}
+            {totalUser > 0
+              ? `${totalUser} ${totalUser === 1 ? "developer" : "developers"} coding live`
+              : "Multiplayer dev hub online"}
           </span>
-        </motion.div>
+          <ChevronRight size={13} className="badge-arrow" />
+        </motion.button>
 
-        {/* Hero Title (Exact desktop title) */}
+        {/* Expressive Display Headline */}
         <motion.h1
+          id="mobile-hero-title"
           className="mobile-hero-title"
-          initial={{ opacity: 0, y: 15 }}
+          initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.1 }}
+          transition={{ duration: 0.4, delay: 0.08 }}
         >
-          Where developers collaborate, code, and share in real time.
+          Where <span className="mobile-hero-highlight">developers</span> code &amp; ship live.
         </motion.h1>
 
-        {/* Hero Subtitle (Exact desktop subtitle) */}
+        {/* Crisp Editorial Subtitle */}
         <motion.p
           className="mobile-hero-subtitle"
-          initial={{ opacity: 0, y: 15 }}
+          initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.2 }}
+          transition={{ duration: 0.4, delay: 0.16 }}
         >
-          A professional multiplayer editor with integrated audio/video rooms, shared whiteboards, AI pair programming, and developer profiles.
+          Real-time multiplayer IDE with cloud runtimes, HD voice rooms, and Expo AI.
         </motion.p>
 
-        {/* Hero CTAs (Exact desktop labels) */}
+        {/* Native-App Action Dock */}
         <motion.div
           className="mobile-hero-actions"
-          initial={{ opacity: 0, y: 15 }}
+          initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.3 }}
+          transition={{ duration: 0.4, delay: 0.24 }}
         >
-          <button className="mobile-hero-btn primary" onClick={handlePrimaryClick}>
-            <span>{user ? "Go to Dashboard" : "Create Workspace"}</span>
-            <ArrowRight size={16} />
-          </button>
+          <div className="mobile-hero-btn-row">
+            <button
+              type="button"
+              className="mobile-hero-btn primary"
+              onClick={handlePrimaryClick}
+            >
+              <span>{user ? "Dashboard" : "Get Started"}</span>
+              <ArrowRight size={15} strokeWidth={2.4} />
+            </button>
 
-          <button className="mobile-hero-btn secondary" onClick={handleSecondaryClick}>
-            <span>Explore Live Workspace</span>
-          </button>
+            <button
+              type="button"
+              className="mobile-hero-btn secondary"
+              onClick={handleSecondaryClick}
+            >
+              <Layers size={14} className="secondary-btn-icon" />
+              <span>Live Sandbox</span>
+            </button>
+          </div>
+
+          {!user && (
+            <div className="mobile-hero-signin-row">
+              <span>Already have an account?</span>
+              <button
+                type="button"
+                className="mobile-hero-signin-link"
+                onClick={() => navigate("/login")}
+              >
+                Sign In
+              </button>
+            </div>
+          )}
         </motion.div>
       </div>
     </section>

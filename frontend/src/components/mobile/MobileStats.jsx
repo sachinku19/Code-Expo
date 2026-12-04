@@ -3,9 +3,15 @@ import { motion, useInView } from "framer-motion";
 import { Users, DoorOpen, Terminal, Bot, MessageSquare, Globe } from "lucide-react";
 import "./MobileStats.css";
 
+const formatCompact = (val, suffix = "+") => {
+  if (val >= 1000000) return `${(val / 1000000).toFixed(1)}M${suffix}`;
+  if (val >= 1000) return `${(val / 1000).toFixed(1)}K${suffix}`;
+  return `${val}${suffix}`;
+};
+
 export default function MobileStats({ dbStats, totalUser }) {
   const ref = useRef(null);
-  const isInView = useInView(ref, { once: true, margin: "-50px" });
+  const isInView = useInView(ref, { once: true, amount: 0.15 });
 
   const devCount = totalUser || dbStats?.developers || 0;
   const roomCount = dbStats?.rooms || 0;
@@ -18,60 +24,54 @@ export default function MobileStats({ dbStats, totalUser }) {
     {
       id: "developers",
       label: "Developers",
+      trend: "Active",
       target: devCount,
-      prefix: "",
-      suffix: "+",
-      formatValue: (val) => (val >= 1000000 ? (val / 1000000).toFixed(1) + "M+" : val >= 1000 ? (val / 1000).toFixed(1) + "K+" : val + "+"),
+      formatValue: (val) => formatCompact(val, "+"),
       icon: Users,
-      color: "#2563eb"
+      color: "#f59e0b"
     },
     {
       id: "rooms",
       label: "Active Rooms",
+      trend: "Live",
+      isLive: true,
       target: roomCount,
-      prefix: "",
-      suffix: "+",
-      formatValue: (val) => (val >= 1000000 ? (val / 1000000).toFixed(1) + "M+" : val >= 1000 ? (val / 1000).toFixed(1) + "K+" : val + "+"),
+      formatValue: (val) => formatCompact(val, "+"),
       icon: DoorOpen,
-      color: "#7c3aed"
+      color: "#8b5cf6"
     },
     {
       id: "executions",
       label: "Executions",
+      trend: "99.9%",
       target: execCount,
-      prefix: "",
-      suffix: "+",
-      isLarge: true,
-      formatValue: (val) => (val >= 1000000 ? (val / 1000000).toFixed(1) + "M+" : val >= 1000 ? (val / 1000).toFixed(1) + "K+" : val + "+"),
+      formatValue: (val) => formatCompact(val, "+"),
       icon: Terminal,
       color: "#10b981"
     },
     {
       id: "aiSessions",
       label: "AI Sessions",
+      trend: "Expo AI",
       target: aiCount,
-      prefix: "",
-      suffix: "+",
-      formatValue: (val) => (val >= 1000000 ? (val / 1000000).toFixed(1) + "M+" : val >= 1000 ? (val / 1000).toFixed(1) + "K+" : val + "+"),
+      formatValue: (val) => formatCompact(val, "+"),
       icon: Bot,
       color: "#ec4899"
     },
     {
       id: "messages",
       label: "Messages Sent",
+      trend: "Realtime",
       target: msgCount,
-      prefix: "",
-      suffix: "+",
-      formatValue: (val) => (val >= 1000000 ? (val / 1000000).toFixed(1) + "M+" : val >= 1000 ? (val / 1000).toFixed(1) + "K+" : val + "+"),
+      formatValue: (val) => formatCompact(val, "+"),
       icon: MessageSquare,
-      color: "#f59e0b"
+      color: "#3b82f6"
     },
     {
       id: "countries",
       label: "Countries",
+      trend: "Global",
       target: countryCount,
-      prefix: "",
-      suffix: "",
       formatValue: (val) => val.toString(),
       icon: Globe,
       color: "#06b6d4"
@@ -79,33 +79,41 @@ export default function MobileStats({ dbStats, totalUser }) {
   ];
 
   return (
-    <section className="mobile-stats-section" ref={ref}>
+    <motion.section
+      className="mobile-stats-section"
+      ref={ref}
+      initial={{ opacity: 0, y: 24 }}
+      animate={isInView ? { opacity: 1, y: 0 } : {}}
+      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+    >
       <div className="mobile-stats-header">
         <span className="mobile-section-tag">LIVE PLATFORM METRICS</span>
         <h2 className="mobile-stats-title">Empowering Global Developers</h2>
+        <p className="mobile-stats-subtitle">
+          Real-time collaboration telemetry across the network
+        </p>
       </div>
 
-      {/* 2-Column Grid */}
+      {/* Balanced 2-Column Grid */}
       <div className="mobile-stats-grid">
         {statsData.map((stat, idx) => (
           <StatCard key={stat.id} stat={stat} index={idx} isInView={isInView} />
         ))}
       </div>
-    </section>
+    </motion.section>
   );
 }
 
 function StatCard({ stat, index, isInView }) {
   const [count, setCount] = useState(0);
-  const [ripple, setRipple] = useState(false);
   const Icon = stat.icon;
 
   useEffect(() => {
     if (!isInView) return;
 
     let start = 0;
-    const duration = 1500; // 1.5s animation
-    const steps = 30;
+    const duration = 1200;
+    const steps = 28;
     const stepTime = duration / steps;
     const increment = stat.target / steps;
 
@@ -122,33 +130,45 @@ function StatCard({ stat, index, isInView }) {
     return () => clearInterval(timer);
   }, [isInView, stat.target]);
 
-  const handleTouch = () => {
-    setRipple(true);
-    setTimeout(() => setRipple(false), 500);
-  };
-
-  const displayVal = stat.formatValue
-    ? stat.formatValue(count)
-    : count >= 1000
-    ? (count / 1000).toFixed(0) + "K" + stat.suffix
-    : count + stat.suffix;
+  const displayVal = stat.formatValue(count);
 
   return (
     <motion.div
-      className={`mobile-stat-card ${ripple ? "ripple-active" : ""}`}
+      className="mobile-stat-card"
+      style={{ "--stat-accent": stat.color }}
       initial={{ opacity: 0, y: 20 }}
       animate={isInView ? { opacity: 1, y: 0 } : {}}
-      transition={{ duration: 0.4, delay: index * 0.08 }}
-      onClick={handleTouch}
-      onTouchStart={handleTouch}
+      transition={{
+        duration: 0.45,
+        delay: index * 0.06,
+        ease: [0.16, 1, 0.3, 1]
+      }}
+      whileTap={{ scale: 0.97 }}
     >
       <div className="stat-card-glow" style={{ background: stat.color }} />
-      <div className="stat-icon-badge" style={{ color: stat.color, backgroundColor: `${stat.color}15` }}>
-        <Icon size={18} />
+
+      <div className="stat-card-top">
+        <div
+          className="stat-icon-badge"
+          style={{
+            color: stat.color,
+            backgroundColor: `${stat.color}18`,
+            borderColor: `${stat.color}30`
+          }}
+        >
+          <Icon size={17} />
+        </div>
+
+        <span className={`stat-trend-tag ${stat.isLive ? "is-live" : ""}`}>
+          {stat.isLive && <span className="stat-live-dot" />}
+          {stat.trend}
+        </span>
       </div>
 
-      <div className="stat-value">{displayVal}</div>
-      <div className="stat-label">{stat.label}</div>
+      <div className="stat-card-bottom">
+        <div className="stat-value">{displayVal}</div>
+        <div className="stat-label">{stat.label}</div>
+      </div>
     </motion.div>
   );
 }

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CodeExpo</string>
+    <string name="title_activity_main">CodeExpo</string>
+    <string name="package_name">com.codeexpo.app</string>
+    <string name="custom_url_scheme">com.codeexpo.app</string>
+</resources>

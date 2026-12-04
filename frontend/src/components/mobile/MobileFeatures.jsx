@@ -7,68 +7,76 @@ import {
   Compass,
   MicOff,
   Heart,
-  MessageCircle,
-  Lock,
-  Mic,
-  PhoneOff
+  MessageCircle
 } from "lucide-react";
 import "./MobileFeatures.css";
 
 export default function MobileFeatures() {
   return (
-    <section className="mobile-features-section" id="features">
-      {/* Section Header (Exact desktop text) */}
+    <motion.section
+      className="mobile-features-section"
+      id="features"
+      initial={{ opacity: 0, y: 24 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.15 }}
+      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+    >
+      {/* Section Header */}
       <div className="mobile-features-header">
-        <span className="mobile-section-tag">Value Proposition</span>
+        <span className="mobile-section-tag">VALUE PROPOSITION</span>
         <h2 className="mobile-features-title">Built for developer productivity.</h2>
         <p className="mobile-features-sub">
-          All the tools you need to pair program, debug, share knowledge, and build your digital footprint in one unified interface.
+          Pair program, sketch architecture, and connect with developers in one unified workspace.
         </p>
       </div>
 
-      {/* Feature Cards Stack */}
-      <div className="features-stack">
-        {/* Card 1: Real-time Document Synchronization */}
+      {/* 2-Column Ordinary Grid (2 Boxes Per Row) */}
+      <div className="features-grid-2col">
+        {/* Box 1: Real-time Sync */}
         <motion.div
           className="mobile-feature-card"
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 18 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.4 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.4, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
         >
-          <div className="feature-card-header">
-            <div className="feature-icon-badge blue">
-              <Code size={18} />
+          <div className="feature-card-body">
+            <div className="feature-card-top">
+              <div className="feature-icon-badge blue">
+                <Code size={16} />
+              </div>
+              <span className="feature-chip">CRDT</span>
             </div>
-            <h3 className="feature-card-title">Real-time Document Synchronization</h3>
+            <h3 className="feature-card-title">Real-time Sync</h3>
+            <p className="feature-card-desc">
+              Conflict-free simultaneous editing with zero latency.
+            </p>
           </div>
-          <p className="feature-card-desc">
-            Collaborate instantly with zero latency using advanced Conflict-free Replicated Data Types (CRDTs). Experience conflict-free simultaneous editing in any language.
-          </p>
           <div className="mini-graphic code-sync-box">
-            <pre style={{ margin: 0, fontFamily: "monospace", fontSize: "11px", color: "#3b82f6" }}>
-              {`// Syncing thread...\nyDoc.getText('monaco')\n  .insert(0, '// Start collaboration');`}
-            </pre>
+            <code>yDoc.getText('monaco')</code>
           </div>
         </motion.div>
 
-        {/* Card 2: Integrated Calls */}
+        {/* Box 2: Integrated Calls */}
         <motion.div
           className="mobile-feature-card"
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 18 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.4, delay: 0.1 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.4, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
         >
-          <div className="feature-card-header">
-            <div className="feature-icon-badge purple">
-              <Video size={18} />
+          <div className="feature-card-body">
+            <div className="feature-card-top">
+              <div className="feature-icon-badge purple">
+                <Video size={16} />
+              </div>
+              <span className="feature-chip">WebRTC</span>
             </div>
             <h3 className="feature-card-title">Integrated Calls</h3>
+            <p className="feature-card-desc">
+              HD audio &amp; video rooms right inside your session.
+            </p>
           </div>
-          <p className="feature-card-desc">
-            No need to switch to Zoom or Slack. Start audio and video calls directly within your coding session.
-          </p>
           <div className="mini-graphic calls-box">
             <div className="call-feed-row">
               <div className="mini-feed-item">
@@ -85,81 +93,70 @@ export default function MobileFeatures() {
                   alt="Aman"
                   className="feed-avatar"
                 />
-                <span className="feed-name">Aman</span>
                 <MicOff size={10} className="mute-icon" />
               </div>
             </div>
           </div>
         </motion.div>
 
-        {/* Card 3: Shared Whiteboard */}
+        {/* Box 3: Shared Whiteboard */}
         <motion.div
           className="mobile-feature-card"
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 18 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.4, delay: 0.2 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.4, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
         >
-          <div className="feature-card-header">
-            <div className="feature-icon-badge emerald">
-              <Layout size={18} />
+          <div className="feature-card-body">
+            <div className="feature-card-top">
+              <div className="feature-icon-badge emerald">
+                <Layout size={16} />
+              </div>
+              <span className="feature-chip">Canvas</span>
             </div>
             <h3 className="feature-card-title">Shared Whiteboard</h3>
+            <p className="feature-card-desc">
+              Sketch system flows and UI layouts together live.
+            </p>
           </div>
-          <p className="feature-card-desc">
-            Sketch architecture diagrams, lay out system flows, and brainstorm UI layouts with multiplayer drawing canvas tools.
-          </p>
           <div className="mini-graphic whiteboard-box">
             <div className="whiteboard-diagram">
-              <span className="wb-box">Client App</span>
+              <span className="wb-box">App</span>
               <span className="wb-arrow">→</span>
-              <span className="wb-box gateway">API Gateway</span>
+              <span className="wb-box">API</span>
               <span className="wb-arrow">→</span>
-              <span className="wb-box db">Postgres</span>
+              <span className="wb-box">DB</span>
             </div>
           </div>
         </motion.div>
 
-        {/* Card 4: Developer Social Space */}
+        {/* Box 4: Developer Social */}
         <motion.div
           className="mobile-feature-card"
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 18 }}
           whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.4, delay: 0.3 }}
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.4, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
         >
-          <div className="feature-card-header">
-            <div className="feature-icon-badge amber">
-              <Compass size={18} />
-            </div>
-            <h3 className="feature-card-title">Developer Social Space</h3>
-          </div>
-          <p className="feature-card-desc">
-            Post code snippets, share engineering notes, build your follower base, and connect with other developers globally.
-          </p>
-          <div className="feed-post-preview">
-            <div className="post-header-mini">
-              <img
-                src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=60&h=60&q=80"
-                alt="Sachin"
-                className="post-avatar"
-              />
-              <div>
-                <span className="post-user-name">Sachin Kumar</span>
-                <span className="post-handle">@sachin_codes</span>
+          <div className="feature-card-body">
+            <div className="feature-card-top">
+              <div className="feature-icon-badge amber">
+                <Compass size={16} />
               </div>
+              <span className="feature-chip">Network</span>
             </div>
-            <p className="post-text">
-              Optimized the collaborative canvas component using matrix coordinates. Sync rates are up 40%! ⚡
+            <h3 className="feature-card-title">Developer Social</h3>
+            <p className="feature-card-desc">
+              Share code snippets and grow your dev profile.
             </p>
-            <div className="post-stats">
-              <span><Heart size={11} /> 42 likes</span>
-              <span><MessageCircle size={11} /> 8 comments</span>
-              <span className="tag">#react</span>
-            </div>
+          </div>
+          <div className="mini-graphic post-stats">
+            <span><Heart size={10} /> 42</span>
+            <span><MessageCircle size={10} /> 8</span>
+            <span className="tag">#react</span>
           </div>
         </motion.div>
       </div>
-    </section>
+    </motion.section>
   );
 }

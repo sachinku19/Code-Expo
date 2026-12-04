@@ -1,23 +1,43 @@
 /* Mobile Landing Page Root Styles */
 .mobile-landing-root {
+  --mob-bg: #09090b;
+  --mob-surface: rgba(20, 20, 25, 0.85);
+  --mob-surface-elevated: rgba(24, 24, 31, 0.92);
+  --mob-border: rgba(255, 255, 255, 0.08);
+  --mob-text: #fafafa;
+  --mob-text-muted: #a1a1aa;
+  --mob-accent: #f59e0b;
+  --mob-accent-strong: #fbbf24;
   width: 100%;
   min-height: 100vh;
-  background-color: #09090b;
-  color: #fafafa;
-  font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  min-height: 100dvh;
+  background-color: var(--mob-bg);
+  color: var(--mob-text);
+  font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
-  line-height: 1.6;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  line-height: 1.55;
   overflow-x: hidden;
   position: relative;
   box-sizing: border-box;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 
 :root[data-theme-mode="light"] .mobile-landing-root,
 body.light .mobile-landing-root,
 .mobile-landing-root.light-theme {
-  background-color: #f8fafc;
-  color: #0f172a;
+  --mob-bg: #f8fafc;
+  --mob-surface: rgba(255, 255, 255, 0.92);
+  --mob-surface-elevated: #ffffff;
+  --mob-border: rgba(15, 23, 42, 0.09);
+  --mob-text: #0f172a;
+  --mob-text-muted: #475569;
+  --mob-accent: #d97706;
+  --mob-accent-strong: #f59e0b;
+  background-color: var(--mob-bg);
+  color: var(--mob-text);
 }
 
 .mobile-landing-main {

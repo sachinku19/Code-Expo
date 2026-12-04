@@ -55,7 +55,7 @@ export default function MobileNavbar({ user, theme, toggleTheme }) {
     <>
       <header className={`mobile-nav-header ${!isVisible ? "mobile-nav-hidden" : ""}`}>
         <div className="mobile-nav-container">
-          {/* Left Action Group (Three line option & Theme toggle) */}
+          {/* Left Action Group (Hamburger Menu) */}
           <div className="mobile-nav-left-actions">
             <button
               className="mobile-hamburger-btn"
@@ -63,18 +63,6 @@ export default function MobileNavbar({ user, theme, toggleTheme }) {
               aria-label="Open Navigation Menu"
             >
               <Menu className="icon-menu" size={20} />
-            </button>
-
-            <button
-              className="mobile-icon-btn"
-              onClick={toggleTheme}
-              aria-label="Toggle theme"
-            >
-              {theme === "dark" ? (
-                <Sun className="icon-theme sun" size={18} />
-              ) : (
-                <Moon className="icon-theme moon" size={18} />
-              )}
             </button>
           </div>
 
