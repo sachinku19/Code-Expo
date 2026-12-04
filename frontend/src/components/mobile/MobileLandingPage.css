@@ -47,3 +47,8 @@ body.light .mobile-landing-root,
   box-sizing: border-box;
   overflow-x: hidden;
 }
+
+.mobile-landing-root,
+.mobile-landing-root * {
+  -webkit-tap-highlight-color: transparent;
+}
