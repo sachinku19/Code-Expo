@@ -6163,3 +6163,159 @@
 :is(.light, body.light, html.light, [data-theme-mode="light"], [data-theme="light"], .light-theme, .light-mode) .candidate-info .cand-bio {
   color: #64748b;
 }
+
+/* ==========================================================================
+   MOBILE-ONLY DIRECT MESSAGES LAYOUT POLISH (<= 768px)
+   ========================================================================== */
+@media (max-width: 768px) {
+  .messages-section-wrapper,
+  .ce-direct-messages-layout {
+    height: calc(100dvh - 64px) !important;
+    border-radius: 0 !important;
+    border: none !important;
+  }
+
+  .conversations-header {
+    padding: 14px 14px 12px !important;
+  }
+
+  .conversations-header .header-top {
+    gap: 8px !important;
+  }
+
+  .conversations-header .panel-title {
+    font-size: 1.2rem !important;
+  }
+
+  .header-action-buttons {
+    gap: 6px !important;
+  }
+
+  .new-message-amber-btn,
+  .new-group-amber-btn {
+    padding: 7px 10px !important;
+    border-radius: 10px !important;
+    font-size: 0.76rem !important;
+    white-space: nowrap !important;
+  }
+
+  .conversations-search-row {
+    gap: 8px !important;
+    margin-top: 10px !important;
+  }
+
+  .conversations-search-container {
+    border-radius: 12px !important;
+    padding: 8px 12px !important;
+  }
+
+  .conversations-search-input,
+  .conversations-search-input:focus,
+  .conversations-search-input:focus-visible {
+    outline: none !important;
+    outline-offset: 0 !important;
+    box-shadow: none !important;
+    font-size: 0.85rem !important;
+  }
+
+  .conversations-filter-btn {
+    width: 38px !important;
+    height: 38px !important;
+    border-radius: 10px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .conversations-subtabs-row {
+    margin-top: 10px !important;
+    border-radius: 12px !important;
+    padding: 3px !important;
+  }
+
+  .conversations-subtab-pill {
+    font-size: 0.74rem !important;
+    padding: 7px 4px !important;
+    white-space: nowrap !important;
+  }
+
+  .conversations-list {
+    padding: 8px 10px !important;
+    gap: 4px !important;
+    scrollbar-width: none !important;
+  }
+
+  .conversations-list::-webkit-scrollbar {
+    display: none !important;
+  }
+
+  .conversation-item {
+    padding: 10px 12px !important;
+    border-radius: 12px !important;
+    gap: 10px !important;
+  }
+
+  .chat-header {
+    padding: 8px 10px !important;
+    gap: 8px !important;
+  }
+
+  .chat-message-board {
+    padding: 10px 8px !important;
+    gap: 10px !important;
+    scrollbar-width: none !important;
+  }
+
+  .chat-message-board::-webkit-scrollbar {
+    display: none !important;
+  }
+
+  .message-bubble-container {
+    max-width: 82% !important;
+    gap: 6px !important;
+  }
+
+  .chat-back-btn {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 10px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .header-user-info {
+    min-width: 0 !important;
+    flex: 1 !important;
+    gap: 8px !important;
+  }
+
+  .chat-header-actions {
+    gap: 4px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .chat-action-icon-btn {
+    width: 32px !important;
+    height: 32px !important;
+    border-radius: 9px !important;
+  }
+
+  .chat-input-container {
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .chat-input-card {
+    border-radius: 16px !important;
+    padding: 6px 8px !important;
+    gap: 6px !important;
+  }
+
+  .chat-input-card textarea,
+  .chat-input-card input,
+  .chat-input-card textarea:focus,
+  .chat-input-card textarea:focus-visible,
+  .chat-input-card input:focus,
+  .chat-input-card input:focus-visible {
+    outline: none !important;
+    outline-offset: 0 !important;
+    box-shadow: none !important;
+    font-size: 0.88rem !important;
+  }
+}

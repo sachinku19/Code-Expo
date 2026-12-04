@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, startTransition } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
@@ -128,6 +128,8 @@ export default function MainLayout({
   const displayRank = userRank !== "Junior Coder" ? userRank : (user?.title || "Developer");
 
   const handleConfirmNavigate = async (path) => {
+    const currentFull = `${location.pathname}${location.search}`;
+    if (path === currentFull) return;
     if (location.pathname.startsWith("/editor/")) {
       if (path !== location.pathname && !path.startsWith(location.pathname + "?") && !path.startsWith(location.pathname + "#")) {
         const confirmExit = await window.showConfirm(
@@ -138,7 +140,9 @@ export default function MainLayout({
         if (!confirmExit) return;
       }
     }
-    navigate(path);
+    startTransition(() => {
+      navigate(path);
+    });
   };
   const isRoomActive = roomId && roomId !== "default";
 
@@ -930,7 +934,6 @@ export default function MainLayout({
   }, [location]);
 
   const handleMenuClick = (item) => {
-    setIsDrawerOpen(false);
     setLocalActiveItem(item.id);
     if (item.id === "messages") {
       fetchUnreadMessageCount();
@@ -1375,20 +1378,19 @@ export default function MainLayout({
       <button
         key={item.id}
         onClick={() => {
-          setIsDrawerOpen(false);
           handleMenuClick(item);
         }}
         className={`drawer-nav-btn ${isSubItem ? "drawer-nav-sub-btn" : ""} ${isActive ? "active" : ""}`}
       >
         <div className="drawer-nav-icon-wrapper">
           <Icon size={isSubItem ? 17 : 18} />
+          {badgeCount > 0 && (
+            <span className="sidebar-icon-badge drawer-icon-badge" aria-label={`${badgeCount} unread`}>
+              {displayCount}
+            </span>
+          )}
         </div>
         <span className="btn-label">{item.label}</span>
-        {badgeCount > 0 && (
-          <span className="sidebar-nav-row-badge drawer-row-badge" aria-label={`${badgeCount} unread`}>
-            {displayCount}
-          </span>
-        )}
       </button>
     );
   };
@@ -2055,39 +2057,8 @@ export default function MainLayout({
           </button>
         </div>
 
-        {/* User Profile Card Header inside Drawer */}
-        <div
-          className="drawer-user-card"
-          onClick={() => {
-            setIsDrawerOpen(false);
-            handleConfirmNavigate(user?.username ? `/u/${user.username}` : "/dashboard/profile");
-          }}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              setIsDrawerOpen(false);
-              handleConfirmNavigate(user?.username ? `/u/${user.username}` : "/dashboard/profile");
-            }
-          }}
-        >
-          <div className="drawer-user-avatar">
-            {user?.avatar ? (
-              <img src={user.avatar} alt={user?.username} />
-            ) : (
-              <span>{user?.username?.charAt(0).toUpperCase() || "U"}</span>
-            )}
-          </div>
-          <div className="drawer-user-info">
-            <span className="drawer-username">{user?.username || "Developer"}</span>
-            <span className="drawer-user-rank">Lvl {displayLevel} • {displayRank}</span>
-          </div>
-          <ChevronRight size={16} className="drawer-arrow-icon" />
-        </div>
-
         {/* + Create in Drawer */}
-        <div className="drawer-create-container" style={{ padding: "10px 16px 6px 16px" }}>
+        <div className="drawer-create-container" style={{ padding: "12px 12px 4px 12px" }}>
           <button
             type="button"
             className="drawer-create-btn"
@@ -2125,32 +2096,26 @@ export default function MainLayout({
           </div>
 
           {/* Divider */}
-          <div className="drawer-nav-divider" style={{ height: "1px", background: "var(--ce-border)", margin: "8px 16px" }} />
+          <div className="drawer-nav-divider" style={{ height: "1px", background: "var(--ce-border)", margin: "6px 12px" }} />
 
           {/* Account & Settings */}
           <div className="drawer-nav-section">
             {secondaryNavItems.map(item => renderDrawerNavBtn(item))}
+            <button
+              onClick={() => {
+                handleConfirmNavigate("/dashboard/cp");
+              }}
+              className={`drawer-nav-btn ${activeItem === "cp" ? "active" : ""}`}
+            >
+              <div className="drawer-nav-icon-wrapper">
+                <SquareCode size={18} />
+              </div>
+              <span className="btn-label">MyVerse</span>
+            </button>
           </div>
         </nav>
 
-        {/* Draw MyVerse at the bottom of the drawer menu list */}
-        <div className="drawer-footer-myverse-box" style={{ padding: "0 16px 12px 16px" }}>
-          <button
-            onClick={() => {
-              setIsDrawerOpen(false);
-              handleConfirmNavigate("/dashboard/cp");
-            }}
-            className={`drawer-nav-btn ${activeItem === "cp" ? "active" : ""}`}
-            style={{ width: "100%", justifyContent: "flex-start", gap: "12px" }}
-          >
-            <div className="drawer-nav-icon-wrapper">
-              <SquareCode size={20} />
-            </div>
-            <span className="btn-label">MyVerse</span>
-          </button>
-        </div>
-
-        <div className="drawer-footer" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+        <div className="drawer-footer" style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
           <button
             className="drawer-nav-btn"
             onClick={() => {
@@ -2159,14 +2124,18 @@ export default function MainLayout({
             }}
             style={{ color: "#f59e0b" }}
           >
-            <Star size={20} fill={userRating > 0 ? "#f59e0b" : "transparent"} />
+            <div className="drawer-nav-icon-wrapper">
+              <Star size={18} fill={userRating > 0 ? "#f59e0b" : "transparent"} />
+            </div>
             <span className="btn-label" style={{ fontWeight: 600 }}>Rate Us ★</span>
           </button>
           <button className="drawer-nav-btn" onClick={() => {
             setIsDrawerOpen(false);
             handleLogout();
           }}>
-            <LogOut size={16} />
+            <div className="drawer-nav-icon-wrapper">
+              <LogOut size={18} />
+            </div>
             <span className="btn-label">Logout</span>
           </button>
         </div>

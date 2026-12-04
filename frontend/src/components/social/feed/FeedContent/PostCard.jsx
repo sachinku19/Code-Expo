@@ -817,7 +817,7 @@ export const PostCard = ({
       if (!likersMap.has(id)) {
         const isSelf = id === currentUserId;
         const matched = knownUsersMap.get(id);
-        
+
         let fallbackUsername = matched?.username;
         if (!fallbackUsername) {
           if (isSelf) {
@@ -901,12 +901,12 @@ export const PostCard = ({
               style={{ cursor: "pointer" }}
               onClick={() => onUserClick && onUserClick(authorId)}
             >
-              @{author.username || "developer"}
+              <span className="post-author-handle">@{author.username || "developer"}</span>
               {author.isVerified !== false && (
                 <CheckCircle2 size={15} color="#0a0c10" fill="#f59e0b" style={{ flexShrink: 0 }} />
               )}
             </div>
-            <div style={{ marginTop: "2px" }}>
+            <div className="post-author-subrow" style={{ marginTop: "2px", display: "flex", alignItems: "center", gap: "6px" }}>
               <span
                 className="profile-badge"
                 style={{
@@ -924,6 +924,9 @@ export const PostCard = ({
                 }}
               >
                 {authorTitle}
+              </span>
+              <span className="post-time-stamp post-time-mobile">
+                {formatTime(post.createdAt)}
               </span>
             </div>
           </div>
@@ -1019,64 +1022,64 @@ export const PostCard = ({
                 }}
                 onClick={(e) => e.stopPropagation()}
               >
-                  {isOwner ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowOptionsMenu(false);
-                        onDeletePost && onDeletePost(post._id);
-                      }}
-                      style={{
-                        background: "rgba(239, 68, 68, 0.1)",
-                        border: "none",
-                        borderRadius: "6px",
-                        color: "#ef4444",
-                        padding: "8px 12px",
-                        fontSize: "0.82rem",
-                        fontWeight: "600",
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        width: "100%",
-                        textAlign: "left",
-                        transition: "all 0.2s ease"
-                      }}
-                    >
-                      <Trash2 size={14} color="#ef4444" /> Delete Post
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowOptionsMenu(false);
-                        if (onReportPost) {
-                          onReportPost(post._id, author);
-                        } else if (addToast) {
-                          addToast("Post reported to moderators. Thank you!", "success");
-                        }
-                      }}
-                      style={{
-                        background: "rgba(245, 158, 11, 0.1)",
-                        border: "none",
-                        borderRadius: "6px",
-                        color: "#f59e0b",
-                        padding: "8px 12px",
-                        fontSize: "0.82rem",
-                        fontWeight: "600",
-                        cursor: "pointer",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "8px",
-                        width: "100%",
-                        textAlign: "left",
-                        transition: "all 0.2s ease"
-                      }}
-                    >
-                      <Flag size={14} color="#f59e0b" /> Report Post
-                    </button>
-                  )}
-                </div>
+                {isOwner ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowOptionsMenu(false);
+                      onDeletePost && onDeletePost(post._id);
+                    }}
+                    style={{
+                      background: "rgba(239, 68, 68, 0.1)",
+                      border: "none",
+                      borderRadius: "6px",
+                      color: "#ef4444",
+                      padding: "8px 12px",
+                      fontSize: "0.82rem",
+                      fontWeight: "600",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      width: "100%",
+                      textAlign: "left",
+                      transition: "all 0.2s ease"
+                    }}
+                  >
+                    <Trash2 size={14} color="#ef4444" /> Delete Post
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowOptionsMenu(false);
+                      if (onReportPost) {
+                        onReportPost(post._id, author);
+                      } else if (addToast) {
+                        addToast("Post reported to moderators. Thank you!", "success");
+                      }
+                    }}
+                    style={{
+                      background: "rgba(245, 158, 11, 0.1)",
+                      border: "none",
+                      borderRadius: "6px",
+                      color: "#f59e0b",
+                      padding: "8px 12px",
+                      fontSize: "0.82rem",
+                      fontWeight: "600",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      width: "100%",
+                      textAlign: "left",
+                      transition: "all 0.2s ease"
+                    }}
+                  >
+                    <Flag size={14} color="#f59e0b" /> Report Post
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </div>

@@ -2259,6 +2259,7 @@ function Dashboard() {
     navigate(searchStr ? `${path}?${searchStr}` : path, { replace: false });
   }, [location.search, navigate]);
   const [selectedRoomDetails, setSelectedRoomDetails] = useState(null);
+  const [selectedActivityMsg, setSelectedActivityMsg] = useState(null);
   const [selectedRoomLikes, setSelectedRoomLikes] = useState([]);
   const [isLoadingRoomLikes, setIsLoadingRoomLikes] = useState(false);
 
@@ -5381,51 +5382,55 @@ function Dashboard() {
                                 })();
 
                                 return (
-                                  <div key={act._id} className="social-activity-card">
+                                  <div
+                                    key={act._id}
+                                    className="social-activity-card"
+                                    onClick={() => setSelectedActivityMsg(act)}
+                                    role="button"
+                                    tabIndex={0}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter" || e.key === " ") {
+                                        e.preventDefault();
+                                        setSelectedActivityMsg(act);
+                                      }
+                                    }}
+                                  >
                                     <div className="social-activity-header">
                                       <div className="social-activity-actor-info">
-                                        <SafeUserAvatar
-                                          userId={act.user?._id || act.user?.id}
-                                          avatar={act.user?.avatar}
-                                          username={act.user?.username}
-                                          size={38}
+                                        <span
                                           className="actor-avatar"
-                                        />
-                                        <div className="actor-meta">
-                                          <span
-                                            className="actor-username"
-                                            style={{ cursor: "pointer" }}
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              if (act.user) {
-                                                if (window.handleGlobalProfileNav) {
-                                                  window.handleGlobalProfileNav(act.user._id || act.user.id, act.user.username);
-                                                } else {
-                                                  handleViewUserProfile(act.user._id || act.user.id);
-                                                }
+                                          style={{ display: "inline-flex", cursor: "pointer", flexShrink: 0 }}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (act.user) {
+                                              if (window.handleGlobalProfileNav) {
+                                                window.handleGlobalProfileNav(act.user._id || act.user.id, act.user.username);
+                                              } else {
+                                                handleViewUserProfile(act.user._id || act.user.id);
                                               }
-                                            }}
-                                          >
+                                            }
+                                          }}
+                                          title={`View @${act.user?.username || "user"} profile`}
+                                        >
+                                          <SafeUserAvatar
+                                            userId={act.user?._id || act.user?.id}
+                                            avatar={act.user?.avatar}
+                                            username={act.user?.username}
+                                            size={38}
+                                            className="actor-avatar"
+                                          />
+                                        </span>
+                                        <div className="actor-meta">
+                                          <span className="actor-username">
                                             <strong>{act.user?.username || "Someone"}</strong>
                                           </span>
                                           <span className="activity-action-text">
                                             {sanitizedAction} {act.roomTitle ? (
-                                              <strong className="clickable-room" onClick={() => act.room?.roomId && handleJoinRoomDirect(act.room.roomId)}>
+                                              <strong className="clickable-room">
                                                 {act.roomTitle}
                                               </strong>
                                             ) : act.targetUser ? (
-                                              <strong
-                                                className="activity-target-user"
-                                                style={{ cursor: "pointer" }}
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  if (window.handleGlobalProfileNav) {
-                                                    window.handleGlobalProfileNav(act.targetUser._id || act.targetUser.id, act.targetUser.username);
-                                                  } else {
-                                                    handleViewUserProfile(act.targetUser._id || act.targetUser.id);
-                                                  }
-                                                }}
-                                              >
+                                              <strong className="activity-target-user">
                                                 {act.targetUser.username}
                                               </strong>
                                             ) : ""}
@@ -7999,21 +8004,24 @@ function Dashboard() {
                               <h3 className="suggested-section-title">Suggested Developers</h3>
                             </div>
                             <div className="suggested-devs-list">
-                              {suggestions.slice(0, 5).map(dev => (
-                                <div key={dev._id} className="suggested-dev-card-compact">
+                              {suggestions.slice(0, 5).map(dev => {
+                                const devId = dev._id || dev.id;
+                                const isFollowingDev = Boolean(dev.isFollowing) || followingList.some(f => String(f._id || f.id || f) === String(devId));
+                                return (
+                                <div key={devId} className="suggested-dev-card-compact">
                                   <div className="suggested-dev-info-row">
                                     <div className="suggested-avatar-wrapper">
                                       {dev.avatar ? (
-                                        <img src={dev.avatar} alt={dev.username} className="suggested-avatar" />
+                                        <img src={dev.avatar} alt={dev.username || "Developer"} className="suggested-avatar" />
                                       ) : (
-                                        <div className="suggested-avatar-fallback" style={{ backgroundColor: getAvatarColor(dev.username) }}>
+                                        <div className="suggested-avatar-fallback" style={{ backgroundColor: getAvatarColor(dev.username || "D") }}>
                                           {(dev.username || "D").charAt(0).toUpperCase()}
                                         </div>
                                       )}
                                       <span className={`dev-online-status-badge mini ${dev.isOnline === true || dev.isOnline === "true" ? "online" : "offline"}`} />
                                     </div>
                                     <div className="suggested-meta">
-                                      <span className="suggested-username">@{dev.username}</span>
+                                      <span className="suggested-username">@{dev.username || "developer"}</span>
                                       <span className="suggested-bio">
                                         {dev.bio || "Full stack developer"}
                                       </span>
@@ -8021,20 +8029,21 @@ function Dashboard() {
                                   </div>
                                   <div className="suggested-actions">
                                     <button
-                                      onClick={() => handleViewUserProfile(dev._id || dev.id)}
+                                      onClick={() => handleViewUserProfile(devId)}
                                       className="suggested-btn-profile"
                                     >
                                       Profile
                                     </button>
                                     <button
-                                      onClick={() => handleFollowToggle(dev._id || dev.id)}
-                                      className="suggested-btn-follow"
+                                      onClick={() => handleFollowToggle(devId)}
+                                      className={`suggested-btn-follow ${isFollowingDev ? "following" : ""}`}
                                     >
-                                      + Follow
+                                      {isFollowingDev ? "Following" : "+ Follow"}
                                     </button>
                                   </div>
                                 </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           </div>
                         )}
@@ -11991,6 +12000,109 @@ function Dashboard() {
             </motion.div>
           )}
         </AnimatePresence>
+
+        {/* Activity Message Detail Modal */}
+        {selectedActivityMsg && createPortal(
+          <div
+            className="ce-modal-overlay"
+            style={{
+              position: "fixed",
+              inset: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: "rgba(0, 0, 0, 0.6)",
+              backdropFilter: "blur(4px)",
+              WebkitBackdropFilter: "blur(4px)",
+              zIndex: 999999,
+              padding: "16px"
+            }}
+            onClick={() => setSelectedActivityMsg(null)}
+          >
+            <div
+              className="ce-modal-card"
+              style={{
+                maxWidth: "380px",
+                width: "100%",
+                padding: "18px",
+                borderRadius: "16px",
+                background: "var(--ce-bg-card, #11131c)",
+                border: "1px solid var(--ce-border, rgba(255,255,255,0.1))",
+                color: "var(--ce-text, #f8fafc)",
+                boxShadow: "0 18px 48px rgba(0,0,0,0.45)"
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", marginBottom: "12px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                  <SafeUserAvatar
+                    userId={selectedActivityMsg.user?._id || selectedActivityMsg.user?.id}
+                    avatar={selectedActivityMsg.user?.avatar}
+                    username={selectedActivityMsg.user?.username}
+                    size={34}
+                  />
+                  <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                    <span style={{ fontWeight: 700, fontSize: "0.9rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      @{selectedActivityMsg.user?.username || "Someone"}
+                    </span>
+                    <span style={{ fontSize: "0.72rem", color: "var(--ce-text-muted, #94a3b8)" }}>
+                      {formatLastActive(selectedActivityMsg.timestamp)}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedActivityMsg(null)}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: "var(--ce-text-muted, #94a3b8)",
+                    cursor: "pointer",
+                    padding: "4px",
+                    display: "flex",
+                    alignItems: "center"
+                  }}
+                  aria-label="Close activity message"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <p style={{ margin: 0, fontSize: "0.88rem", lineHeight: 1.5, color: "var(--ce-text, #e2e8f0)", wordBreak: "break-word" }}>
+                {String(selectedActivityMsg.action || "").trim()}{" "}
+                {selectedActivityMsg.roomTitle ? (
+                  <strong
+                    style={{ color: "#f59e0b", cursor: selectedActivityMsg.room?.roomId ? "pointer" : "default" }}
+                    onClick={() => {
+                      if (selectedActivityMsg.room?.roomId) {
+                        const rId = selectedActivityMsg.room.roomId;
+                        setSelectedActivityMsg(null);
+                        handleJoinRoomDirect(rId);
+                      }
+                    }}
+                  >
+                    {selectedActivityMsg.roomTitle}
+                  </strong>
+                ) : selectedActivityMsg.targetUser ? (
+                  <strong
+                    style={{ color: "#f59e0b", cursor: "pointer" }}
+                    onClick={() => {
+                      const tUser = selectedActivityMsg.targetUser;
+                      setSelectedActivityMsg(null);
+                      if (window.handleGlobalProfileNav) {
+                        window.handleGlobalProfileNav(tUser._id || tUser.id, tUser.username);
+                      } else {
+                        handleViewUserProfile(tUser._id || tUser.id);
+                      }
+                    }}
+                  >
+                    @{selectedActivityMsg.targetUser.username}
+                  </strong>
+                ) : null}
+              </p>
+            </div>
+          </div>,
+          document.body
+        )}
 
         {/* Room Details Modal */}
         {selectedRoomDetails && (
