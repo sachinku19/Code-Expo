@@ -177,7 +177,7 @@ export const FeedPage = ({
             onSubmitPost={onCreatePost}
             onOpenComposer={onOpenComposer}
           />
-          
+
           <FeedControls
             activeTab={activeTab}
             onSelectTab={(tab) => {

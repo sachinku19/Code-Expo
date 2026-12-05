@@ -100,6 +100,16 @@ html.light .ce-workspace-actions-btn.active {
   backdrop-filter: blur(16px);
 }
 
+@media (max-width: 768px) {
+  .ce-workspace-actions-dropdown {
+    left: 0 !important;
+    right: auto !important;
+    top: calc(100% + 8px) !important;
+    max-width: calc(100vw - 24px) !important;
+    transform-origin: top left !important;
+  }
+}
+
 @keyframes actionsDropdownFade {
   from {
     opacity: 0;

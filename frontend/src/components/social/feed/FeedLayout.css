@@ -761,6 +761,10 @@ body.light,
 
 /* Mobile-only Create Post Card Layout */
 @media (max-width: 768px) {
+  .rebuilt-feed-container {
+    padding: 8px 4px !important;
+  }
+
   .create-post-card {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -957,14 +961,14 @@ body.light,
     display: contents;
   }
 
-  .post-author-meta > :first-child {
+  .post-author-meta> :first-child {
     grid-column: 1;
     grid-row: 1;
     align-self: center;
     flex-shrink: 0;
   }
 
-  .post-author-meta > div:last-child {
+  .post-author-meta>div:last-child {
     display: contents;
   }
 
@@ -1008,7 +1012,7 @@ body.light,
     display: none !important;
   }
 
-  .post-card-header > div:last-child {
+  .post-card-header>div:last-child {
     grid-column: 3;
     grid-row: 1;
     align-self: center;
@@ -1019,16 +1023,16 @@ body.light,
     gap: 2px !important;
   }
 
-  .post-card-header > div:last-child > div:last-child {
+  .post-card-header>div:last-child>div:last-child {
     margin-right: -10px;
   }
 
-  .post-card-header > div:last-child > div:last-child > button {
+  .post-card-header>div:last-child>div:last-child>button {
     width: 26px !important;
     height: 26px !important;
   }
 
-  .post-card-header > div:last-child .post-time-stamp {
+  .post-card-header>div:last-child .post-time-stamp {
     display: none !important;
   }
 

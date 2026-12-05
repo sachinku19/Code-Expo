@@ -6,8 +6,8 @@
   right: 0;
   min-height: 60px;
   padding-top: env(safe-area-inset-top, 0px);
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-left: max(8px, env(safe-area-inset-left, 0px));
+  padding-right: max(8px, env(safe-area-inset-right, 0px));
   z-index: 990;
   background-color: rgba(9, 9, 11, 0.82);
   backdrop-filter: blur(18px) saturate(160%);

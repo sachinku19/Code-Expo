@@ -6170,7 +6170,8 @@
 @media (max-width: 768px) {
   .messages-section-wrapper,
   .ce-direct-messages-layout {
-    height: calc(100dvh - 64px) !important;
+    height: 100% !important;
+    min-height: 0 !important;
     border-radius: 0 !important;
     border: none !important;
   }
@@ -6254,12 +6255,14 @@
   }
 
   .chat-header {
-    padding: 8px 10px !important;
-    gap: 8px !important;
+    height: auto !important;
+    min-height: 56px !important;
+    padding: 8px 6px !important;
+    gap: 6px !important;
   }
 
   .chat-message-board {
-    padding: 10px 8px !important;
+    padding: 8px 4px !important;
     gap: 10px !important;
     scrollbar-width: none !important;
   }
@@ -6269,7 +6272,7 @@
   }
 
   .message-bubble-container {
-    max-width: 82% !important;
+    max-width: 86% !important;
     gap: 6px !important;
   }
 
@@ -6283,7 +6286,30 @@
   .header-user-info {
     min-width: 0 !important;
     flex: 1 !important;
-    gap: 8px !important;
+    gap: 6px !important;
+    overflow: hidden !important;
+  }
+
+  .user-status-text {
+    min-width: 0 !important;
+    flex: 1 !important;
+    margin-left: 4px !important;
+    overflow: hidden !important;
+  }
+
+  .chat-partner-name {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    font-size: 0.92rem !important;
+    line-height: 1.25 !important;
+  }
+
+  .user-status-text .status-label {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    line-height: 1.25 !important;
   }
 
   .chat-header-actions {
@@ -6298,7 +6324,7 @@
   }
 
   .chat-input-container {
-    padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   .chat-input-card {

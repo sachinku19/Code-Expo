@@ -2,8 +2,8 @@
 .mobile-hero-section {
   padding-top: calc(78px + env(safe-area-inset-top, 0px));
   padding-bottom: 28px;
-  padding-left: max(18px, env(safe-area-inset-left, 0px));
-  padding-right: max(18px, env(safe-area-inset-right, 0px));
+  padding-left: max(4px, env(safe-area-inset-left, 0px));
+  padding-right: max(4px, env(safe-area-inset-right, 0px));
   text-align: center;
   position: relative;
   overflow: hidden;

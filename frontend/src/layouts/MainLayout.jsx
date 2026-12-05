@@ -140,6 +140,10 @@ export default function MainLayout({
         if (!confirmExit) return;
       }
     }
+    if (typeof window !== "undefined" && window.innerWidth <= 768) {
+      navigate(path);
+      return;
+    }
     startTransition(() => {
       navigate(path);
     });
@@ -248,6 +252,15 @@ export default function MainLayout({
 
       if (!isMyMessage) {
         setUnreadMessageCount(c => c + 1);
+        const senderName = msg.sender?.username || "New Message";
+        const previewText = typeof msg.message === "string" && msg.message.trim()
+          ? msg.message.trim()
+          : (typeof msg.text === "string" && msg.text.trim() ? msg.text.trim() : "Sent an attachment");
+        if (window.AndroidNotifications?.notify) {
+          window.AndroidNotifications.notify(`@${senderName}`, previewText);
+        } else if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
+          try { new Notification(`@${senderName}`, { body: previewText }); } catch { }
+        }
       }
 
       const isCallLog =
@@ -306,6 +319,11 @@ export default function MainLayout({
       setDbNotifications(prev => {
         if (prev.some(n => n.id === formatted.id)) return prev;
         setUnreadNotifCount(c => c + 1);
+        if (window.AndroidNotifications?.notify) {
+          window.AndroidNotifications.notify("CodeExpo", formatted.message);
+        } else if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
+          try { new Notification("CodeExpo", { body: formatted.message }); } catch { }
+        }
         return [formatted, ...prev];
       });
 
@@ -1398,7 +1416,7 @@ export default function MainLayout({
   return (
     <div className={`ce-layout-wrapper ${theme} ${isFullscreen && roomId && roomId !== "default" ? "fullscreen-mode" : ""}`}>
       {/* TOP NAVIGATION BAR */}
-      <header className="ce-topnav">
+      <header className={`ce-topnav ${roomId && roomId !== "default" ? "ce-topnav-room" : ""}`}>
         <div className="topnav-left">
           <button className="drawer-hamburger-btn" onClick={() => setIsDrawerOpen(!isDrawerOpen)} title="Open navigation">
             <Menu size={18} />
@@ -1414,7 +1432,7 @@ export default function MainLayout({
             <div className="ce-room-info">
               <span className="ce-room-title">{roomTitle || "Workspace"}</span>
               {isPrivate !== undefined && (
-                <span className={`ce-privacy-pill ${isPrivate ? "private" : "public"}`} title={isPrivate ? "Private Room" : "Public Room"}>
+                <span className={`ce-privacy-pill ce-room-meta-desktop ${isPrivate ? "private" : "public"}`} title={isPrivate ? "Private Room" : "Public Room"}>
                   {isPrivate ? <Lock size={11} /> : <Globe size={11} />}
                   <span>{isPrivate ? "Private" : "Public"}</span>
                 </span>
@@ -1422,7 +1440,7 @@ export default function MainLayout({
               {isOwner && onEditRoom && (
                 <button
                   type="button"
-                  className="ce-edit-room-header-btn"
+                  className="ce-edit-room-header-btn ce-room-meta-desktop"
                   onClick={onEditRoom}
                   title="Edit Workspace Title & Privacy"
                 >
@@ -1430,7 +1448,7 @@ export default function MainLayout({
                   <span>Edit</span>
                 </button>
               )}
-              <div className="ce-nav-badge" onClick={copyRoomId} title="Copy Room ID">
+              <div className="ce-nav-badge ce-room-meta-desktop" onClick={copyRoomId} title="Copy Room ID">
                 <Hash size={12} />
                 <span>{roomId}</span>
                 {copiedId ? <Check size={12} className="text-success" style={{ marginLeft: "4px" }} /> : <Copy size={12} style={{ marginLeft: "4px" }} />}
@@ -1525,6 +1543,7 @@ export default function MainLayout({
                 );
               })()}
 
+              <div className="ce-room-controls-row">
               {onJoinCall && (
                 inCall ? (
                   <button
@@ -1573,6 +1592,31 @@ export default function MainLayout({
                 tabs={tabs}
               />
 
+              <div className="ce-room-meta-mobile">
+                {isPrivate !== undefined && (
+                  <span className={`ce-privacy-pill ${isPrivate ? "private" : "public"}`} title={isPrivate ? "Private Room" : "Public Room"}>
+                    {isPrivate ? <Lock size={11} /> : <Globe size={11} />}
+                    <span>{isPrivate ? "Private" : "Public"}</span>
+                  </span>
+                )}
+                {isOwner && onEditRoom && (
+                  <button
+                    type="button"
+                    className="ce-edit-room-header-btn"
+                    onClick={onEditRoom}
+                    title="Edit Workspace Title & Privacy"
+                  >
+                    <Edit3 size={12} />
+                    <span>Edit</span>
+                  </button>
+                )}
+                <div className="ce-nav-badge" onClick={copyRoomId} title="Copy Room ID">
+                  <Hash size={12} />
+                  <span>{roomId}</span>
+                  {copiedId ? <Check size={12} className="text-success" style={{ marginLeft: "4px" }} /> : <Copy size={12} style={{ marginLeft: "4px" }} />}
+                </div>
+              </div>
+
               {onToggleRightSidebar && (
                 <button
                   type="button"
@@ -1590,6 +1634,7 @@ export default function MainLayout({
                   <span className="notification-dot" />
                 </div>
               )}
+              </div>
             </>
           )}
 

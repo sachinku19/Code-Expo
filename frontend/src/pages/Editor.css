@@ -2955,6 +2955,18 @@ body.light .layout-switcher-btn.active svg,
     width: 100% !important;
   }
 
+  .ce-editor-page.mobile-tab-editor:has(.planner-pane) .workspace-render-split .monaco-pane,
+  .ce-editor-page:has(.planner-pane) .workspace-editor-header,
+  .ce-editor-page:has(.planner-pane) .ce-mobile-fab-run {
+    display: none !important;
+  }
+
+  .ce-editor-page.mobile-tab-editor:has(.planner-pane) .workspace-render-split .planner-pane {
+    display: block !important;
+    width: 100% !important;
+    flex: 1 1 100% !important;
+  }
+
   /* 2. WHITEBOARD TAB */
   .ce-editor-page.mobile-tab-whiteboard .ce-main-workspace {
     display: flex !important;
@@ -7947,9 +7959,16 @@ body.light .chat-call-btn.video-call-btn:hover {
     display: none !important;
   }
 
+  .ce-editor-page.mobile-tab-files .ce-left-sidebar.collapsed {
+    transform: none !important;
+    width: 100% !important;
+    display: flex !important;
+  }
+
   /* Hide drawer collapse arrow buttons on mobile phone mode */
   .drawer-close-btn,
-  .sidebar-expand-toggle-btn {
+  .sidebar-expand-toggle-btn,
+  .btn-sidebar-toggle {
     display: none !important;
   }
 
@@ -7966,7 +7985,7 @@ body.light .chat-call-btn.video-call-btn:hover {
 
   .workspace-editor-tabs {
     flex: 1 !important;
-    max-width: calc(100vw - 90px) !important;
+    max-width: 100% !important;
     overflow-x: auto !important;
     white-space: nowrap !important;
     -webkit-overflow-scrolling: touch !important;

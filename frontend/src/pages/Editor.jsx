@@ -4385,7 +4385,8 @@ function Editor() {
                     setLeftActiveTab("files");
                     setLeftSidebarCollapsed(false);
                   } else if (leftActiveTab === "files") {
-                    setLeftSidebarCollapsed(!leftSidebarCollapsed);
+                    if (!isMobileScreen) setLeftSidebarCollapsed(!leftSidebarCollapsed);
+                    else setLeftSidebarCollapsed(false);
                   } else {
                     setLeftActiveTab("files");
                     setLeftSidebarCollapsed(false);
@@ -4400,7 +4401,14 @@ function Editor() {
                 <button
                   type="button"
                   className={`sidebar-tab-btn ${layoutMode === "planner" ? "active" : ""}`}
-                  onClick={() => changeLayoutMode(layoutMode === "planner" ? "editor" : "planner")}
+                  onClick={() => {
+                    const nextMode = layoutMode === "planner" ? "editor" : "planner";
+                    changeLayoutMode(nextMode);
+                    if (isMobileScreen) {
+                      setMobileTab("editor");
+                      setLeftSidebarCollapsed(true);
+                    }
+                  }}
                   title="Task Planner / Kanban Board"
                 >
                   <FileClock size={20} />
@@ -4415,7 +4423,8 @@ function Editor() {
                     setLeftActiveTab("activity");
                     setLeftSidebarCollapsed(false);
                   } else if (leftActiveTab === "activity") {
-                    setLeftSidebarCollapsed(!leftSidebarCollapsed);
+                    if (!isMobileScreen) setLeftSidebarCollapsed(!leftSidebarCollapsed);
+                    else setLeftSidebarCollapsed(false);
                   } else {
                     setLeftActiveTab("activity");
                     setLeftSidebarCollapsed(false);
@@ -4435,7 +4444,8 @@ function Editor() {
                       setLeftActiveTab("history");
                       setLeftSidebarCollapsed(false);
                     } else if (leftActiveTab === "history") {
-                      setLeftSidebarCollapsed(!leftSidebarCollapsed);
+                      if (!isMobileScreen) setLeftSidebarCollapsed(!leftSidebarCollapsed);
+                      else setLeftSidebarCollapsed(false);
                     } else {
                       setLeftActiveTab("history");
                       setLeftSidebarCollapsed(false);
@@ -4454,7 +4464,8 @@ function Editor() {
                     setLeftActiveTab("settings");
                     setLeftSidebarCollapsed(false);
                   } else if (leftActiveTab === "settings") {
-                    setLeftSidebarCollapsed(!leftSidebarCollapsed);
+                    if (!isMobileScreen) setLeftSidebarCollapsed(!leftSidebarCollapsed);
+                    else setLeftSidebarCollapsed(false);
                   } else {
                     setLeftActiveTab("settings");
                     setLeftSidebarCollapsed(false);
@@ -7060,19 +7071,6 @@ function Editor() {
           <nav className="ce-mobile-nav">
             <button
               type="button"
-              className={`mobile-nav-btn ${mobileTab === "editor" ? "active" : ""}`}
-              onClick={() => {
-                setMobileTab("editor");
-                changeLayoutMode("editor");
-                setLeftSidebarCollapsed(true);
-                setIsConsoleOpen(false);
-              }}
-            >
-              <Code2 size={18} />
-              <span>Code</span>
-            </button>
-            <button
-              type="button"
               className={`mobile-nav-btn ${mobileTab === "files" ? "active" : ""}`}
               onClick={() => {
                 setMobileTab("files");
@@ -7083,6 +7081,19 @@ function Editor() {
             >
               <FolderOpen size={18} />
               <span>Files</span>
+            </button>
+            <button
+              type="button"
+              className={`mobile-nav-btn ${mobileTab === "editor" ? "active" : ""}`}
+              onClick={() => {
+                setMobileTab("editor");
+                changeLayoutMode("editor");
+                setLeftSidebarCollapsed(true);
+                setIsConsoleOpen(false);
+              }}
+            >
+              <Code2 size={18} />
+              <span>Code</span>
             </button>
             <button
               type="button"

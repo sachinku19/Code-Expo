@@ -3577,3 +3577,631 @@
   font-size: 0.85rem !important;
   font-weight: 700 !important;
 }
+
+/* ==========================================================================
+   MYVERSE (CP DASHBOARD) — WORLD-CLASS MOBILE LAYOUT (<= 768px)
+   Desktop layout (> 768px) remains 100% untouched
+   ========================================================================== */
+@media (max-width: 768px) {
+  .cp-dashboard-container {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 0 !important;
+    overflow-x: hidden !important;
+  }
+
+  /* 1. Profile Header Hero Card */
+  .cp-profile-header {
+    border-radius: 16px !important;
+    margin-bottom: 10px !important;
+  }
+
+  .cp-header-cover {
+    height: 54px !important;
+  }
+
+  .cp-header-main {
+    padding: 0 12px 12px !important;
+    margin-top: -30px !important;
+    gap: 8px !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+  }
+
+  .cp-dashboard-container .cp-header-avatar-col,
+  .cp-dashboard-container .cp-header-avatar {
+    width: 100% !important;
+    align-items: stretch !important;
+  }
+
+  .cp-dashboard-container .cp-header-avatar-col .profile-avatar-wrapper,
+  .cp-dashboard-container .cp-header-avatar .profile-avatar-wrapper {
+    flex-direction: row !important;
+    align-items: flex-end !important;
+    justify-content: space-between !important;
+    width: 100% !important;
+  }
+
+  .cp-dashboard-container .cp-header-avatar-col .avatar-container,
+  .cp-dashboard-container .cp-header-avatar .avatar-container {
+    width: 66px !important;
+    height: 66px !important;
+    border-width: 2.5px !important;
+  }
+
+  .cp-dashboard-container .cp-header-avatar-col .avatar-delete-btn,
+  .cp-dashboard-container .cp-header-avatar .avatar-delete-btn {
+    white-space: nowrap !important;
+    font-size: 0.64rem !important;
+    padding: 4px 8px !important;
+    margin-top: 0 !important;
+    border-radius: 8px !important;
+  }
+
+  .cp-header-info {
+    min-width: 0 !important;
+    width: 100% !important;
+    padding-top: 0 !important;
+  }
+
+  .cp-name-row {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 6px !important;
+    margin-bottom: 4px !important;
+  }
+
+  .cp-name-row h2 {
+    font-size: 1.15rem !important;
+    line-height: 1.2 !important;
+    margin: 0 !important;
+  }
+
+  .cp-handle-sub {
+    font-size: 0.78rem !important;
+  }
+
+  .verified-badge {
+    font-size: 0.68rem !important;
+    padding: 2px 7px !important;
+  }
+
+  .cp-college-row {
+    font-size: 0.75rem !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 5px !important;
+    margin: 4px 0 8px !important;
+  }
+
+  .cp-badge-tags {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+  }
+
+  .cp-tag {
+    font-size: 0.7rem !important;
+    padding: 4px 8px !important;
+    border-radius: 9999px !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+    border: 1px solid var(--cp-glass-border) !important;
+  }
+
+  .light .cp-tag {
+    background: rgba(15, 23, 42, 0.04) !important;
+  }
+
+  /* 3-in-1-row Compact Action Buttons */
+  .cp-header-actions {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    padding-top: 4px !important;
+    width: 100% !important;
+  }
+
+  .cp-header-actions .btn-linkedin-showcase,
+  .cp-header-actions .btn-sync-all,
+  .cp-header-actions .btn-connect-new {
+    width: 100% !important;
+    padding: 8px 6px !important;
+    font-size: 0.74rem !important;
+    border-radius: 10px !important;
+    gap: 5px !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  /* 2. Segmented Scrollable Pill Tabs */
+  .cp-nav-tabs-bar {
+    display: flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+    padding: 4px !important;
+    margin-bottom: 12px !important;
+    border-radius: 12px !important;
+    border: 1px solid var(--cp-glass-border) !important;
+    background: var(--cp-glass-bg) !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .cp-tab-btn {
+    padding: 7px 11px !important;
+    font-size: 0.76rem !important;
+    gap: 5px !important;
+    border-radius: 8px !important;
+    border-bottom: none !important;
+    flex-shrink: 0 !important;
+  }
+
+  .cp-tab-btn.active {
+    background: rgba(37, 99, 235, 0.16) !important;
+    color: #60a5fa !important;
+    border-bottom: none !important;
+  }
+
+  .light .cp-tab-btn.active {
+    background: rgba(37, 99, 235, 0.1) !important;
+    color: #2563eb !important;
+  }
+
+  /* Section Header Row */
+  .section-header-row {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+    margin-bottom: 10px !important;
+  }
+
+  .section-title {
+    font-size: 1rem !important;
+    margin: 0 0 2px !important;
+  }
+
+  .section-subtitle {
+    display: none !important;
+  }
+
+  /* 3. Connected Platforms — 2-Column Bento Grid */
+  .platforms-row {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+
+  .platform-card {
+    padding: 10px !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    border-radius: 14px !important;
+  }
+
+  .card-header-row {
+    margin-bottom: 6px !important;
+    gap: 4px !important;
+  }
+
+  .platform-logo-box {
+    width: 28px !important;
+    height: 28px !important;
+    border-radius: 7px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .cp-dashboard-container .platform-logo {
+    width: 20px !important;
+    height: 20px !important;
+    max-width: 20px !important;
+    max-height: 20px !important;
+  }
+
+  .status-indicator {
+    padding: 2px 6px !important;
+    font-size: 0.64rem !important;
+    gap: 4px !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+
+  .platform-body {
+    min-width: 0 !important;
+  }
+
+  .body-header {
+    gap: 4px !important;
+    min-width: 0 !important;
+    margin-bottom: 2px !important;
+  }
+
+  .platform-name {
+    font-size: 0.84rem !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0 !important;
+  }
+
+  .verification-badge {
+    font-size: 0.58rem !important;
+    padding: 1px 5px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .platform-body .handle {
+    font-size: 0.72rem !important;
+    margin: 2px 0 8px 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  .platform-stats-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+    margin-bottom: 8px !important;
+  }
+
+  .stat-item {
+    padding: 5px 6px !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    border-radius: 8px !important;
+  }
+
+  .stat-lbl {
+    font-size: 0.54rem !important;
+    letter-spacing: 0.02em !important;
+    line-height: 1.15 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .stat-val {
+    font-size: 0.88rem !important;
+    line-height: 1.2 !important;
+  }
+
+  .card-footer-row {
+    padding-top: 6px !important;
+    font-size: 0.63rem !important;
+    gap: 4px !important;
+  }
+
+  .sync-time {
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0 !important;
+  }
+
+  .action-buttons {
+    gap: 2px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .btn-refresh,
+  .btn-disconnect {
+    padding: 3px !important;
+  }
+
+  .status-muted {
+    font-size: 0.7rem !important;
+    margin: 2px 0 8px 0 !important;
+  }
+
+  .connect-quick-input {
+    gap: 4px !important;
+    min-width: 0 !important;
+  }
+
+  .quick-username-input {
+    min-width: 0 !important;
+    width: 100% !important;
+    padding: 5px 7px !important;
+    font-size: 0.72rem !important;
+  }
+
+  .btn-quick-connect {
+    padding: 5px 8px !important;
+    font-size: 0.7rem !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* 4. Overview Stats — 2x2 Bento Grid */
+  .metrics-column-layout {
+    gap: 12px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .overview-stats-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .overview-card {
+    padding: 12px !important;
+    gap: 10px !important;
+    border-radius: 14px !important;
+    min-width: 0 !important;
+  }
+
+  .card-header-icon {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 9px !important;
+  }
+
+  .card-val-box {
+    min-width: 0 !important;
+  }
+
+  .card-val-box h4,
+  .card-val-box .stat-value {
+    font-size: 1.12rem !important;
+  }
+
+  /* 5. Charts, Heatmap, Radar, Diagnostics & Tables */
+  .cp-dashboard-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .charts-split-section,
+  .radar-timeline-splits,
+  .ai-diagnostics-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px !important;
+  }
+
+  .area-progress-section,
+  .heatmap-section-premium,
+  .donut-chart-box,
+  .bar-chart-box,
+  .radar-card,
+  .timeline-card,
+  .heatmap-card-wrapper {
+    padding: 14px 12px !important;
+    border-radius: 14px !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+  }
+
+  .area-header {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 10px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .title-and-tabs-row {
+    width: 100% !important;
+    gap: 8px !important;
+  }
+
+  .metric-tabs-premium {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    width: 100% !important;
+  }
+
+  .metric-tab-premium {
+    padding: 5px 9px !important;
+    font-size: 0.72rem !important;
+  }
+
+  .area-body-svg-premium {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+  }
+
+  .card-title {
+    font-size: 0.9rem !important;
+    margin-bottom: 8px !important;
+  }
+
+  .heatmap-dashboard-premium {
+    flex-direction: column !important;
+    gap: 10px !important;
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+
+  .heatmap-stats-side-panel {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .stat-card-mini {
+    padding: 8px 6px !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+    border-radius: 10px !important;
+  }
+
+  .stat-card-mini .stat-label {
+    font-size: 0.62rem !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .stat-card-mini .stat-value {
+    font-size: 0.95rem !important;
+    white-space: nowrap !important;
+  }
+
+  .stat-card-mini .stat-sub {
+    font-size: 0.68rem !important;
+  }
+
+  .heatmap-grid-container-premium {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .heatmap-grid-scroll {
+    max-width: 100% !important;
+    overflow-x: auto !important;
+  }
+
+  /* 5.5 Platform Matrix & Leaderboard Cards / Tables */
+  .comparison-table-section,
+  .recent-submissions-card,
+  .leaderboard-section-card,
+  .ai-insights-card {
+    padding: 14px 12px !important;
+    margin-top: 0 !important;
+    border-radius: 14px !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+  }
+
+  .table-header-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 10px !important;
+    margin-bottom: 10px !important;
+  }
+
+  .search-bar-input {
+    width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 7px 10px !important;
+  }
+
+  .search-bar-input input {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .leaderboard-scopes-row {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    width: 100% !important;
+    padding: 3px !important;
+    box-sizing: border-box !important;
+    border-radius: 10px !important;
+  }
+
+  .btn-scope {
+    width: 100% !important;
+    min-width: 0 !important;
+    padding: 7px 4px !important;
+    font-size: 0.72rem !important;
+    border-radius: 8px !important;
+    text-align: center !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  .table-scroll-wrapper {
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .comparison-table,
+  .submissions-table,
+  .leaderboard-table {
+    margin-top: 6px !important;
+    font-size: 0.75rem !important;
+  }
+
+  .comparison-table th,
+  .submissions-table th,
+  .leaderboard-table th {
+    padding: 8px 8px !important;
+    font-size: 0.66rem !important;
+    white-space: nowrap !important;
+  }
+
+  .comparison-table td,
+  .submissions-table td,
+  .leaderboard-table td {
+    padding: 10px 8px !important;
+    font-size: 0.75rem !important;
+    white-space: nowrap !important;
+  }
+
+  .user-td-cell {
+    gap: 6px !important;
+  }
+
+  .user-td-cell img,
+  .user-td-cell .fallback-sm {
+    width: 24px !important;
+    height: 24px !important;
+    font-size: 0.7rem !important;
+  }
+
+  /* 6. Passport Card & Modals */
+  .passport-card-preview {
+    min-width: 0 !important;
+    width: 100% !important;
+    padding: 16px 14px !important;
+    border-radius: 18px !important;
+    box-sizing: border-box !important;
+  }
+
+  .passport-header-row {
+    padding-bottom: 12px !important;
+    margin-bottom: 14px !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+
+  .passport-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
+  .passport-platforms-section {
+    padding: 12px !important;
+    border-radius: 14px !important;
+    margin-bottom: 12px !important;
+  }
+
+  .plat-pill-creative {
+    padding: 6px 10px !important;
+    font-size: 0.76rem !important;
+  }
+
+  .passport-footer {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 6px !important;
+    padding-top: 12px !important;
+    margin-top: 12px !important;
+  }
+}

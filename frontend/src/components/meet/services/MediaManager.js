@@ -46,9 +46,18 @@ export class MediaManager {
 
     this.isMicOn = audio;
     this.isVideoOn = video;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      console.warn("MediaManager: navigator.mediaDevices.getUserMedia is unavailable (requires HTTPS or native app).");
+      this.localStream = new MediaStream();
+      this.isVideoOn = false;
+      this.isMicOn = false;
+      if (this.onStreamChange) this.onStreamChange(this.localStream);
+      return this.localStream;
+    }
+
     try {
       this.localStream = await navigator.mediaDevices.getUserMedia({
-        video: video ? { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } } : false,
+        video: video ? { facingMode: "user", width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 } } : false,
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       });
     } catch (e) {

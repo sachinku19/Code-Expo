@@ -4990,6 +4990,20 @@ function Dashboard() {
 
 
 
+  const isMobileTransition = typeof window !== "undefined" && window.innerWidth <= 768;
+  const pageMotionProps = isMobileTransition
+    ? {
+        initial: { opacity: 0.01, y: 6 },
+        animate: { opacity: 1, y: 0 },
+        transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+      }
+    : {
+        initial: { opacity: 0, y: 15 },
+        animate: { opacity: 1, y: 0 },
+        exit: { opacity: 0, y: -15 },
+        transition: { duration: 0.22, ease: "easeInOut" },
+      };
+
   return (
     <MainLayout
       activeTab={activeSection}
@@ -4999,14 +5013,11 @@ function Dashboard() {
       joinRequests={joinRequests}
     >
       <div className={`ce-dashboard-container ${activeSection === "feed" ? "feed-layout-active" : ""} ${activeSection === "messages" ? "messages-layout-active" : ""}`}>
-        <AnimatePresence mode="wait">
+        <AnimatePresence mode={isMobileTransition ? "sync" : "wait"} initial={false}>
           {activeSection === "cp" && (
             <motion.div
               key="cp"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <CPDashboard user={user} />
@@ -5016,10 +5027,7 @@ function Dashboard() {
           {activeSection === "dashboard" && (
             <motion.div
               key="dashboard"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <div className="dashboard-home-section">
@@ -6248,10 +6256,7 @@ function Dashboard() {
           {activeSection === "myrooms" && (
             <motion.div
               key="myrooms"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <div className="myrooms-section-container">
@@ -6452,10 +6457,7 @@ function Dashboard() {
             return (
               <motion.div
                 key="room-requests"
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -15 }}
-                transition={{ duration: 0.22, ease: "easeInOut" }}
+                {...pageMotionProps}
                 style={{ width: "100%", height: "100%" }}
               >
                 <div className="room-requests-section-container">
@@ -7201,10 +7203,7 @@ function Dashboard() {
           {activeSection === "liverooms" && (
             <motion.div
               key="liverooms"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <div className="liverooms-section-container">
@@ -7458,10 +7457,7 @@ function Dashboard() {
           {activeSection === "bookmarks" && (
             <motion.div
               key="bookmarks"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <div className="bookmarks-section-container">
@@ -7613,10 +7609,7 @@ function Dashboard() {
           {activeSection === "feed" && (
             <motion.div
               key="feed"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               className="feed-section-container"
               style={{ width: "100%" }}
             >
@@ -7637,10 +7630,7 @@ function Dashboard() {
           {activeSection === "following" && (
             <motion.div
               key="following"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               className="following-section-container"
             >
               {/* V2 Sub-navigation tabs */}
@@ -8061,10 +8051,7 @@ function Dashboard() {
           {activeSection === "leaderboard" && (
             <motion.div
               key="leaderboard"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               className="leaderboard-section-container"
             >
               {/* Leaderboard Stats Cards */}
@@ -8570,10 +8557,7 @@ function Dashboard() {
             return (
               <motion.div
                 key="achievements"
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -15 }}
-                transition={{ duration: 0.22, ease: "easeInOut" }}
+                {...pageMotionProps}
                 className="achievements-section-container"
               >
                 {/* Upgraded Level & Career Dashboard Banner with Ranking Crest */}
@@ -8813,10 +8797,7 @@ function Dashboard() {
           {activeSection === "rooms" && (
             <motion.div
               key="rooms"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <div className="rooms-section-container">
@@ -9542,10 +9523,7 @@ function Dashboard() {
           {activeSection === "history" && (
             <motion.div
               key="history"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <div className="history-section-container">
@@ -9648,10 +9626,7 @@ function Dashboard() {
           {activeSection === "whiteboards" && (
             <motion.div
               key="whiteboards"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <div className="history-section-container">
@@ -9696,10 +9671,7 @@ function Dashboard() {
           {activeSection === "messages" && (
             <motion.div
               key="messages"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <DirectMessages
@@ -9715,10 +9687,7 @@ function Dashboard() {
           {activeSection === "notifications" && (
             <motion.div
               key="notifications"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <div className="history-section-container">
@@ -10175,10 +10144,7 @@ function Dashboard() {
           {activeSection === "profile" && (
             <motion.div
               key="profile"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <div className="profile-section-container">
@@ -11371,10 +11337,7 @@ function Dashboard() {
           {activeSection === "settings" && (
             <motion.div
               key="settings"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <div className="settings-section-container">
@@ -11951,10 +11914,7 @@ function Dashboard() {
           {activeSection === "helpdesk" && (
             <motion.div
               key="helpdesk"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <HelpDesk />
@@ -11964,10 +11924,7 @@ function Dashboard() {
           {activeSection === "planner" && (
             <motion.div
               key="planner"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <TaskPlanner />
@@ -11977,10 +11934,7 @@ function Dashboard() {
           {activeSection === "subscription" && (
             <motion.div
               key="subscription"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <SubscriptionPlans user={user} addToast={addToast} />
@@ -11990,10 +11944,7 @@ function Dashboard() {
           {(activeSection === "trust-safety" || activeSection === "feed-action") && (
             <motion.div
               key="trust-safety"
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -15 }}
-              transition={{ duration: 0.22, ease: "easeInOut" }}
+              {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
               <TrustSafety user={user} addToast={addToast} />
