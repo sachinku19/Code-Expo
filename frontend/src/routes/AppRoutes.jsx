@@ -191,6 +191,7 @@ const AppRoutes = () => {
                       <Route path="planner" element={<React.Fragment />} />
                       <Route path="subscription" element={<React.Fragment />} />
                       <Route path="trust-safety" element={<React.Fragment />} />
+                      <Route path="feed-action" element={<React.Fragment />} />
                       {/* Catch-all for unrecognized dashboard subroutes */}
                       <Route path="*" element={<Navigate to="/404" replace />} />
                     </Route>

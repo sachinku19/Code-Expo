@@ -1,5 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
@@ -25,7 +26,7 @@ import {
   Send, User, MessageSquare, Search, Plus, ArrowLeft,
   Phone, Video, X, ArrowUpRight, ArrowDownLeft,
   Check, CheckCheck, Trash2, Image, Code2, Sliders, MoreVertical, Info, Users, Ban, ShieldAlert,
-  Shield, Edit2
+  Shield, Edit2, Download, ChevronLeft, ChevronRight
 } from "lucide-react";
 import { useCall } from "../../context/CallContext";
 import { optimizeCloudinaryUrl, getCloudinarySrcSet } from "../../utils/imageOptimizer";
@@ -101,6 +102,109 @@ const renderCallHistory = (msg, currentUserId) => {
           <span className="call-history-status-text">{statusText}</span>
         </span>
       </div>
+      {/* WhatsApp-Style Fullscreen Media Lightbox */}
+      {lightboxState && lightboxState.items[lightboxState.index] && createPortal(
+        <div className="wa-lightbox-overlay" onClick={() => setLightboxState(null)}>
+          <div className="wa-lightbox-topbar" onClick={(e) => e.stopPropagation()}>
+            <div className="wa-lightbox-meta">
+              <span className="wa-lightbox-sender">
+                {lightboxState.items[lightboxState.index].senderName || "Image"}
+              </span>
+              {lightboxState.items[lightboxState.index].createdAt && (
+                <span className="wa-lightbox-time">
+                  {new Date(lightboxState.items[lightboxState.index].createdAt).toLocaleString([], {
+                    month: "short",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit"
+                  })}
+                </span>
+              )}
+            </div>
+
+            <div className="wa-lightbox-actions">
+              {lightboxState.items.length > 1 && (
+                <span className="wa-lightbox-counter">
+                  {lightboxState.index + 1} / {lightboxState.items.length}
+                </span>
+              )}
+              <a
+                href={lightboxState.items[lightboxState.index].url}
+                download={lightboxState.items[lightboxState.index].fileName || "image.jpg"}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="wa-lightbox-icon-btn"
+                title="Download"
+              >
+                <Download size={18} />
+              </a>
+              <button
+                type="button"
+                className="wa-lightbox-icon-btn"
+                onClick={() => setLightboxState(null)}
+                aria-label="Close viewer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+          </div>
+
+          <div className="wa-lightbox-stage" onClick={(e) => e.stopPropagation()}>
+            {lightboxState.items.length > 1 && (
+              <button
+                type="button"
+                className="wa-lightbox-nav prev"
+                onClick={() =>
+                  setLightboxState((prev) =>
+                    prev ? { ...prev, index: (prev.index - 1 + prev.items.length) % prev.items.length } : null
+                  )
+                }
+                aria-label="Previous image"
+              >
+                <ChevronLeft size={26} />
+              </button>
+            )}
+
+            <img
+              src={optimizeCloudinaryUrl(lightboxState.items[lightboxState.index].url, { quality: "best" })}
+              alt={lightboxState.items[lightboxState.index].fileName || "Image"}
+              className="wa-lightbox-img"
+            />
+
+            {lightboxState.items.length > 1 && (
+              <button
+                type="button"
+                className="wa-lightbox-nav next"
+                onClick={() =>
+                  setLightboxState((prev) =>
+                    prev ? { ...prev, index: (prev.index + 1) % prev.items.length } : null
+                  )
+                }
+                aria-label="Next image"
+              >
+                <ChevronRight size={26} />
+              </button>
+            )}
+          </div>
+
+          {lightboxState.items.length > 1 && (
+            <div className="wa-lightbox-thumbs" onClick={(e) => e.stopPropagation()}>
+              {lightboxState.items.map((item, idx) => (
+                <button
+                  key={`${item.url}-${idx}`}
+                  type="button"
+                  className={`wa-lightbox-thumb-btn ${idx === lightboxState.index ? "active" : ""}`}
+                  onClick={() => setLightboxState((prev) => (prev ? { ...prev, index: idx } : null))}
+                >
+                  <img src={optimizeCloudinaryUrl(item.url, { quality: "best" })} alt="" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>,
+        document.body
+      )}
+
     </div>
   );
 };
@@ -333,6 +437,8 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
 
   // Search & filter tab states
   const [convSearchQuery, setConvSearchQuery] = useState("");
+  const [showMobileSearch, setShowMobileSearch] = useState(false);
+  const mobileSearchInputRef = useRef(null);
   const [selectedSubTab, setSelectedSubTab] = useState("all");
 
   // New chat modal/dropdown state
@@ -371,8 +477,9 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
   const prevTypersCountRef = useRef(0);
   const justLoadedHistoryRef = useRef(false);
 
-  // Attachment states
-  const [attachment, setAttachment] = useState(null);
+  // Attachment states (max 5 images at a time)
+  const [attachments, setAttachments] = useState([]);
+  const [lightboxState, setLightboxState] = useState(null);
   const [isSending, setIsSending] = useState(false);
   const fileInputRef = useRef(null);
   const activeChatRef = useRef(activeChat);
@@ -956,8 +1063,8 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
   }
 
   const handleFileSelect = (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+    const selectedFiles = Array.from(e.target.files || []);
+    if (selectedFiles.length === 0) return;
 
     const allowedTypes = [
       "image/jpeg",
@@ -966,31 +1073,87 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
       "image/webp",
       "image/avif"
     ];
-    if (!allowedTypes.includes(file.type)) {
-      alert("Only images (PNG, JPG, JPEG, WEBP, AVIF) are allowed!");
+    const validFiles = selectedFiles.filter((file) => allowedTypes.includes(file.type));
+    if (validFiles.length !== selectedFiles.length) {
+      if (addToast) {
+        addToast("Only images (PNG, JPG, JPEG, WEBP, AVIF) are allowed.", "error");
+      } else {
+        alert("Only images (PNG, JPG, JPEG, WEBP, AVIF) are allowed!");
+      }
+    }
+
+    if (validFiles.length === 0) {
       e.target.value = "";
       return;
     }
 
-    const type = "image";
-    const previewUrl = URL.createObjectURL(file);
+    const remainingSlots = 5 - attachments.length;
+    if (remainingSlots <= 0) {
+      if (addToast) {
+        addToast("You can send a maximum of 5 images at once.", "info");
+      } else {
+        alert("Maximum 5 images can be sent at once.");
+      }
+      e.target.value = "";
+      return;
+    }
 
-    setAttachment({
+    const filesToAdd = validFiles.slice(0, remainingSlots);
+    if (validFiles.length > remainingSlots) {
+      if (addToast) {
+        addToast("Only the first 5 images were added (max 5 per send).", "info");
+      } else {
+        alert("Maximum 5 images can be sent at once.");
+      }
+    }
+
+    const nextItems = filesToAdd.map((file) => ({
+      id: `${file.name}-${file.size}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       file,
-      previewUrl,
-      type
-    });
+      previewUrl: URL.createObjectURL(file),
+      type: "image"
+    }));
+
+    setAttachments((prev) => [...prev, ...nextItems].slice(0, 5));
+    e.target.value = "";
   };
 
-  const handleRemoveAttachment = () => {
-    if (attachment && attachment.previewUrl) {
-      URL.revokeObjectURL(attachment.previewUrl);
+  const handleRemoveAttachment = (index) => {
+    if (typeof index === "number") {
+      setAttachments((prev) => {
+        const target = prev[index];
+        if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+        return prev.filter((_, i) => i !== index);
+      });
+    } else {
+      attachments.forEach((att) => {
+        if (att?.previewUrl) URL.revokeObjectURL(att.previewUrl);
+      });
+      setAttachments([]);
     }
-    setAttachment(null);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
   };
+
+  useEffect(() => {
+    if (!lightboxState) return;
+    const handleLightboxKey = (e) => {
+      if (e.key === "Escape") {
+        setLightboxState(null);
+      } else if (e.key === "ArrowLeft" && lightboxState.items.length > 1) {
+        setLightboxState((prev) =>
+          prev ? { ...prev, index: (prev.index - 1 + prev.items.length) % prev.items.length } : null
+        );
+      } else if (e.key === "ArrowRight" && lightboxState.items.length > 1) {
+        setLightboxState((prev) =>
+          prev ? { ...prev, index: (prev.index + 1) % prev.items.length } : null
+        );
+      }
+    };
+    window.addEventListener("keydown", handleLightboxKey);
+    return () => window.removeEventListener("keydown", handleLightboxKey);
+  }, [lightboxState]);
 
 
 
@@ -1202,7 +1365,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
   // Handle send message
   const handleSendMessage = async (e) => {
     e.preventDefault();
-    if ((!newMessageText.trim() && !attachment) || !activeChat) return;
+    if ((!newMessageText.trim() && attachments.length === 0) || !activeChat) return;
 
     const messageToSend = newMessageText.trim();
     setNewMessageText("");
@@ -1219,7 +1382,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
     const nowIso = new Date().toISOString();
     let tempMessage = null;
 
-    if (!attachment && messageToSend) {
+    if (attachments.length === 0 && messageToSend) {
       tempMessage = {
         _id: tempId,
         sender: {
@@ -1274,27 +1437,31 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
 
     // Background API Chat Handling (Non-blocking)
     try {
-      if (attachment) {
+      if (attachments.length > 0) {
         setIsSending(true);
-        const formData = new FormData();
-        formData.append("recipientId", activeChat._id);
-        formData.append("file", attachment.file);
-        if (messageToSend) {
-          formData.append("message", messageToSend);
+        const batch = [...attachments];
+        for (let i = 0; i < batch.length; i++) {
+          const item = batch[i];
+          const formData = new FormData();
+          formData.append("recipientId", activeChat._id);
+          formData.append("file", item.file);
+          if (i === 0 && messageToSend) {
+            formData.append("message", messageToSend);
+          }
+          const res = await sendDirectMessageAttachment(formData);
+          if (res.success && res.message) {
+            setMessages((prev) => {
+              if (prev.some((m) => m._id === res.message._id)) return prev;
+              const next = [...prev, res.message];
+              if (activeChat) {
+                const key = activeChat._id || activeChat.id;
+                chatHistoryCacheRef.current[key] = next;
+              }
+              return next;
+            });
+          }
         }
-        const res = await sendDirectMessageAttachment(formData);
-        if (res.success) {
-          setMessages((prev) => {
-            if (prev.some((m) => m._id === res.message._id)) return prev;
-            const next = [...prev, res.message];
-            if (activeChat) {
-              const key = activeChat._id || activeChat.id;
-              chatHistoryCacheRef.current[key] = next;
-            }
-            return next;
-          });
-          handleRemoveAttachment();
-        }
+        handleRemoveAttachment();
       } else {
         if (socket.connected) {
           socket.emit("dm:send", { recipientId: activeChat._id, message: messageToSend, tempId }, (ack) => {
@@ -1608,6 +1775,22 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
               <button className="new-message-amber-btn new-message-purple-btn" onClick={handleOpenNewChat} title="New Message">
                 <Plus size={14} /> New DM
               </button>
+              <button
+                type="button"
+                className={`mobile-dm-search-toggle-btn ${showMobileSearch ? "active" : ""}`}
+                onClick={() => {
+                  setShowMobileSearch((prev) => {
+                    const next = !prev;
+                    if (!next) setConvSearchQuery("");
+                    else setTimeout(() => mobileSearchInputRef.current?.focus(), 50);
+                    return next;
+                  });
+                }}
+                title="Search conversations"
+                aria-label="Toggle conversation search"
+              >
+                <Search size={15} />
+              </button>
               <button className="new-group-amber-btn new-group-purple-btn" onClick={handleOpenCreateGroup} title="New Group">
                 <Users size={14} /> Group
               </button>
@@ -1615,10 +1798,11 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
           </div>
 
           {/* Search box with filter sliders */}
-          <div className="conversations-search-row">
+          <div className={`conversations-search-row ${showMobileSearch ? "mobile-search-open" : ""}`}>
             <div className="conversations-search-container">
               <Search size={14} className="conversations-search-icon" />
               <input
+                ref={mobileSearchInputRef}
                 type="text"
                 placeholder="Search conversations..."
                 value={convSearchQuery}
@@ -2011,14 +2195,76 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                   ) : (
                     (() => {
                       let lastDateStr = null;
-                      return messages.map((msg) => {
+                      const allChatImages = messages
+                        .filter((m) => m.fileUrl && m.fileType !== "call")
+                        .map((m) => ({
+                          url: m.fileUrl,
+                          fileName: m.fileName || "Image",
+                          createdAt: m.createdAt,
+                          senderName:
+                            String(m.sender?._id || m.sender) === String(currentUserId)
+                              ? "You"
+                              : (m.sender?.displayName || m.sender?.username || activeChat?.name || activeChat?.username || "Developer")
+                        }));
+
+                      const openLightboxForUrl = (url, groupItems) => {
+                        const items = groupItems && groupItems.length > 1 ? groupItems : allChatImages;
+                        const idx = items.findIndex((it) => it.url === url);
+                        setLightboxState({
+                          items: items.length > 0 ? items : [{ url, fileName: "Image", createdAt: new Date().toISOString(), senderName: "" }],
+                          index: idx >= 0 ? idx : 0
+                        });
+                      };
+
+                      const groupedEntries = [];
+                      for (let i = 0; i < messages.length; i++) {
+                        const msg = messages[i];
+                        const isMediaOnly = Boolean(msg.fileUrl && !msg.message && !msg.isSystem && msg.fileType !== "call");
+                        if (!isMediaOnly) {
+                          groupedEntries.push({ type: "single", msg });
+                          continue;
+                        }
+                        const senderId = String(msg.sender?._id || msg.sender);
+                        const batch = [msg];
+                        while (i + 1 < messages.length && batch.length < 5) {
+                          const nextMsg = messages[i + 1];
+                          const nextIsMediaOnly = Boolean(nextMsg.fileUrl && !nextMsg.message && !nextMsg.isSystem && nextMsg.fileType !== "call");
+                          const nextSenderId = String(nextMsg.sender?._id || nextMsg.sender);
+                          const sameDate = new Date(nextMsg.createdAt).toDateString() === new Date(msg.createdAt).toDateString();
+                          const withinMinute = Math.abs(new Date(nextMsg.createdAt) - new Date(batch[batch.length - 1].createdAt)) <= 60000;
+                          if (nextIsMediaOnly && nextSenderId === senderId && sameDate && withinMinute) {
+                            batch.push(nextMsg);
+                            i++;
+                          } else {
+                            break;
+                          }
+                        }
+                        if (batch.length > 1) {
+                          groupedEntries.push({ type: "album", msgs: batch, msg: batch[batch.length - 1] });
+                        } else {
+                          groupedEntries.push({ type: "single", msg });
+                        }
+                      }
+
+                      return groupedEntries.map((entry) => {
+                        const msg = entry.msg;
+                        const isAlbum = entry.type === "album";
                         const isMe = String(msg.sender?._id || msg.sender) === String(currentUserId);
                         const msgDateStr = new Date(msg.createdAt).toDateString();
                         const showDateHeader = msgDateStr !== lastDateStr;
                         lastDateStr = msgDateStr;
+                        const isMediaOnlyBubble = isAlbum || Boolean(msg.fileUrl && !msg.message && msg.fileType !== "call");
+                        const albumLightboxItems = isAlbum
+                          ? entry.msgs.map((m) => ({
+                              url: m.fileUrl,
+                              fileName: m.fileName || "Image",
+                              createdAt: m.createdAt,
+                              senderName: isMe ? "You" : (m.sender?.displayName || m.sender?.username || activeChat?.name || activeChat?.username || "Developer")
+                            }))
+                          : null;
 
                         return (
-                          <React.Fragment key={msg._id}>
+                          <React.Fragment key={isAlbum ? `album-${entry.msgs[0]._id}` : msg._id}>
                             {showDateHeader && (
                               <div className="chat-date-header">
                                 <span className="chat-date-badge">{formatChatDate(msg.createdAt)}</span>
@@ -2045,7 +2291,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                                 )}
 
                                 <div className="message-bubble-container">
-                                  {isMe && (
+                                  {isMe && !isAlbum && (
                                     <div className="message-bubble-actions">
                                       <button
                                         type="button"
@@ -2058,7 +2304,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                                     </div>
                                   )}
 
-                                  <div className={`message-bubble ${msg.fileType === 'call' ? 'call-history-bubble' : ''}`}>
+                                  <div className={`message-bubble ${msg.fileType === 'call' ? 'call-history-bubble' : ''} ${isMediaOnlyBubble && !(activeChat.isGroup && !isMe) ? 'media-only-bubble' : ''} ${!isMediaOnlyBubble && msg.fileUrl ? 'has-media-bubble' : ''}`}>
                                     {activeChat.isGroup && !isMe && (
                                       <div className="group-message-sender-name" style={{ display: "flex", alignItems: "center", gap: "6px" }}>
                                         <span>{msg.sender?.displayName || msg.sender?.username || "Developer"}</span>
@@ -2088,6 +2334,38 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                                           )}
                                         </span>
                                       </div>
+                                    ) : isAlbum ? (
+                                      <div className="message-attachment-container">
+                                        <div className={`wa-media-grid count-${Math.min(entry.msgs.length, 5)}`}>
+                                          {entry.msgs.map((albumMsg) => (
+                                            <div
+                                              key={albumMsg._id}
+                                              className="wa-media-grid-item"
+                                              onClick={() => openLightboxForUrl(albumMsg.fileUrl, albumLightboxItems)}
+                                            >
+                                              <img
+                                                src={optimizeCloudinaryUrl(albumMsg.fileUrl, { quality: "best" })}
+                                                srcSet={getCloudinarySrcSet(albumMsg.fileUrl, { quality: "best" })}
+                                                sizes="(max-width: 600px) 50vw, 240px"
+                                                alt={albumMsg.fileName || "Image attachment"}
+                                                className="wa-media-grid-img"
+                                              />
+                                            </div>
+                                          ))}
+                                        </div>
+                                        <span className="attachment-meta-overlay">
+                                          {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                          {isMe && (
+                                            <span className="tick-container">
+                                              {entry.msgs.every((m) => m.isRead) ? (
+                                                <CheckCheck size={12} className="read-tick" />
+                                              ) : (
+                                                <Check size={12} className="sent-tick" />
+                                              )}
+                                            </span>
+                                          )}
+                                        </span>
+                                      </div>
                                     ) : (
                                       <>
                                         {msg.fileUrl && (
@@ -2099,7 +2377,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                                                 sizes="(max-width: 600px) 100vw, 400px"
                                                 alt={msg.fileName || "Image attachment"}
                                                 className="dm-message-image"
-                                                onClick={() => window.open(msg.fileUrl, "_blank")}
+                                                onClick={() => openLightboxForUrl(msg.fileUrl)}
                                                 title="Click to view image"
                                               />
                                             </div>
@@ -2248,18 +2526,34 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
               </div>
             ) : (
               <div className="chat-input-container animate-fade-in">
-                {attachment && (
-                  <div className="attachment-preview-panel animate-slide-up">
-                    <div className="preview-info">
-                      <img src={attachment.previewUrl} alt="Preview" className="preview-thumb" />
-                      <div className="preview-details">
-                        <span className="preview-name">{attachment.file.name}</span>
-                        <span className="preview-size">{(attachment.file.size / 1024).toFixed(1)} KB</span>
-                      </div>
+                {attachments.length > 0 && (
+                  <div className="attachment-preview-panel wa-multi-preview animate-slide-up">
+                    <div className="wa-preview-strip">
+                      {attachments.map((att, idx) => (
+                        <div key={att.id || idx} className="wa-preview-thumb-card">
+                          <img src={att.previewUrl} alt={`Preview ${idx + 1}`} className="wa-preview-thumb-img" />
+                          <button
+                            type="button"
+                            className="wa-preview-remove-btn"
+                            onClick={() => handleRemoveAttachment(idx)}
+                            aria-label="Remove image"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                      ))}
+                      {attachments.length < 5 && (
+                        <button
+                          type="button"
+                          className="wa-preview-add-btn"
+                          onClick={handleSendImageClick}
+                          title={`Add more (${attachments.length}/5)`}
+                        >
+                          <Plus size={18} />
+                          <span>{attachments.length}/5</span>
+                        </button>
+                      )}
                     </div>
-                    <button type="button" className="remove-preview-btn" onClick={handleRemoveAttachment}>
-                      <X size={16} />
-                    </button>
                   </div>
                 )}
 
@@ -2306,6 +2600,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                     ref={fileInputRef}
                     onChange={handleFileSelect}
                     accept="image/png, image/jpeg, image/jpg, image/webp, image/avif"
+                    multiple
                     style={{ display: "none" }}
                   />
 
@@ -2313,7 +2608,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                     type="submit"
                     className="chat-send-amber-btn chat-send-purple-btn"
                     onClick={handleSendMessage}
-                    disabled={(!newMessageText.trim() && !attachment) || isSending}
+                    disabled={(!newMessageText.trim() && attachments.length === 0) || isSending}
                   >
                     {isSending ? (
                       <div className="loading-spinner-tiny animate-spin" />
@@ -3104,6 +3399,109 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
         )}
       </AnimatePresence>
 
+
+      {/* WhatsApp-Style Fullscreen Media Lightbox */}
+      {lightboxState && lightboxState.items[lightboxState.index] && createPortal(
+        <div className="wa-lightbox-overlay" onClick={() => setLightboxState(null)}>
+          <div className="wa-lightbox-topbar" onClick={(e) => e.stopPropagation()}>
+            <div className="wa-lightbox-meta">
+              <span className="wa-lightbox-sender">
+                {lightboxState.items[lightboxState.index].senderName || "Image"}
+              </span>
+              {lightboxState.items[lightboxState.index].createdAt && (
+                <span className="wa-lightbox-time">
+                  {new Date(lightboxState.items[lightboxState.index].createdAt).toLocaleString([], {
+                    month: "short",
+                    day: "numeric",
+                    hour: "2-digit",
+                    minute: "2-digit"
+                  })}
+                </span>
+              )}
+            </div>
+
+            <div className="wa-lightbox-actions">
+              {lightboxState.items.length > 1 && (
+                <span className="wa-lightbox-counter">
+                  {lightboxState.index + 1} / {lightboxState.items.length}
+                </span>
+              )}
+              <a
+                href={lightboxState.items[lightboxState.index].url}
+                download={lightboxState.items[lightboxState.index].fileName || "image.jpg"}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="wa-lightbox-icon-btn"
+                title="Download"
+              >
+                <Download size={18} />
+              </a>
+              <button
+                type="button"
+                className="wa-lightbox-icon-btn"
+                onClick={() => setLightboxState(null)}
+                aria-label="Close viewer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+          </div>
+
+          <div className="wa-lightbox-stage" onClick={(e) => e.stopPropagation()}>
+            {lightboxState.items.length > 1 && (
+              <button
+                type="button"
+                className="wa-lightbox-nav prev"
+                onClick={() =>
+                  setLightboxState((prev) =>
+                    prev ? { ...prev, index: (prev.index - 1 + prev.items.length) % prev.items.length } : null
+                  )
+                }
+                aria-label="Previous image"
+              >
+                <ChevronLeft size={26} />
+              </button>
+            )}
+
+            <img
+              src={optimizeCloudinaryUrl(lightboxState.items[lightboxState.index].url, { quality: "best" })}
+              alt={lightboxState.items[lightboxState.index].fileName || "Image"}
+              className="wa-lightbox-img"
+            />
+
+            {lightboxState.items.length > 1 && (
+              <button
+                type="button"
+                className="wa-lightbox-nav next"
+                onClick={() =>
+                  setLightboxState((prev) =>
+                    prev ? { ...prev, index: (prev.index + 1) % prev.items.length } : null
+                  )
+                }
+                aria-label="Next image"
+              >
+                <ChevronRight size={26} />
+              </button>
+            )}
+          </div>
+
+          {lightboxState.items.length > 1 && (
+            <div className="wa-lightbox-thumbs" onClick={(e) => e.stopPropagation()}>
+              {lightboxState.items.map((item, idx) => (
+                <button
+                  key={`${item.url}-${idx}`}
+                  type="button"
+                  className={`wa-lightbox-thumb-btn ${idx === lightboxState.index ? "active" : ""}`}
+                  onClick={() => setLightboxState((prev) => (prev ? { ...prev, index: idx } : null))}
+                >
+                  <img src={optimizeCloudinaryUrl(item.url, { quality: "best" })} alt="" />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>,
+        document.body
+      )}
 
     </div>
   );

@@ -10,7 +10,7 @@ import {
   FolderOpen, BookOpen, Activity, Phone, Video, Star, Shield, HelpCircle, ShieldAlert,
   Globe, Bookmark, UserCheck, Trophy, Award, MessageSquare, Mail, Radio, CreditCard,
   Gem, Sparkles, FolderKanban, NotebookPen, PanelRightOpen, PanelRightClose, Edit3, Lock, GitPullRequest,
-  Newspaper, Rss, Compass, Home, Plus, BarChart3
+  Newspaper, Rss, Compass, Home, Plus, BarChart3, LayoutGrid, MessageCircle
 } from "lucide-react";
 import socket from "../socket/socket";
 import * as workspaceService from "../services/workspaceService";
@@ -81,7 +81,7 @@ const getPostSnippet = (targetPost) => {
 };
 
 const notificationAudio = new Audio("/code-Expo_notification_sound.mp3");
-notificationAudio.load();
+notificationAudio.preload = "none";
 
 const dmReceiveAudio = new Audio("/send_message_notification.mp3");
 dmReceiveAudio.load();
@@ -1047,6 +1047,20 @@ export default function MainLayout({
   };
 
   // Onboarding app guide tour steps
+  useEffect(() => {
+    const onOpenRating = () => setIsRatingModalOpen(true);
+    const onOpenGuide = () => triggerTourManual();
+    const onTriggerLogout = () => handleLogout();
+    window.addEventListener("ce-open-rating-modal", onOpenRating);
+    window.addEventListener("ce-open-app-guide", onOpenGuide);
+    window.addEventListener("ce-trigger-logout", onTriggerLogout);
+    return () => {
+      window.removeEventListener("ce-open-rating-modal", onOpenRating);
+      window.removeEventListener("ce-open-app-guide", onOpenGuide);
+      window.removeEventListener("ce-trigger-logout", onTriggerLogout);
+    };
+  }, []);
+
   const tourSteps = [
     {
       selector: ".topnav-brand-container",
@@ -1641,7 +1655,7 @@ export default function MainLayout({
           {/* TASK PLANNER BUTTON */}
           {!isRoomActive && (
             <button
-              className={`topnav-btn ${activeItem === "planner" ? "active" : ""}`}
+              className={`topnav-btn topnav-planner-btn ${activeItem === "planner" ? "active" : ""}`}
               onClick={() => handleConfirmNavigate("/dashboard?tab=planner")}
               title="Task Planner"
               style={activeItem === "planner" ? { color: "var(--ce-primary)", backgroundColor: "var(--ce-hover)" } : {}}
@@ -2080,6 +2094,67 @@ export default function MainLayout({
           {children}
         </main>
       </div>
+
+      {/* MOBILE BOTTOM NAVIGATION BAR */}
+      <nav
+        className={`ce-mobile-bottom-nav ${isRoomActive ? "room-active" : ""}`}
+        aria-label="Mobile navigation"
+      >
+        {[
+          { id: "home", label: "Home", icon: Home, path: "/dashboard", isActive: activeItem === "home" },
+          { id: "explore", label: "Explore", icon: Compass, path: "/dashboard/following", isActive: activeItem === "explore" },
+          {
+            id: "rooms",
+            label: "Rooms",
+            icon: LayoutGrid,
+            path: "/dashboard/rooms",
+            isActive: ["rooms", "myrooms", "liverooms", "room-requests"].includes(activeItem),
+          },
+          {
+            id: "messages",
+            label: "Messages",
+            icon: MessageCircle,
+            path: "/dashboard/messages",
+            isActive: activeItem === "messages",
+            badge: unreadMessageCount,
+          },
+          { id: "profile", label: "Profile", icon: User, path: "/dashboard/profile", isActive: activeItem === "profile" },
+        ].map((item) => {
+          const Icon = item.icon;
+          const badgeCount = item.badge || 0;
+          const displayBadge = badgeCount > 99 ? "99+" : badgeCount;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`mobile-nav-btn ${item.isActive ? "active" : ""}`}
+              onClick={() => handleMenuClick(item)}
+            >
+              <span className="mobile-nav-icon-wrap">
+                {item.id === "profile" && user?.avatar ? (
+                  <img
+                    src={user.avatar}
+                    alt={user.username || "Profile"}
+                    className={`mobile-nav-profile-avatar ${item.isActive ? "active" : ""}`}
+                  />
+                ) : (
+                  <Icon
+                    size={20}
+                    strokeWidth={item.isActive ? 2.2 : 1.85}
+                    fill="none"
+                  />
+                )}
+                {badgeCount > 0 && (
+                  <span className="mobile-nav-badge" aria-label={`${badgeCount} unread`}>
+                    {displayBadge}
+                  </span>
+                )}
+              </span>
+              <span className="mobile-nav-label">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
 
       {/* TABLET/MOBILE SIDE DRAWER OVERLAY */}

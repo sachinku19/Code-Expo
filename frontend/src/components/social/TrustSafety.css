@@ -494,3 +494,13 @@
   background: #fff;
   color: #0f172a;
 }
+
+@media (max-width: 768px) {
+  .account-activity-container {
+    gap: 14px;
+  }
+
+  .account-activity-container .activity-header {
+    display: none;
+  }
+}

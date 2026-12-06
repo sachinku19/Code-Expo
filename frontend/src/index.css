@@ -222,3 +222,30 @@ select option {
   white-space: nowrap;
   border-width: 0;
 }
+
+/* Mobile-only: Remove colored glow/shadows from all buttons and text */
+@media (max-width: 768px) {
+
+  #root *,
+  body * {
+    text-shadow: none !important;
+  }
+
+  #root button,
+  #root [role="button"],
+  #root [class*="btn"],
+  #root .ce-pill-btn.active,
+  body button,
+  body [role="button"],
+  body [class*="btn"],
+  body .ce-pill-btn.active {
+    box-shadow: none !important;
+  }
+
+  #root button svg,
+  #root [role="button"] svg,
+  body button svg,
+  body [role="button"] svg {
+    filter: none !important;
+  }
+}

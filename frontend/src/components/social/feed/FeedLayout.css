@@ -761,8 +761,42 @@ body.light,
 
 /* Mobile-only Create Post Card Layout */
 @media (max-width: 768px) {
+  .ce-main-content:has(.feed-layout-active),
+  .feed-layout-active-body .ce-main-content {
+    height: 100% !important;
+    max-height: 100% !important;
+    overflow-x: hidden !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .ce-dashboard-container.feed-layout-active,
+  .feed-section-container {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .rebuilt-feed-root {
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
   .rebuilt-feed-container {
-    padding: 8px 4px !important;
+    padding: 8px 4px 24px !important;
+    height: auto !important;
+    max-height: none !important;
+    display: block !important;
+    overflow: visible !important;
+    box-sizing: border-box !important;
+  }
+
+  .rebuilt-center-column {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding-bottom: 0 !important;
   }
 
   .create-post-card {
@@ -936,10 +970,10 @@ body.light,
 
   /* Mobile-only Post Card Polish */
   .rebuilt-post-card {
-    padding: 14px;
-    gap: 10px;
-    border-radius: 16px;
-    margin-bottom: 12px;
+    padding: 12px !important;
+    gap: 8px !important;
+    border-radius: 14px !important;
+    margin-bottom: 10px !important;
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.24);
   }
 
@@ -948,42 +982,46 @@ body.light,
   }
 
   .post-card-header {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: auto auto;
-    align-items: center;
-    gap: 7px 8px;
-    width: 100%;
-    min-width: 0;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    width: 100% !important;
+    min-width: 0 !important;
   }
 
   .post-author-meta {
-    display: contents;
+    display: flex !important;
+    align-items: center !important;
+    gap: 9px !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
   }
 
   .post-author-meta> :first-child {
-    grid-column: 1;
-    grid-row: 1;
-    align-self: center;
-    flex-shrink: 0;
+    width: 34px !important;
+    height: 34px !important;
+    flex-shrink: 0 !important;
   }
 
   .post-author-meta>div:last-child {
-    display: contents;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 4px !important;
+    min-width: 0 !important;
+    flex: 1 !important;
   }
 
   .post-author-name {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: center;
-    justify-self: start;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 0.88rem;
-    line-height: 1.25;
-    min-width: 0;
-    max-width: 100%;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 4px !important;
+    font-size: 0.85rem !important;
+    line-height: 1.2 !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
   }
 
   .post-author-handle {
@@ -994,15 +1032,12 @@ body.light,
   }
 
   .post-author-subrow {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    align-self: center;
-    justify-self: start;
     margin-top: 0 !important;
     padding-left: 0 !important;
     margin-left: 0 !important;
-    display: flex;
-    align-items: center;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
     gap: 0;
     flex-wrap: nowrap;
     min-width: 0;
@@ -1013,18 +1048,14 @@ body.light,
   }
 
   .post-card-header>div:last-child {
-    grid-column: 3;
-    grid-row: 1;
-    align-self: center;
-    justify-self: end;
-    display: flex;
-    align-items: center;
-    flex-shrink: 0;
-    gap: 2px !important;
+    display: flex !important;
+    align-items: center !important;
+    flex-shrink: 0 !important;
+    gap: 4px !important;
   }
 
   .post-card-header>div:last-child>div:last-child {
-    margin-right: -10px;
+    margin-right: -6px;
   }
 
   .post-card-header>div:last-child>div:last-child>button {
@@ -1061,29 +1092,32 @@ body.light,
   }
 
   .post-text-body {
-    font-size: 0.88rem !important;
-    line-height: 1.5 !important;
+    font-size: 0.84rem !important;
+    line-height: 1.42 !important;
+    margin: 0 !important;
     word-break: break-word;
   }
 
   .post-media-box {
-    border-radius: 12px;
-    margin: 4px 0;
+    height: 220px !important;
+    max-height: 220px !important;
+    border-radius: 12px !important;
+    margin: 2px 0 !important;
   }
 
   .post-actions-bar {
-    padding-top: 10px;
-    gap: 8px;
+    padding-top: 8px !important;
+    gap: 6px !important;
   }
 
   .post-action-group {
-    gap: 18px;
+    gap: 14px !important;
   }
 
   .post-action-btn {
-    font-size: 0.8rem;
-    gap: 5px;
-    min-height: 28px;
+    font-size: 0.78rem !important;
+    gap: 5px !important;
+    min-height: 26px !important;
     white-space: nowrap;
   }
 

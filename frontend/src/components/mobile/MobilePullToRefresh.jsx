@@ -4,7 +4,7 @@ import "./MobilePullToRefresh.css";
 
 const BLOCKED_SELECTOR =
   'canvas, .monaco-editor, .ce-drawer-sidebar, .ce-modal-overlay, .ce-meet-lobby-overlay, input, textarea, select, [contenteditable="true"]';
-const PULL_DEADZONE = 14;
+const PULL_DEADZONE = 12;
 const TRIGGER_DISTANCE = 56;
 const MAX_PULL = 92;
 

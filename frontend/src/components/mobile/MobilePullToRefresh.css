@@ -3,9 +3,15 @@
 }
 
 @media (max-width: 768px) {
+
   html,
   body,
-  #root {
+  #root,
+  .ce-layout-wrapper,
+  .ce-layout-body,
+  .ce-main-content,
+  .ce-dashboard-container,
+  .rebuilt-feed-container {
     overscroll-behavior-y: none !important;
   }
 
@@ -53,6 +59,7 @@
     from {
       transform: rotate(0deg);
     }
+
     to {
       transform: rotate(360deg);
     }

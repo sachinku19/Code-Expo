@@ -69,7 +69,7 @@ import { BadgeInsignia, RankingCrest } from "../components/badges/BadgeInsignia"
 import BadgeInspectModal from "../components/badges/BadgeInspectModal";
 import { getPersonalDashboard } from "../services/plannerService";
 import {
-  Plus, LogIn, History as HistoryIcon, User,
+  Plus, LogIn, History as HistoryIcon, User, LayoutDashboard,
   Sun, Moon, Sparkles, Globe, Lock, Settings as SettingsIcon,
   Users, Clock, Terminal, TerminalSquare, Activity, FolderGit, Check, X, ShieldAlert, UserMinus,
   Search, SlidersHorizontal, BookOpen, ShieldCheck, Mail, Key, Eye, EyeOff, BellRing, Laptop,
@@ -77,7 +77,7 @@ import {
   Heart, Bookmark, UserPlus, UserCheck, ArrowLeft, Flame, Trophy, Calendar, Share2,
   Megaphone, Wrench, Award, Compass, MessageSquare, LayoutGrid, Image, Play, MapPin, MoreVertical, Trash2, Edit3,
   Volume2, VolumeX, Radio, GitPullRequest, Send, DoorOpen, FileText, Video,
-  Rss
+  Rss, NotebookPen, SquareCode, Gem, Star, LogOut
 } from "lucide-react";
 import {
   toggleFollowUser,
@@ -2328,6 +2328,20 @@ function Dashboard() {
   const [liveRoomsSearch, setLiveRoomsSearch] = useState("");
   const [showAllPublicRooms, setShowAllPublicRooms] = useState(false);
   const [roomsTab, setRoomsTab] = useState(() => localStorage.getItem("ce_roomsTab") || "public");
+  const [mobileRoomsDetailOpen, setMobileRoomsDetailOpen] = useState(false);
+  const [mobileRoomsNavDir, setMobileRoomsNavDir] = useState("");
+  const [mobileProfileDetail, setMobileProfileDetail] = useState(null);
+  const [mobileProfileNavDir, setMobileProfileNavDir] = useState("");
+  useEffect(() => {
+    if (activeSection !== "rooms") {
+      setMobileRoomsDetailOpen(false);
+      setMobileRoomsNavDir("");
+    }
+    if (activeSection !== "profile") {
+      setMobileProfileDetail(null);
+      setMobileProfileNavDir("");
+    }
+  }, [activeSection]);
   useEffect(() => {
     localStorage.setItem("ce_roomsTab", roomsTab);
   }, [roomsTab]);
@@ -4993,9 +5007,9 @@ function Dashboard() {
   const isMobileTransition = typeof window !== "undefined" && window.innerWidth <= 768;
   const pageMotionProps = isMobileTransition
     ? {
-        initial: { opacity: 0.01, y: 6 },
+        initial: false,
         animate: { opacity: 1, y: 0 },
-        transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] },
+        transition: { duration: 0 },
       }
     : {
         initial: { opacity: 0, y: 15 },
@@ -5013,7 +5027,9 @@ function Dashboard() {
       joinRequests={joinRequests}
     >
       <div className={`ce-dashboard-container ${activeSection === "feed" ? "feed-layout-active" : ""} ${activeSection === "messages" ? "messages-layout-active" : ""}`}>
-        <AnimatePresence mode={isMobileTransition ? "sync" : "wait"} initial={false}>
+        {(() => {
+          const sectionsContent = (
+            <>
           {activeSection === "cp" && (
             <motion.div
               key="cp"
@@ -6461,6 +6477,22 @@ function Dashboard() {
                 style={{ width: "100%", height: "100%" }}
               >
                 <div className="room-requests-section-container">
+                  <div className="mobile-rooms-detail-header">
+                    <button
+                      type="button"
+                      className="mobile-rooms-back-btn"
+                      onClick={() => {
+                        setMobileRoomsDetailOpen(false);
+                        setMobileRoomsNavDir("back");
+                        navigate("/dashboard/rooms");
+                      }}
+                    >
+                      <ArrowLeft size={16} />
+                      <span>Back</span>
+                    </button>
+                    <span className="mobile-rooms-detail-title">Room Requests</span>
+                  </div>
+
                   {/* 1. TOP HEADER SECTION */}
                   <div className="ce-req-header-section">
                     <div className="ce-req-header-left">
@@ -7207,6 +7239,22 @@ function Dashboard() {
               style={{ width: "100%", height: "100%" }}
             >
               <div className="liverooms-section-container">
+                <div className="mobile-rooms-detail-header">
+                  <button
+                    type="button"
+                    className="mobile-rooms-back-btn"
+                    onClick={() => {
+                      setMobileRoomsDetailOpen(false);
+                      setMobileRoomsNavDir("back");
+                      navigate("/dashboard/rooms");
+                    }}
+                  >
+                    <ArrowLeft size={16} />
+                    <span>Back</span>
+                  </button>
+                  <span className="mobile-rooms-detail-title">Live Rooms</span>
+                </div>
+
                 {/* 1. TOP HEADER SECTION */}
                 <div className="ce-live-header-section">
                   <div className="ce-live-header-left">
@@ -8052,8 +8100,19 @@ function Dashboard() {
             <motion.div
               key="leaderboard"
               {...pageMotionProps}
-              className="leaderboard-section-container"
+              className="leaderboard-section-container mobile-subpage-slide"
             >
+              <div className="mobile-subpage-back-header">
+                <button
+                  type="button"
+                  className="mobile-rooms-back-btn"
+                  onClick={() => navigate("/dashboard/profile")}
+                >
+                  <ArrowLeft size={16} />
+                  <span>Back</span>
+                </button>
+                <span className="mobile-rooms-detail-title">Leaderboard</span>
+              </div>
               {/* Leaderboard Stats Cards */}
               <div className="ce-lamp-hanger-container" style={{ position: "relative", width: "100%", padding: "6px 0 30px 0", marginBottom: "24px", display: "flex", justifyContent: "center", gap: "50px", flexWrap: "wrap", zIndex: 10 }}>
                 {/* The horizontal wooden/metallic stick support */}
@@ -8558,8 +8617,19 @@ function Dashboard() {
               <motion.div
                 key="achievements"
                 {...pageMotionProps}
-                className="achievements-section-container"
+                className="achievements-section-container mobile-subpage-slide"
               >
+                <div className="mobile-subpage-back-header">
+                  <button
+                    type="button"
+                    className="mobile-rooms-back-btn"
+                    onClick={() => navigate("/dashboard/profile")}
+                  >
+                    <ArrowLeft size={16} />
+                    <span>Back</span>
+                  </button>
+                  <span className="mobile-rooms-detail-title">Badges &amp; Achievements</span>
+                </div>
                 {/* Upgraded Level & Career Dashboard Banner with Ranking Crest */}
                 <div className="achievements-dashboard-header">
                   <div className="achievements-dashboard-left">
@@ -8800,7 +8870,7 @@ function Dashboard() {
               {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
-              <div className="rooms-section-container">
+              <div className={`rooms-section-container ${mobileRoomsDetailOpen ? "mobile-detail-open" : ""} ${mobileRoomsNavDir ? `mobile-nav-${mobileRoomsNavDir}` : ""}`}>
                 {/* Mobile Action Buttons (Visible only on Mobile < 768px) */}
                 <div className="mobile-explore-actions-bar">
                   <button
@@ -8818,6 +8888,42 @@ function Dashboard() {
                     <LogIn size={16} /> Join Room
                   </button>
                 </div>
+
+                {/* Mobile-only Full-Width Dashboard Button */}
+                <button
+                  type="button"
+                  className="mobile-rooms-dashboard-banner"
+                  onClick={() => navigate("/dashboard/progress")}
+                >
+                  <svg
+                    className="mobile-rooms-dashboard-wave"
+                    viewBox="0 0 320 90"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M150,90 C185,55 215,65 245,32 C270,5 295,18 320,0 L320,90 Z"
+                      fill="url(#mobileDashWaveGrad)"
+                    />
+                    <defs>
+                      <linearGradient id="mobileDashWaveGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor="rgba(245, 158, 11, 0.04)" />
+                        <stop offset="60%" stopColor="rgba(245, 158, 11, 0.14)" />
+                        <stop offset="100%" stopColor="rgba(245, 158, 11, 0.28)" />
+                      </linearGradient>
+                    </defs>
+                  </svg>
+                  <span className="mobile-rooms-dashboard-left">
+                    <span className="mobile-rooms-dashboard-icon">
+                      <LayoutDashboard size={19} />
+                    </span>
+                    <span className="mobile-rooms-dashboard-text">
+                      <span className="mobile-rooms-dashboard-title">Dashboard</span>
+                      <span className="mobile-rooms-dashboard-sub">Overview, stats &amp; activity</span>
+                    </span>
+                  </span>
+                  <ChevronRight size={18} className="mobile-rooms-dashboard-chevron" />
+                </button>
 
                 <div className="rooms-split-layout">
                   {/* Left Side: Actions (Desktop Inline Forms) */}
@@ -8923,16 +9029,21 @@ function Dashboard() {
                   </div>
 
                   {/* MOBILE CREATE ROOM POPUP MODAL */}
-                  {showMobileCreateModal && (
+                  {showMobileCreateModal && createPortal(
                     <div className="mobile-popup-overlay" onClick={() => setShowMobileCreateModal(false)}>
                       <div className="mobile-popup-card glass-panel" onClick={(e) => e.stopPropagation()}>
                         <div className="mobile-popup-header">
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                            <Plus size={18} style={{ color: "#f59e0b" }} />
-                            <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--ce-text-h)" }}>Create Workspace Room</h3>
+                          <div className="mobile-popup-title-group">
+                            <span className="mobile-popup-icon-badge create">
+                              <Plus size={16} />
+                            </span>
+                            <div>
+                              <h3 style={{ margin: 0, fontSize: "0.98rem", color: "var(--ce-text-h)" }}>Create Workspace Room</h3>
+                              <p className="mobile-popup-subtitle">Start a live collaborative session</p>
+                            </div>
                           </div>
-                          <button type="button" className="mobile-popup-close" onClick={() => setShowMobileCreateModal(false)}>
-                            <X size={18} />
+                          <button type="button" className="mobile-popup-close" onClick={() => setShowMobileCreateModal(false)} aria-label="Close modal">
+                            <X size={16} />
                           </button>
                         </div>
 
@@ -8979,26 +9090,32 @@ function Dashboard() {
                             </select>
                           </div>
 
-                          <button type="submit" className="form-submit-btn" style={{ marginTop: "12px", width: "100%" }} disabled={isCreatingRoom}>
+                          <button type="submit" className="form-submit-btn" style={{ marginTop: "6px", width: "100%" }} disabled={isCreatingRoom}>
                             {isCreatingRoom && <span className="btn-spinner"></span>}
                             {isCreatingRoom ? "Creating Workspace..." : "Create Room Workspace"}
                           </button>
                         </form>
                       </div>
-                    </div>
+                    </div>,
+                    document.body
                   )}
 
                   {/* MOBILE JOIN ROOM POPUP MODAL */}
-                  {showMobileJoinModal && (
+                  {showMobileJoinModal && createPortal(
                     <div className="mobile-popup-overlay" onClick={() => setShowMobileJoinModal(false)}>
                       <div className="mobile-popup-card glass-panel" onClick={(e) => e.stopPropagation()}>
                         <div className="mobile-popup-header">
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                            <LogIn size={18} style={{ color: "#3b82f6" }} />
-                            <h3 style={{ margin: 0, fontSize: "1rem", color: "var(--ce-text-h)" }}>Join Room Workspace</h3>
+                          <div className="mobile-popup-title-group">
+                            <span className="mobile-popup-icon-badge join">
+                              <LogIn size={16} />
+                            </span>
+                            <div>
+                              <h3 style={{ margin: 0, fontSize: "0.98rem", color: "var(--ce-text-h)" }}>Join Room Workspace</h3>
+                              <p className="mobile-popup-subtitle">Enter an existing room ID code</p>
+                            </div>
                           </div>
-                          <button type="button" className="mobile-popup-close" onClick={() => setShowMobileJoinModal(false)}>
-                            <X size={18} />
+                          <button type="button" className="mobile-popup-close" onClick={() => setShowMobileJoinModal(false)} aria-label="Close modal">
+                            <X size={16} />
                           </button>
                         </div>
 
@@ -9014,16 +9131,41 @@ function Dashboard() {
                             />
                           </div>
 
-                          <button type="submit" className="form-submit-btn secondary" style={{ marginTop: "12px", width: "100%" }}>
+                          <button type="submit" className="form-submit-btn secondary" style={{ marginTop: "6px", width: "100%" }}>
                             Join Workspace Session
                           </button>
                         </form>
                       </div>
-                    </div>
+                    </div>,
+                    document.body
                   )}
 
                   {/* Right Side: Explorer tabs */}
-                  <div className="rooms-explorer-content">
+                  <div className={`rooms-explorer-content ${mobileRoomsDetailOpen ? "mobile-detail-open" : ""}`}>
+                    {/* Mobile-only Back Header when viewing a category */}
+                    <div className="mobile-rooms-detail-header">
+                      <button
+                        type="button"
+                        className="mobile-rooms-back-btn"
+                        onClick={() => {
+                          setMobileRoomsNavDir("back");
+                          setMobileRoomsDetailOpen(false);
+                        }}
+                      >
+                        <ArrowLeft size={16} />
+                        <span>Back</span>
+                      </button>
+                      <span className="mobile-rooms-detail-title">
+                        {roomsTab === "public"
+                          ? `Explore Public (${publicRooms.length})`
+                          : roomsTab === "myrooms"
+                          ? `My Rooms (${historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length})`
+                          : roomsTab === "requests"
+                          ? `My Requests (${mySentRequests.length})`
+                          : `Room History (${historyRooms.length})`}
+                      </span>
+                    </div>
+
                     {/* Segmented Pill Switcher with Round Sliding Background & Tab Actions */}
                     <div className="ce-pill-switcher-container" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "16px", flexWrap: "wrap", marginBottom: "20px" }}>
                       <div className="ce-pill-switcher" style={{ maxWidth: "780px", flexShrink: 0 }}>
@@ -9037,30 +9179,146 @@ function Dashboard() {
                         <button
                           type="button"
                           className={`ce-pill-btn ${roomsTab === "public" ? "active" : ""}`}
-                          onClick={() => setRoomsTab("public")}
+                          onClick={() => {
+                            setRoomsTab("public");
+                            setMobileRoomsNavDir("forward");
+                            setMobileRoomsDetailOpen(true);
+                          }}
                         >
-                          Explore Public ({publicRooms.length})
+                          <Code size={20} className="mobile-room-tile-icon" />
+                          <span className="mobile-room-tile-label">
+                            Explore Public <span className="mobile-room-tile-count">({publicRooms.length})</span>
+                          </span>
+                          <ChevronRight size={16} className="mobile-room-tile-chevron" />
                         </button>
                         <button
                           type="button"
                           className={`ce-pill-btn ${roomsTab === "myrooms" ? "active" : ""}`}
-                          onClick={() => setRoomsTab("myrooms")}
+                          onClick={() => {
+                            setRoomsTab("myrooms");
+                            setMobileRoomsNavDir("forward");
+                            setMobileRoomsDetailOpen(true);
+                          }}
                         >
-                          My Rooms ({historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length})
+                          <Users size={20} className="mobile-room-tile-icon" />
+                          <span className="mobile-room-tile-label">
+                            My Rooms <span className="mobile-room-tile-count">({historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length})</span>
+                          </span>
+                          <ChevronRight size={16} className="mobile-room-tile-chevron" />
                         </button>
                         <button
                           type="button"
                           className={`ce-pill-btn ${roomsTab === "requests" ? "active" : ""}`}
-                          onClick={() => setRoomsTab("requests")}
+                          onClick={() => {
+                            setRoomsTab("requests");
+                            setMobileRoomsNavDir("forward");
+                            setMobileRoomsDetailOpen(true);
+                          }}
                         >
-                          My Requests ({mySentRequests.length})
+                          <UserPlus size={20} className="mobile-room-tile-icon" />
+                          <span className="mobile-room-tile-label">
+                            My Requests <span className="mobile-room-tile-count">({mySentRequests.length})</span>
+                          </span>
+                          <ChevronRight size={16} className="mobile-room-tile-chevron" />
                         </button>
                         <button
                           type="button"
                           className={`ce-pill-btn ${roomsTab === "history" ? "active" : ""}`}
-                          onClick={() => setRoomsTab("history")}
+                          onClick={() => {
+                            setRoomsTab("history");
+                            setMobileRoomsNavDir("forward");
+                            setMobileRoomsDetailOpen(true);
+                          }}
                         >
-                          Room History ({historyRooms.length})
+                          <HistoryIcon size={20} className="mobile-room-tile-icon" />
+                          <span className="mobile-room-tile-label">
+                            Room History <span className="mobile-room-tile-count">({historyRooms.length})</span>
+                          </span>
+                          <ChevronRight size={16} className="mobile-room-tile-chevron" />
+                        </button>
+                      </div>
+
+                      {/* Mobile-only Live Rooms & Requests Quick Row */}
+                      <div className="mobile-rooms-bottom-quick-row">
+                        <button
+                          type="button"
+                          className="mobile-quick-tile-btn live-btn"
+                          onClick={() => navigate("/dashboard/live-rooms")}
+                        >
+                          <Radio size={18} className="mobile-quick-tile-icon" />
+                          <span className="mobile-quick-tile-label">Live Rooms</span>
+                          <ChevronRight size={16} className="mobile-quick-tile-chevron" />
+                        </button>
+                        <button
+                          type="button"
+                          className="mobile-quick-tile-btn requests-btn"
+                          onClick={() => navigate("/dashboard/room-requests")}
+                        >
+                          <GitPullRequest size={18} className="mobile-quick-tile-icon" />
+                          <span className="mobile-quick-tile-label">Requests</span>
+                          <ChevronRight size={16} className="mobile-quick-tile-chevron" />
+                        </button>
+                      </div>
+
+                      {/* Mobile-only Task Planner & MyVerse Dual Row */}
+                      <div className="mobile-rooms-bottom-dual-row">
+                        <button
+                          type="button"
+                          className="mobile-rooms-planner-banner"
+                          onClick={() => navigate("/dashboard/planner")}
+                        >
+                          <svg
+                            className="mobile-rooms-planner-bg-art"
+                            viewBox="0 0 120 90"
+                            fill="none"
+                            aria-hidden="true"
+                          >
+                            <rect x="18" y="10" width="54" height="70" rx="6" stroke="currentColor" strokeWidth="2.5" />
+                            <line x1="28" y1="10" x2="28" y2="80" stroke="currentColor" strokeWidth="2" />
+                            <line x1="35" y1="26" x2="62" y2="26" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                            <line x1="35" y1="38" x2="62" y2="38" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                            <line x1="35" y1="50" x2="56" y2="50" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                            <line x1="35" y1="62" x2="52" y2="62" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                            <path d="M88 18 L102 32 L68 66 L52 68 L54 52 Z" stroke="#f59e0b" strokeWidth="2.5" strokeLinejoin="round" fill="rgba(245, 158, 11, 0.18)" />
+                            <line x1="81" y1="25" x2="95" y2="39" stroke="#f59e0b" strokeWidth="2" />
+                          </svg>
+                          <span className="mobile-rooms-dual-top">
+                            <span className="mobile-rooms-planner-icon">
+                              <NotebookPen size={22} />
+                            </span>
+                            <ChevronRight size={20} className="mobile-rooms-planner-chevron" />
+                          </span>
+                          <span className="mobile-rooms-planner-text">
+                            <span className="mobile-rooms-planner-title">Task Planner</span>
+                            <span className="mobile-rooms-planner-sub">Notes &amp; daily tasks</span>
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          className="mobile-rooms-myverse-banner"
+                          onClick={() => navigate("/dashboard/cp")}
+                        >
+                          <svg
+                            className="mobile-rooms-myverse-bg-art"
+                            viewBox="0 0 120 90"
+                            fill="none"
+                            aria-hidden="true"
+                          >
+                            <path d="M44 24 L22 45 L44 66" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+                            <path d="M76 24 L98 45 L76 66" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+                            <line x1="66" y1="18" x2="54" y2="72" stroke="#818cf8" strokeWidth="3" strokeLinecap="round" />
+                          </svg>
+                          <span className="mobile-rooms-dual-top">
+                            <span className="mobile-rooms-myverse-icon">
+                              <SquareCode size={22} />
+                            </span>
+                            <ChevronRight size={20} className="mobile-rooms-myverse-chevron" />
+                          </span>
+                          <span className="mobile-rooms-myverse-text">
+                            <span className="mobile-rooms-myverse-title">MyVerse</span>
+                            <span className="mobile-rooms-myverse-sub">CP &amp; Workspace</span>
+                          </span>
                         </button>
                       </div>
 
@@ -9485,23 +9743,34 @@ function Dashboard() {
                                           <span style={{ fontSize: "0.78rem", color: "var(--ce-text-muted)" }}>{new Date(room.updatedAt).toLocaleDateString()}</span>
                                         </td>
                                         <td style={{ padding: "14px 16px", textAlign: "right" }}>
-                                          <button
-                                            onClick={() => handleJoinRoomDirect(room.roomId)}
-                                            className="ce-btn-primary"
-                                            style={{
-                                              padding: "6px 16px",
-                                              fontSize: "0.78rem",
-                                              fontWeight: "700",
-                                              background: "var(--ce-primary)",
-                                              color: "#000000",
-                                              border: "none",
-                                              borderRadius: "6px",
-                                              cursor: "pointer",
-                                              boxShadow: "0 2px 8px rgba(245, 158, 11, 0.35)"
-                                            }}
-                                          >
-                                            Resume
-                                          </button>
+                                          <div className="history-card-actions">
+                                            <button
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                setSelectedRoomDetails(room);
+                                              }}
+                                              className="details-btn-new"
+                                            >
+                                              Details
+                                            </button>
+                                            <button
+                                              onClick={() => handleJoinRoomDirect(room.roomId)}
+                                              className="ce-btn-primary"
+                                              style={{
+                                                padding: "6px 16px",
+                                                fontSize: "0.78rem",
+                                                fontWeight: "700",
+                                                background: "var(--ce-primary)",
+                                                color: "#000000",
+                                                border: "none",
+                                                borderRadius: "6px",
+                                                cursor: "pointer",
+                                                boxShadow: "0 2px 8px rgba(245, 158, 11, 0.35)"
+                                              }}
+                                            >
+                                              Resume
+                                            </button>
+                                          </div>
                                         </td>
                                       </tr>
                                     );
@@ -9604,12 +9873,23 @@ function Dashboard() {
                                 {new Date(room.updatedAt).toLocaleDateString()}
                               </td>
                               <td className="text-right">
-                                <button
-                                  onClick={() => handleJoinRoomDirect(room.roomId)}
-                                  className="history-resume-btn"
-                                >
-                                  Resume
-                                </button>
+                                <div className="history-card-actions">
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setSelectedRoomDetails(room);
+                                    }}
+                                    className="details-btn-new"
+                                  >
+                                    Details
+                                  </button>
+                                  <button
+                                    onClick={() => handleJoinRoomDirect(room.roomId)}
+                                    className="history-resume-btn"
+                                  >
+                                    Resume
+                                  </button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -10147,7 +10427,7 @@ function Dashboard() {
               {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
-              <div className="profile-section-container">
+              <div className={`profile-section-container ${mobileProfileDetail ? "mobile-detail-open" : ""} ${mobileProfileDetail === "heatmap" ? "mobile-heatmap-open" : ""} ${mobileProfileNavDir ? `mobile-nav-${mobileProfileNavDir}` : ""}`}>
                 {isPublicProfileLoading ? (
                   <div className="profile-loader-container" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "400px", gap: "16px" }}>
                     <div className="modal-roller-spinner">
@@ -10649,12 +10929,255 @@ function Dashboard() {
 
                     {/* Profile Main Content */}
                     <div className="profile-main-body" style={{ display: "flex", flexDirection: "column", gap: "20px", opacity: isLoadingStats ? 0.6 : 1, transition: "opacity 0.22s ease", pointerEvents: isLoadingStats ? "none" : "auto" }}>
-                      <ContributionHeatmap
-                        rawHeatmap={viewingUserProfile ? (viewingUserStats?.heatmap || []) : (heatmap || [])}
-                        selectedYear={selectedYear}
-                        onYearChange={viewingUserProfile ? handleTargetYearChange : handleYearChange}
-                        availableYears={viewingUserProfile ? (viewingUserStats?.years || [new Date().getFullYear()]) : ownYears}
-                      />
+                      {(() => {
+                        const profileTitleMap = {
+                          heatmap: "Activity Heatmap",
+                          rooms: viewingUserProfile ? "Rooms" : "My Rooms",
+                          liked: "Liked Rooms",
+                          saved: "Saved Rooms",
+                          posts: "Posts",
+                          saved_posts: "Saved Posts",
+                          activity: "Activity Logs"
+                        };
+                        const openProfileSection = (key) => {
+                          if (key !== "heatmap") {
+                            setProfileTab(key);
+                          }
+                          setMobileProfileNavDir("forward");
+                          setMobileProfileDetail(key);
+                        };
+                        const myRoomsCount = viewingUserProfile
+                          ? viewingUserRooms.length
+                          : historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length;
+                        const likedCount = viewingUserProfile ? viewingUserLikedRooms.length : likedRooms.length;
+                        const savedPostsCount = allFeedPosts.filter(post => savedPostIds.has(post._id)).length;
+                        const primaryHubTiles = [
+                          { id: "rooms", label: viewingUserProfile ? "Rooms" : "My Rooms", count: myRoomsCount, icon: <LayoutGrid size={20} className="mobile-profile-tile-icon" /> },
+                          { id: "posts", label: "Posts", count: profilePosts.length, icon: <Image size={20} className="mobile-profile-tile-icon" /> }
+                        ];
+                        const secondaryHubTiles = [
+                          ...(!viewingUserProfile ? [{ id: "saved", label: "Saved", count: savedRooms.length, icon: <Bookmark size={18} className="mobile-profile-tile-icon" /> }] : []),
+                          { id: "liked", label: "Liked", count: likedCount, icon: <Heart size={18} className="mobile-profile-tile-icon" /> },
+                          ...(!viewingUserProfile ? [
+                            { id: "saved_posts", label: "Saved Posts", count: savedPostsCount, icon: <Bookmark size={18} className="mobile-profile-tile-icon" /> },
+                            { id: "activity", label: "Logs", count: null, icon: <Activity size={18} className="mobile-profile-tile-icon" /> }
+                          ] : [])
+                        ];
+
+                        return (
+                          <>
+                            <div className="mobile-profile-detail-header">
+                              <button
+                                type="button"
+                                className="mobile-rooms-back-btn"
+                                onClick={() => {
+                                  setMobileProfileNavDir("back");
+                                  setMobileProfileDetail(null);
+                                }}
+                              >
+                                <ArrowLeft size={16} />
+                                <span>Back</span>
+                              </button>
+                              <span className="mobile-rooms-detail-title">
+                                {profileTitleMap[mobileProfileDetail] || "Profile"}
+                              </span>
+                            </div>
+
+                            <div className="mobile-profile-hub">
+                              <button
+                                type="button"
+                                className="mobile-profile-heatmap-btn"
+                                onClick={() => openProfileSection("heatmap")}
+                              >
+                                <span className="mobile-profile-heatmap-left">
+                                  <span className="mobile-profile-heatmap-icon">
+                                    <Flame size={22} />
+                                  </span>
+                                  <span className="mobile-profile-heatmap-text">
+                                    <span className="mobile-profile-heatmap-title">Contribution Heatmap</span>
+                                    <span className="mobile-profile-heatmap-sub">Yearly coding activity &amp; streaks</span>
+                                  </span>
+                                </span>
+                                <ChevronRight size={20} className="mobile-profile-tile-chevron" />
+                              </button>
+
+                              <div className="mobile-profile-hub-grid">
+                                {primaryHubTiles.map(tile => (
+                                  <button
+                                    key={tile.id}
+                                    type="button"
+                                    className="mobile-profile-tile-btn"
+                                    onClick={() => openProfileSection(tile.id)}
+                                  >
+                                    {tile.icon}
+                                    <span className="mobile-profile-tile-label">
+                                      {tile.label}{tile.count !== null ? ` (${tile.count})` : ""}
+                                    </span>
+                                    <ChevronRight size={16} className="mobile-profile-tile-chevron" />
+                                  </button>
+                                ))}
+                              </div>
+
+                              <div className={`mobile-profile-secondary-row ${secondaryHubTiles.length >= 4 ? "cols-4" : "cols-1"}`}>
+                                {secondaryHubTiles.map(tile => (
+                                  <button
+                                    key={tile.id}
+                                    type="button"
+                                    className="mobile-profile-mini-tile-btn"
+                                    onClick={() => openProfileSection(tile.id)}
+                                  >
+                                    {tile.icon}
+                                    <span className="mobile-profile-mini-tile-label">
+                                      {tile.label}{tile.count !== null ? ` (${tile.count})` : ""}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+
+                              {!viewingUserProfile && (
+                                <div className="mobile-profile-bottom-square-row">
+                                  <button
+                                    type="button"
+                                    className="mobile-profile-square-btn settings-btn"
+                                    onClick={() => navigate("/dashboard/settings")}
+                                  >
+                                    <SettingsIcon size={34} className="mobile-profile-square-icon" />
+                                    <span className="mobile-profile-square-label">Settings</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mobile-profile-square-btn helpdesk-btn"
+                                    onClick={() => navigate("/dashboard/helpdesk")}
+                                  >
+                                    <HelpCircle size={34} className="mobile-profile-square-icon" />
+                                    <span className="mobile-profile-square-label">Help Desk</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mobile-profile-square-btn feed-action-btn"
+                                    onClick={() => navigate("/dashboard/feed-action")}
+                                  >
+                                    <ShieldCheck size={34} className="mobile-profile-square-icon" />
+                                    <span className="mobile-profile-square-label">Feed Action</span>
+                                  </button>
+                                </div>
+                              )}
+
+                              <div className="mobile-profile-featured-trio dropdown-grid-menu">
+                                <button
+                                  type="button"
+                                  className="grid-menu-item"
+                                  onClick={() => navigate("/dashboard/leaderboard")}
+                                >
+                                  <div className="custom-leaderboard-graphic">
+                                    <Trophy size={20} className="trophy-main-icon" />
+                                    <div className="podium-container">
+                                      <div className="podium-bar bar-2">2</div>
+                                      <div className="podium-bar bar-1">1</div>
+                                      <div className="podium-bar bar-3">3</div>
+                                    </div>
+                                  </div>
+                                  <span className="grid-item-label">Leaderboard</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="grid-menu-item"
+                                  onClick={() => navigate("/dashboard/achievements")}
+                                >
+                                  <div className="custom-achievements-graphic">
+                                    <Award size={20} className="award-main-icon" />
+                                    <div className="progress-lines-container">
+                                      <div className="progress-line-row">
+                                        <span className="progress-badge badge-blue" />
+                                        <div className="progress-track"><div className="progress-fill fill-blue" style={{ width: "65%" }} /></div>
+                                      </div>
+                                      <div className="progress-line-row">
+                                        <span className="progress-badge badge-yellow" />
+                                        <div className="progress-track"><div className="progress-fill fill-yellow" style={{ width: "80%" }} /></div>
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <span className="grid-item-label">Badges</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="grid-menu-item"
+                                  onClick={() => navigate("/dashboard/subscription")}
+                                >
+                                  <div className="custom-subscription-graphic">
+                                    <Gem size={20} className="gem-main-icon" />
+                                    <div className="premium-glow-container">
+                                      <span className="premium-badge-tag">PRO</span>
+                                    </div>
+                                  </div>
+                                  <span className="grid-item-label">Premium</span>
+                                </button>
+                              </div>
+
+                              <div className="mobile-profile-support-row">
+                                <button
+                                  type="button"
+                                  className="mobile-profile-support-btn rate-btn"
+                                  onClick={() => window.dispatchEvent(new CustomEvent("ce-open-rating-modal"))}
+                                >
+                                  <svg className="mobile-profile-support-bg" viewBox="0 0 80 60" fill="none" aria-hidden="true">
+                                    <path d="M52 12 L55 20 L64 20 L57 25 L60 33 L52 28 L44 33 L47 25 L40 20 L49 20 Z" stroke="currentColor" strokeWidth="2" fill="rgba(245, 158, 11, 0.16)" />
+                                    <circle cx="28" cy="40" r="2.5" fill="currentColor" />
+                                    <circle cx="68" cy="44" r="2" fill="currentColor" />
+                                  </svg>
+                                  <span className="mobile-profile-support-icon">
+                                    <Star size={20} fill="currentColor" />
+                                  </span>
+                                  <span className="mobile-profile-support-text">
+                                    <span className="mobile-profile-support-title">Rate Us</span>
+                                    <span className="mobile-profile-support-sub">Share feedback</span>
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  className="mobile-profile-support-btn guide-btn"
+                                  onClick={() => window.dispatchEvent(new CustomEvent("ce-open-app-guide"))}
+                                >
+                                  <svg className="mobile-profile-support-bg" viewBox="0 0 80 60" fill="none" aria-hidden="true">
+                                    <path d="M26 14 C34 14 40 17 40 21 L40 46 C40 42 34 39 26 39 Z" stroke="currentColor" strokeWidth="2" fill="rgba(56, 189, 248, 0.12)" />
+                                    <path d="M54 14 C46 14 40 17 40 21 L40 46 C40 42 46 39 54 39 Z" stroke="currentColor" strokeWidth="2" fill="rgba(56, 189, 248, 0.12)" />
+                                  </svg>
+                                  <span className="mobile-profile-support-icon">
+                                    <BookOpen size={20} />
+                                  </span>
+                                  <span className="mobile-profile-support-text">
+                                    <span className="mobile-profile-support-title">App Guide</span>
+                                    <span className="mobile-profile-support-sub">Quick tour</span>
+                                  </span>
+                                </button>
+                              </div>
+
+                              {!viewingUserProfile && (
+                                <button
+                                  type="button"
+                                  className="mobile-profile-logout-btn"
+                                  onClick={() => window.dispatchEvent(new CustomEvent("ce-trigger-logout"))}
+                                >
+                                  <LogOut size={18} />
+                                  <span>Logout</span>
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        );
+                      })()}
+
+                      <div className="profile-heatmap-wrapper">
+                        <ContributionHeatmap
+                          rawHeatmap={viewingUserProfile ? (viewingUserStats?.heatmap || []) : (heatmap || [])}
+                          selectedYear={selectedYear}
+                          onYearChange={viewingUserProfile ? handleTargetYearChange : handleYearChange}
+                          availableYears={viewingUserProfile ? (viewingUserStats?.years || [new Date().getFullYear()]) : ownYears}
+                        />
+                      </div>
 
 
 
@@ -11340,7 +11863,18 @@ function Dashboard() {
               {...pageMotionProps}
               style={{ width: "100%", height: "100%" }}
             >
-              <div className="settings-section-container">
+              <div className="settings-section-container mobile-subpage-slide">
+                <div className="mobile-subpage-back-header">
+                  <button
+                    type="button"
+                    className="mobile-rooms-back-btn"
+                    onClick={() => navigate("/dashboard/profile")}
+                  >
+                    <ArrowLeft size={16} />
+                    <span>Back</span>
+                  </button>
+                  <span className="mobile-rooms-detail-title">Settings</span>
+                </div>
                 <div className="settings-tabbed-layout">
                   <aside className="settings-tabs-sidebar">
                     <button
@@ -11915,8 +12449,20 @@ function Dashboard() {
             <motion.div
               key="helpdesk"
               {...pageMotionProps}
+              className="mobile-subpage-slide"
               style={{ width: "100%", height: "100%" }}
             >
+              <div className="mobile-subpage-back-header">
+                <button
+                  type="button"
+                  className="mobile-rooms-back-btn"
+                  onClick={() => navigate("/dashboard/profile")}
+                >
+                  <ArrowLeft size={16} />
+                  <span>Back</span>
+                </button>
+                <span className="mobile-rooms-detail-title">Help Desk</span>
+              </div>
               <HelpDesk />
             </motion.div>
           )}
@@ -11925,8 +12471,20 @@ function Dashboard() {
             <motion.div
               key="planner"
               {...pageMotionProps}
+              className="mobile-subpage-slide"
               style={{ width: "100%", height: "100%" }}
             >
+              <div className="mobile-subpage-back-header">
+                <button
+                  type="button"
+                  className="mobile-rooms-back-btn"
+                  onClick={() => navigate("/dashboard/rooms")}
+                >
+                  <ArrowLeft size={16} />
+                  <span>Back</span>
+                </button>
+                <span className="mobile-rooms-detail-title">Task Planner</span>
+              </div>
               <TaskPlanner />
             </motion.div>
           )}
@@ -11935,8 +12493,20 @@ function Dashboard() {
             <motion.div
               key="subscription"
               {...pageMotionProps}
+              className="mobile-subpage-slide"
               style={{ width: "100%", height: "100%" }}
             >
+              <div className="mobile-subpage-back-header">
+                <button
+                  type="button"
+                  className="mobile-rooms-back-btn"
+                  onClick={() => navigate("/dashboard/profile")}
+                >
+                  <ArrowLeft size={16} />
+                  <span>Back</span>
+                </button>
+                <span className="mobile-rooms-detail-title">Premium Plans</span>
+              </div>
               <SubscriptionPlans user={user} addToast={addToast} />
             </motion.div>
           )}
@@ -11945,12 +12515,33 @@ function Dashboard() {
             <motion.div
               key="trust-safety"
               {...pageMotionProps}
+              className="mobile-subpage-slide"
               style={{ width: "100%", height: "100%" }}
             >
+              <div className="mobile-subpage-back-header">
+                <button
+                  type="button"
+                  className="mobile-rooms-back-btn"
+                  onClick={() => navigate("/dashboard/profile")}
+                >
+                  <ArrowLeft size={16} />
+                  <span>Back</span>
+                </button>
+                <span className="mobile-rooms-detail-title">Feed Action</span>
+              </div>
               <TrustSafety user={user} addToast={addToast} />
             </motion.div>
           )}
-        </AnimatePresence>
+            </>
+          );
+          return isMobileTransition ? (
+            sectionsContent
+          ) : (
+            <AnimatePresence mode="wait" initial={false}>
+              {sectionsContent}
+            </AnimatePresence>
+          );
+        })()}
 
         {/* Activity Message Detail Modal */}
         {selectedActivityMsg && createPortal(

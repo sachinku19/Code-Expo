@@ -337,7 +337,8 @@ export default function NetworkAnalytics({ addToast, user }) {
 
               {/* Individual Post Stats Card */}
               {selectedPost && (
-                <div 
+                <div
+                  className="post-perf-card"
                   style={{ 
                     display: "grid", 
                     gridTemplateColumns: "1.2fr 1fr", 
@@ -349,7 +350,7 @@ export default function NetworkAnalytics({ addToast, user }) {
                   }}
                 >
                   {/* Left Card: Post Preview & Engagement Rate */}
-                  <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "12px" }}>
+                  <div className="post-perf-preview" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "12px" }}>
                     <div>
                       <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "6px" }}>
                         <Star size={12} style={{ color: "var(--ce-accent)" }} />
@@ -380,8 +381,8 @@ export default function NetworkAnalytics({ addToast, user }) {
                   </div>
 
                   {/* Right Card: Performance breakdown */}
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-                    <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", padding: "10px", background: resolvedTheme === "light" ? "#fff" : "rgba(0,0,0,0.2)", borderRadius: "6px", border: "1px solid var(--ce-border)" }}>
+                  <div className="post-perf-metrics" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                    <div className="post-perf-metric-box" style={{ display: "flex", flexDirection: "column", justifyContent: "center", padding: "10px", background: resolvedTheme === "light" ? "#fff" : "rgba(0,0,0,0.2)", borderRadius: "6px", border: "1px solid var(--ce-border)" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "4px", color: "var(--ce-accent)", marginBottom: "4px" }}>
                         <Eye size={14} />
                         <span style={{ fontSize: "0.65rem", fontWeight: "600" }}>Views</span>
@@ -389,7 +390,7 @@ export default function NetworkAnalytics({ addToast, user }) {
                       <span style={{ fontSize: "1.1rem", fontWeight: "800", color: "var(--ce-text)" }}>{viewsCount}</span>
                     </div>
 
-                    <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", padding: "10px", background: resolvedTheme === "light" ? "#fff" : "rgba(0,0,0,0.2)", borderRadius: "6px", border: "1px solid var(--ce-border)" }}>
+                    <div className="post-perf-metric-box" style={{ display: "flex", flexDirection: "column", justifyContent: "center", padding: "10px", background: resolvedTheme === "light" ? "#fff" : "rgba(0,0,0,0.2)", borderRadius: "6px", border: "1px solid var(--ce-border)" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "4px", color: "#ec4899", marginBottom: "4px" }}>
                         <Heart size={14} />
                         <span style={{ fontSize: "0.65rem", fontWeight: "600" }}>Likes</span>
@@ -397,7 +398,7 @@ export default function NetworkAnalytics({ addToast, user }) {
                       <span style={{ fontSize: "1.1rem", fontWeight: "800", color: "var(--ce-text)" }}>{likesCount}</span>
                     </div>
 
-                    <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", padding: "10px", background: resolvedTheme === "light" ? "#fff" : "rgba(0,0,0,0.2)", borderRadius: "6px", border: "1px solid var(--ce-border)", gridColumn: "span 2" }}>
+                    <div className="post-perf-metric-box post-perf-metric-wide" style={{ display: "flex", flexDirection: "column", justifyContent: "center", padding: "10px", background: resolvedTheme === "light" ? "#fff" : "rgba(0,0,0,0.2)", borderRadius: "6px", border: "1px solid var(--ce-border)", gridColumn: "span 2" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "4px", color: "#3b82f6", marginBottom: "4px" }}>
                         <MessageSquare size={14} />
                         <span style={{ fontSize: "0.65rem", fontWeight: "600" }}>Comments</span>

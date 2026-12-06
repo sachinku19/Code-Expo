@@ -109,7 +109,7 @@ import "./Editor.css";
 import WorkspaceLoadingScreen from "../components/WorkspaceLoadingScreen";
 
 const notificationAudio = new Audio("/code-Expo_notification_sound.mp3");
-notificationAudio.load();
+notificationAudio.preload = "none";
 
 const playNotificationSound = () => {
   const soundEnabled = localStorage.getItem("notif_soundEnabled") !== "false";

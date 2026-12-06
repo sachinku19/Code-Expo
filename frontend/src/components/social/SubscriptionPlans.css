@@ -938,3 +938,69 @@
   from { transform: scale(0.95); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
 }
+
+@media (max-width: 768px) {
+  .subscription-plans-container {
+    gap: 14px;
+    padding: 0 2px 24px;
+  }
+
+  .plans-header {
+    padding-bottom: 10px;
+  }
+
+  .plans-header h2 {
+    font-size: 1.08rem;
+  }
+
+  .plans-header p {
+    font-size: 0.74rem;
+    line-height: 1.4;
+  }
+
+  .plans-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    margin-top: 2px;
+  }
+
+  .pricing-card {
+    padding: 16px;
+    border-radius: 16px;
+    gap: 10px;
+  }
+
+  .pricing-card:hover {
+    transform: none;
+  }
+
+  .tier-title {
+    font-size: 1rem;
+  }
+
+  .tier-price {
+    margin-top: 2px;
+  }
+
+  .price-amount {
+    font-size: 1.6rem;
+  }
+
+  .tier-features {
+    gap: 7px;
+    margin: 4px 0;
+  }
+
+  .tier-features li {
+    font-size: 0.78rem;
+    gap: 7px;
+    line-height: 1.35;
+  }
+
+  .btn-purchase {
+    min-height: 40px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    font-size: 0.84rem;
+  }
+}

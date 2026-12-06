@@ -631,15 +631,85 @@
 @media (max-width: 768px) {
   .helpdesk-container {
     grid-template-columns: 1fr;
-    height: 550px;
+    height: calc(100dvh - var(--ce-topnav-height, 52px) - 58px - 76px);
+    min-height: 440px;
+    border-radius: 16px;
+    overflow: hidden;
   }
 
   /* When list is active and detail/creating is not */
   .helpdesk-sidebar-pane {
     display: flex;
+    border-right: none;
   }
   .helpdesk-content-pane {
     display: none;
+  }
+
+  .helpdesk-sidebar-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .helpdesk-sidebar-header .title-row {
+    gap: 8px;
+  }
+
+  .helpdesk-sidebar-header .title-row h3 {
+    font-size: 0.92rem;
+  }
+
+  .helpdesk-sidebar-header .btn-create-ticket-trigger {
+    width: auto;
+    padding: 8px 14px;
+    border-radius: 10px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .helpdesk-tickets-list-scroll {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    padding: 14px;
+  }
+
+  .helpdesk-empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 28px 20px;
+    gap: 14px;
+  }
+
+  .helpdesk-empty-state .muted-icon {
+    width: 48px;
+    height: 48px;
+    padding: 11px;
+    border-radius: 14px;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.24);
+    color: #f59e0b;
+    box-sizing: border-box;
+  }
+
+  .helpdesk-empty-state p {
+    max-width: 260px;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    margin: 0;
+  }
+
+  .composer-form-container {
+    padding: 14px;
   }
 
   /* When ticket selected or creating ticket, swap views on mobile */
