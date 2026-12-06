@@ -10,21 +10,39 @@ import { loader } from "@monaco-editor/react";
 // Configure Monaco Editor to load assets locally from public directory (eliminates external CDN delay)
 loader.config({ paths: { vs: "/monaco-editor/min/vs" } });
 
-// Configure Global Axios Interceptors for custom client instances (DNS/Timeout/Server Down Errors)
+// Configure Global Axios Interceptors for custom client instances with professional slow-network and offline handling
 let lastNetworkErrorTime = 0;
 const originalCreate = axios.create;
 axios.create = function (...args) {
+  const config = args[0] || {};
+  if (!config.timeout) {
+    config.timeout = 20000; // Generous 20s timeout for slow/latent mobile networks
+  }
+  args[0] = config;
   const instance = originalCreate.apply(this, args);
   instance.interceptors.response.use(
     (response) => response,
     (error) => {
-      // Catch absolute network offline/disconnect or server down errors
-      if (!error.response || error.code === "ERR_NETWORK" || error.message === "Network Error") {
+      // Differentiate between true offline state and slow network latency/timeouts
+      if (!navigator.onLine) {
         const now = Date.now();
-        if (now - lastNetworkErrorTime > 4000) {
-          toast.error("Server connection lost. Please verify your internet connection.", {
-            id: "global-network-error-toast",
-            duration: 4000
+        if (now - lastNetworkErrorTime > 6000) {
+          toast.error("You are currently offline. Please check your network connection.", {
+            id: "global-offline-toast",
+            duration: 5000
+          });
+          lastNetworkErrorTime = now;
+        }
+      } else if (error.code === "ECONNABORTED") {
+        // Slow network timeout - log silently or handle without alarming the user
+        console.warn("Network request took longer than expected due to slow connection.");
+      } else if (!error.response || error.code === "ERR_NETWORK" || error.message === "Network Error") {
+        // Only show server connection notice if device is online but server is unreachable
+        const now = Date.now();
+        if (now - lastNetworkErrorTime > 6000) {
+          toast.error("Connecting to server... Please wait.", {
+            id: "global-server-connecting-toast",
+            duration: 3000
           });
           lastNetworkErrorTime = now;
         }

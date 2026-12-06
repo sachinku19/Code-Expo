@@ -699,12 +699,25 @@ const ConfirmPostModal = ({ isOpen, onConfirm, onCancel, isPosting }) => {
   );
 };
 
+const feedSessionCache = {
+  userId: null,
+  posts: null,
+  stories: null,
+  suggestions: null,
+};
+
 export default function DeveloperFeed({ user, addToast, followingList = [], handleFollowToggle, onViewProfile, suggestions = [], onOpenPost, onlineUsers = [] }) {
   const navigate = useNavigate();
   const searchInputRef = useRef(null);
-  const [posts, setPosts] = useState([]);
-  const [stories, setStories] = useState([]);
-  const [localSuggestions, setLocalSuggestions] = useState(suggestions || []);
+  const currentUserId = user?.id || user?._id || null;
+  const hasValidCache = feedSessionCache.userId === currentUserId && Array.isArray(feedSessionCache.posts);
+  const [posts, setPosts] = useState(() => (hasValidCache ? feedSessionCache.posts : []));
+  const [stories, setStories] = useState(() => (hasValidCache && Array.isArray(feedSessionCache.stories) ? feedSessionCache.stories : []));
+  const [localSuggestions, setLocalSuggestions] = useState(() =>
+    hasValidCache && Array.isArray(feedSessionCache.suggestions) && feedSessionCache.suggestions.length > 0
+      ? feedSessionCache.suggestions
+      : (suggestions || [])
+  );
   const [visiblePosts, setVisiblePosts] = useState(6);
 
   useEffect(() => {
@@ -993,7 +1006,7 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
   const [postToDelete, setPostToDelete] = useState(null); // Custom delete post modal
   const [isDeletingPost, setIsDeletingPost] = useState(false); // Spinner state for deleting post
   const [likedUsersListModal, setLikedUsersListModal] = useState(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !hasValidCache);
   const [openSharePostId, setOpenSharePostId] = useState(null);
 
   // Composer Refined upgrades
@@ -1169,7 +1182,18 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
   };
 
   useEffect(() => {
-    fetchPosts();
+    feedSessionCache.userId = currentUserId;
+    if (!isLoading) {
+      feedSessionCache.posts = posts;
+      feedSessionCache.stories = stories;
+      feedSessionCache.suggestions = localSuggestions;
+    }
+  }, [currentUserId, isLoading, posts, stories, localSuggestions]);
+
+  useEffect(() => {
+    if (!hasValidCache) {
+      fetchPosts();
+    }
 
     // Real-time synchronization
     const handlePostCreated = (newPost) => {

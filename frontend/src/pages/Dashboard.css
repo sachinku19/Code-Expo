@@ -150,6 +150,13 @@
   box-sizing: border-box;
 }
 
+@media (min-width: 769px) {
+  .ce-column-right {
+    position: sticky;
+    top: 16px;
+  }
+}
+
 /* Card Sections styling */
 .ce-dashboard-section {
   background-color: var(--ce-surface);
@@ -19715,7 +19722,7 @@ select option {
     padding: 0 12px 14px 12px !important;
   }
 
-  .profile-sidebar-card > div:last-child > div:first-child {
+  .profile-sidebar-card>div:last-child>div:first-child {
     margin-top: -34px !important;
   }
 
@@ -19800,7 +19807,7 @@ select option {
     margin-bottom: 12px !important;
   }
 
-  .profile-switchers-row > div {
+  .profile-switchers-row>div {
     flex: 1 1 auto !important;
     min-width: 0 !important;
     width: 100% !important;

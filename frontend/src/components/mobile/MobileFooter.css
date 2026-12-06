@@ -39,22 +39,27 @@ body.light .mobile-footer-watermark,
 .mobile-footer-container {
   max-width: 520px;
   margin: 0 auto;
+  padding: 0 6px;
   position: relative;
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
+  box-sizing: border-box;
 }
 
 .footer-brand {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
 }
 
 .footer-logo {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   cursor: pointer;
 }
@@ -81,7 +86,8 @@ body.light .footer-logo-text,
   font-size: 13px;
   color: #a1a1aa;
   line-height: 1.5;
-  margin: 0;
+  margin: 0 auto;
+  max-width: 320px;
 }
 
 :root[data-theme-mode="light"] .footer-brand-desc,
@@ -93,7 +99,8 @@ body.light .footer-brand-desc,
 .footer-contact-info {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 3px;
   font-size: 12px;
 }
 
@@ -133,11 +140,26 @@ body.light .footer-brand-desc,
 .footer-accordions {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 2px 14px;
+}
+
+:root[data-theme-mode="light"] .footer-accordions,
+body.light .footer-accordions,
+.mobile-landing-root.light-theme .footer-accordions {
+  background: rgba(255, 255, 255, 0.9);
+  border-color: rgba(15, 23, 42, 0.08);
 }
 
 .footer-accordion-item {
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.footer-accordion-item:last-child {
+  border-bottom: none;
 }
 
 :root[data-theme-mode="light"] .footer-accordion-item,
@@ -193,10 +215,12 @@ body.light .accordion-content-body a,
 .footer-newsletter-card {
   background: rgba(24, 24, 27, 0.9);
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 14px;
-  padding: 16px;
+  border-radius: 16px;
+  padding: 18px 14px;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  text-align: center;
   gap: 6px;
 }
 
@@ -235,7 +259,8 @@ body.light .newsletter-desc,
 .newsletter-form {
   display: flex;
   gap: 6px;
-  margin-top: 4px;
+  margin-top: 6px;
+  width: 100%;
 }
 
 .newsletter-input {

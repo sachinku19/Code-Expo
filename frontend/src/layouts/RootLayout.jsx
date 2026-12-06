@@ -1,5 +1,6 @@
 import React, { Component, useEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
+import PullToRefresh from "../components/common/PullToRefresh";
 
 // Error Boundary Component
 class ErrorBoundary extends Component {
@@ -144,7 +145,9 @@ export default function RootLayout() {
   return (
     <ErrorBoundary>
       <NavigationWrapper>
-        <Outlet />
+        <PullToRefresh>
+          <Outlet />
+        </PullToRefresh>
       </NavigationWrapper>
     </ErrorBoundary>
   );
