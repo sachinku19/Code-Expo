@@ -10,7 +10,7 @@ const MAX_PULL = 92;
 
 function hasScrolledAncestor(target) {
   if (typeof window !== "undefined" && window.scrollY > 2) return true;
-  let el = target instanceof Element ? target : null;
+  let el = target instanceof Element ? target : target?.parentElement || null;
   while (el && el !== document.documentElement) {
     const style = window.getComputedStyle(el);
     const overflowY = style.overflowY;
@@ -47,7 +47,8 @@ export default function MobilePullToRefresh() {
       }
 
       const target = e.target;
-      if (target instanceof Element && target.closest(BLOCKED_SELECTOR)) {
+      const targetEl = target instanceof Element ? target : target?.parentElement;
+      if (targetEl && targetEl.closest(BLOCKED_SELECTOR)) {
         isCancelledRef.current = true;
         return;
       }

@@ -2541,17 +2541,25 @@ body.light .mobile-nav-profile-avatar {
   .ce-layout-wrapper:has(.ce-mobile-bottom-nav:not(.room-active)):not(:has(.ce-direct-messages-layout.show-chat)) .ce-layout-body {
     flex: none !important;
     width: 100% !important;
+    height: calc(100vh - var(--ce-topnav-height, 52px) - 58px - env(safe-area-inset-bottom, 0px)) !important;
     height: calc(100dvh - var(--ce-topnav-height, 52px) - 58px - env(safe-area-inset-bottom, 0px)) !important;
+    max-height: calc(100vh - var(--ce-topnav-height, 52px) - 58px - env(safe-area-inset-bottom, 0px)) !important;
     max-height: calc(100dvh - var(--ce-topnav-height, 52px) - 58px - env(safe-area-inset-bottom, 0px)) !important;
   }
 
   .ce-main-content:not(.room-active):not(:has(.ce-direct-messages-layout.show-chat)) {
     box-sizing: border-box !important;
-    padding-bottom: 12px !important;
+    padding-bottom: 18px !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-y !important;
+    overscroll-behavior-y: contain !important;
+    transform: none !important;
+    will-change: auto !important;
   }
 
-  .ce-main-content:has(.ce-direct-messages-layout),
-  .ce-main-content:has(.rooms-section-container:not(.mobile-detail-open)) {
+  .ce-main-content:has(.ce-direct-messages-layout) {
     box-sizing: border-box !important;
     overflow: hidden !important;
     height: 100% !important;

@@ -768,6 +768,10 @@ body.light,
     overflow-x: hidden !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch !important;
+    touch-action: pan-y !important;
+    overscroll-behavior-y: contain !important;
+    transform: none !important;
+    will-change: auto !important;
   }
 
   .ce-dashboard-container.feed-layout-active,
@@ -775,21 +779,24 @@ body.light,
     height: auto !important;
     max-height: none !important;
     overflow: visible !important;
+    touch-action: pan-y !important;
   }
 
   .rebuilt-feed-root {
     min-height: 0 !important;
     height: auto !important;
     overflow: visible !important;
+    touch-action: pan-y !important;
   }
 
   .rebuilt-feed-container {
-    padding: 8px 4px 24px !important;
+    padding: 8px 6px 28px !important;
     height: auto !important;
     max-height: none !important;
     display: block !important;
     overflow: visible !important;
     box-sizing: border-box !important;
+    touch-action: pan-y !important;
   }
 
   .rebuilt-center-column {
@@ -797,6 +804,9 @@ body.light,
     max-height: none !important;
     overflow: visible !important;
     padding-bottom: 0 !important;
+    transform: none !important;
+    will-change: auto !important;
+    touch-action: pan-y !important;
   }
 
   .create-post-card {

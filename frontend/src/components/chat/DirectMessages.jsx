@@ -394,7 +394,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
       const globalCached = localStorage.getItem("ce_global_conversations_cache");
       if (globalCached) {
         const parsed = JSON.parse(globalCached);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed.filter(Boolean);
       }
       const storedUser = JSON.parse(localStorage.getItem("user") || "{}");
       const uid = storedUser?.id || storedUser?._id;
@@ -402,7 +402,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
         const userCached = localStorage.getItem(`ce_conversations_${uid}`);
         if (userCached) {
           const parsed = JSON.parse(userCached);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed.filter(Boolean);
         }
       }
     } catch (e) {
@@ -587,7 +587,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
     handleStartCall,
     openPreCallModal,
     declinedCallIds
-  } = useCall();
+  } = useCall() || {};
 
   // Auto-focus chat input field when activeChat changes
   useEffect(() => {
@@ -1560,9 +1560,10 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
   };
 
   const renderMessageText = (text) => {
-    if (!text) return null;
+    if (text === null || text === undefined || text === "") return null;
+    const rawText = typeof text === "string" ? text : String(text);
 
-    const parts = text.split(/(```[\s\S]*?```)/g);
+    const parts = rawText.split(/(```[\s\S]*?```)/g);
 
     return parts.map((part, index) => {
       if (part.startsWith("```") && part.endsWith("```")) {
@@ -1742,12 +1743,17 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
 
   // Filtered and Searched conversations
   const filteredConversations = useMemo(() => {
+    if (!Array.isArray(conversations)) return [];
+    const q = String(convSearchQuery || "").toLowerCase();
     return conversations.filter((conv) => {
+      if (!conv) return false;
       const chatPartner = conv.isGroup ? conv.group : conv.user;
       if (!chatPartner) return false;
 
-      const name = conv.isGroup ? chatPartner.name : chatPartner.username;
-      const matchesSearch = name.toLowerCase().includes(convSearchQuery.toLowerCase());
+      const name = String(
+        (conv.isGroup ? chatPartner.name : (chatPartner.username || chatPartner.displayName || chatPartner.name)) || ""
+      );
+      const matchesSearch = name.toLowerCase().includes(q);
       if (!matchesSearch) return false;
 
       if (selectedSubTab === "unread") {
@@ -1851,17 +1857,18 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
               </div>
             </div>
           ) : (
-            filteredConversations.map((conv) => {
+            filteredConversations.map((conv, convIdx) => {
               const chatPartner = conv.isGroup ? conv.group : conv.user;
               if (!chatPartner) return null;
 
-              const isSelected = activeChat && activeChat._id === chatPartner._id;
+              const partnerId = chatPartner._id || chatPartner.id || `conv-${convIdx}`;
+              const isSelected = activeChat && String(activeChat._id || activeChat.id) === String(partnerId);
               const hasUnread = conv.unreadCount > 0;
-              const partnerName = conv.isGroup ? chatPartner.name : chatPartner.username;
+              const partnerName = (conv.isGroup ? chatPartner.name : (chatPartner.username || chatPartner.displayName || chatPartner.name)) || "Developer";
 
               return (
                 <div
-                  key={chatPartner._id}
+                  key={partnerId}
                   className={`conversation-item ${isSelected ? "selected" : ""} ${hasUnread ? "unread" : ""}`}
                   onClick={() => {
                     setActiveChat(chatPartner);
@@ -1997,7 +2004,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                     {!activeChat.isGroup &&
                       activeChat.username &&
                       activeChat.displayName &&
-                      activeChat.displayName.trim().toLowerCase() !== activeChat.username.trim().toLowerCase() && (
+                      String(activeChat.displayName).trim().toLowerCase() !== String(activeChat.username).trim().toLowerCase() && (
                         <span className="chat-partner-handle" style={{ fontSize: "0.78rem", color: "var(--ce-accent)", fontFamily: "monospace" }}>
                           @{activeChat.username}
                         </span>
@@ -2195,7 +2202,8 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                   ) : (
                     (() => {
                       let lastDateStr = null;
-                      const allChatImages = messages
+                      const safeMessages = Array.isArray(messages) ? messages.filter(Boolean) : [];
+                      const allChatImages = safeMessages
                         .filter((m) => m.fileUrl && m.fileType !== "call")
                         .map((m) => ({
                           url: m.fileUrl,
@@ -2217,8 +2225,8 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                       };
 
                       const groupedEntries = [];
-                      for (let i = 0; i < messages.length; i++) {
-                        const msg = messages[i];
+                      for (let i = 0; i < safeMessages.length; i++) {
+                        const msg = safeMessages[i];
                         const isMediaOnly = Boolean(msg.fileUrl && !msg.message && !msg.isSystem && msg.fileType !== "call");
                         if (!isMediaOnly) {
                           groupedEntries.push({ type: "single", msg });
@@ -2226,8 +2234,8 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                         }
                         const senderId = String(msg.sender?._id || msg.sender);
                         const batch = [msg];
-                        while (i + 1 < messages.length && batch.length < 5) {
-                          const nextMsg = messages[i + 1];
+                        while (i + 1 < safeMessages.length && batch.length < 5) {
+                          const nextMsg = safeMessages[i + 1];
                           const nextIsMediaOnly = Boolean(nextMsg.fileUrl && !nextMsg.message && !nextMsg.isSystem && nextMsg.fileType !== "call");
                           const nextSenderId = String(nextMsg.sender?._id || nextMsg.sender);
                           const sameDate = new Date(nextMsg.createdAt).toDateString() === new Date(msg.createdAt).toDateString();
@@ -2310,7 +2318,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                                         <span>{msg.sender?.displayName || msg.sender?.username || "Developer"}</span>
                                         {msg.sender?.username &&
                                           msg.sender?.displayName &&
-                                          msg.sender.displayName.trim().toLowerCase() !== msg.sender.username.trim().toLowerCase() && (
+                                          String(msg.sender.displayName).trim().toLowerCase() !== String(msg.sender.username).trim().toLowerCase() && (
                                             <span style={{ fontSize: "10.5px", color: "var(--ce-accent)", opacity: 0.85, fontFamily: "monospace" }}>
                                               @{msg.sender.username}
                                             </span>
