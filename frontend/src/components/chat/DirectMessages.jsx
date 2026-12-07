@@ -486,9 +486,9 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
     declinedCallIds
   } = useCall() || {};
 
-  // Auto-focus chat input field when activeChat changes
+  // Auto-focus chat input field on desktop when activeChat changes (avoid forcing mobile keyboard open)
   useEffect(() => {
-    if (activeChat) {
+    if (activeChat && window.innerWidth > 768) {
       setTimeout(() => {
         inputRef.current?.focus();
       }, 50);
@@ -895,14 +895,20 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
     setPartnerTypers((prev) => (prev.length > 0 ? [] : prev));
   }, [activeChatId]);
 
-  // Helper to scroll messages board to bottom programmatically (Instant WhatsApp style)
+  // Helper to scroll ONLY the messages board to bottom (never scroll ancestor viewports)
   const scrollToBottom = (behavior = "instant") => {
-    if (chatEndRef.current) {
-      chatEndRef.current.scrollIntoView({ behavior, block: "end" });
+    const board = chatEndRef.current?.closest(".chat-message-board");
+    if (board) {
+      if (behavior === "smooth") {
+        board.scrollTo({ top: board.scrollHeight, behavior: "smooth" });
+      } else {
+        board.scrollTop = board.scrollHeight;
+      }
     }
     requestAnimationFrame(() => {
-      if (chatEndRef.current) {
-        chatEndRef.current.scrollIntoView({ behavior: "instant", block: "end" });
+      const b = chatEndRef.current?.closest(".chat-message-board");
+      if (b) {
+        b.scrollTop = b.scrollHeight;
       }
     });
   };
@@ -1326,9 +1332,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
 
       // Scroll to bottom immediately
       setTimeout(() => {
-        if (chatEndRef.current) {
-          chatEndRef.current.scrollIntoView({ behavior: "smooth" });
-        }
+        scrollToBottom("smooth");
       }, 10);
     }
 

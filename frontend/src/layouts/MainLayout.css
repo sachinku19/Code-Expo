@@ -2537,6 +2537,16 @@ body.light .mobile-nav-profile-avatar {
     display: none !important;
   }
 
+  .ce-layout-wrapper:has(.ce-direct-messages-layout.show-chat) .ce-layout-body {
+    flex: none !important;
+    width: 100% !important;
+    height: calc(100vh - var(--ce-topnav-height, 52px)) !important;
+    height: calc(100dvh - var(--ce-topnav-height, 52px)) !important;
+    max-height: calc(100vh - var(--ce-topnav-height, 52px)) !important;
+    max-height: calc(100dvh - var(--ce-topnav-height, 52px)) !important;
+    overflow: hidden !important;
+  }
+
   .ce-layout-wrapper:has(.ce-mobile-bottom-nav:not(.room-active)):not(:has(.ce-direct-messages-layout.show-chat)) .ce-layout-body {
     flex: none !important;
     width: 100% !important;

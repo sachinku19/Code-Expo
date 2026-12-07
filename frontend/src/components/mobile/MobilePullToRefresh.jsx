@@ -3,21 +3,25 @@ import { RefreshCw } from "lucide-react";
 import "./MobilePullToRefresh.css";
 
 const BLOCKED_SELECTOR =
-  'canvas, .monaco-editor, .ce-drawer-sidebar, .ce-modal-overlay, .ce-meet-lobby-overlay, input, textarea, select, [contenteditable="true"]';
-const PULL_DEADZONE = 12;
-const TRIGGER_DISTANCE = 56;
-const MAX_PULL = 92;
+  'canvas, .monaco-editor, .ce-drawer-sidebar, .ce-modal-overlay, .ce-meet-lobby-overlay, .ce-direct-messages-layout, .chat-message-board, .conversations-list, .ce-editor-page, input, textarea, select, [contenteditable="true"]';
+const PULL_DEADZONE = 26;
+const TRIGGER_DISTANCE = 76;
+const MAX_PULL = 104;
 
 function hasScrolledAncestor(target) {
-  if (typeof window !== "undefined" && window.scrollY > 2) return true;
+  if (typeof window !== "undefined") {
+    if (window.scrollY > 0.5) return true;
+    const se = document.scrollingElement;
+    if (se && se.scrollTop > 0.5) return true;
+  }
   let el = target instanceof Element ? target : target?.parentElement || null;
   while (el && el !== document.documentElement) {
     const style = window.getComputedStyle(el);
     const overflowY = style.overflowY;
     if (
       (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") &&
-      el.scrollHeight > el.clientHeight + 2 &&
-      el.scrollTop > 2
+      el.scrollHeight > el.clientHeight + 1 &&
+      el.scrollTop > 0.5
     ) {
       return true;
     }
@@ -77,7 +81,7 @@ export default function MobilePullToRefresh() {
           return;
         }
         if (dy <= PULL_DEADZONE) return;
-        if (hasScrolledAncestor(e.target)) {
+        if (dy < Math.abs(dx) * 1.5 || hasScrolledAncestor(e.target)) {
           isCancelledRef.current = true;
           return;
         }
@@ -88,7 +92,7 @@ export default function MobilePullToRefresh() {
         e.preventDefault();
       }
 
-      const damped = Math.min(Math.max(0, (dy - PULL_DEADZONE) * 0.45), MAX_PULL);
+      const damped = Math.min(Math.max(0, (dy - PULL_DEADZONE) * 0.4), MAX_PULL);
       pullDistanceRef.current = damped;
       setPullDistance(damped);
     };
