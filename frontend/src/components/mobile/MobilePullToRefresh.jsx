@@ -72,7 +72,7 @@ export default function MobilePullToRefresh() {
       const dy = e.touches[0].clientY - startYRef.current;
 
       if (!isPullingRef.current) {
-        if (dy < 0 || Math.abs(dx) > Math.abs(dy)) {
+        if (dy <= 0 || Math.abs(dx) > Math.abs(dy)) {
           isCancelledRef.current = true;
           return;
         }

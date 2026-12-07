@@ -780,14 +780,20 @@ body.light,
   .feed-section-container {
     height: auto !important;
     max-height: none !important;
+    min-height: 0 !important;
     overflow: visible !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
     touch-action: pan-y !important;
   }
 
   .rebuilt-feed-root {
     min-height: 0 !important;
     height: auto !important;
+    max-height: none !important;
     overflow: visible !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
     touch-action: pan-y !important;
   }
 
@@ -795,8 +801,11 @@ body.light,
     padding: 8px 6px 28px !important;
     height: auto !important;
     max-height: none !important;
+    min-height: 0 !important;
     display: block !important;
     overflow: visible !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
     box-sizing: border-box !important;
     touch-action: pan-y !important;
   }
@@ -804,7 +813,10 @@ body.light,
   .rebuilt-center-column {
     height: auto !important;
     max-height: none !important;
+    min-height: 0 !important;
     overflow: visible !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
     padding-bottom: 0 !important;
     transform: none !important;
     will-change: auto !important;

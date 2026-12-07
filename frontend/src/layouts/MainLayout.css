@@ -126,9 +126,10 @@ body {
 /* Global Shell Layout */
 html:has(.ce-layout-wrapper),
 body:has(.ce-layout-wrapper) {
-  overflow: hidden;
-  height: 100vh;
-  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  height: auto;
+  min-height: 100%;
 }
 
 .ce-layout-wrapper {
@@ -138,13 +139,11 @@ body:has(.ce-layout-wrapper) {
     radial-gradient(at 100% 0%, rgba(59, 130, 246, 0.04) 0px, transparent 50%);
   color: var(--ce-text);
   font-family: var(--font-sans);
-  height: 100vh;
-  height: 100dvh;
-  max-height: 100vh;
-  max-height: 100dvh;
+  height: auto;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
   transition: background 0.3s ease, color 0.3s ease;
 }
 
