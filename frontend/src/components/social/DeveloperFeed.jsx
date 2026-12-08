@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { MessageSquare, Heart, Share2, Send, Trash2, Code, Plus, Sparkles, Image, Eye, EyeOff, CheckCircle2, Bookmark, X, ChevronLeft, ChevronRight, BarChart3, Calendar, ShieldCheck, Flame, GitFork, Star, Smile, Bell, Play, Search, MoreVertical, Copy, ChevronDown, ChevronUp, Edit3, Trophy, Repeat, FileText } from "lucide-react";
@@ -11,6 +11,8 @@ import ImageCropper from "./ImageCropper";
 import ReportUserModal from "./ReportUserModal";
 import FeedPage from "./feed/FeedPage";
 import CreatePostModal from "./composer/CreatePostModal";
+import { getCachedData, setCachedData } from "../../utils/offlineCache";
+import { getNetworkState, queueOfflineMutation } from "../../utils/networkManager";
 
 const FeedPortal = ({ children }) => {
   return createPortal(children, document.body);
@@ -704,6 +706,9 @@ const feedSessionCache = {
   posts: null,
   stories: null,
   suggestions: null,
+  hasMore: false,
+  nextCursor: null,
+  scrollTop: 0,
 };
 
 export default function DeveloperFeed({ user, addToast, followingList = [], handleFollowToggle, onViewProfile, suggestions = [], onOpenPost, onlineUsers = [] }) {
@@ -718,7 +723,28 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
       ? feedSessionCache.suggestions
       : (suggestions || [])
   );
-  const [visiblePosts, setVisiblePosts] = useState(6);
+  const [hasMore, setHasMore] = useState(() => (hasValidCache ? Boolean(feedSessionCache.hasMore) : false));
+  const [nextCursor, setNextCursor] = useState(() => (hasValidCache ? feedSessionCache.nextCursor : null));
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [feedError, setFeedError] = useState("");
+  const [pendingNewPosts, setPendingNewPosts] = useState([]);
+
+  const isLoadingMoreRef = useRef(false);
+  const fetchAbortRef = useRef(null);
+  const prefetchAbortRef = useRef(null);
+  const prefetchedBatchRef = useRef(null); // { cursor, posts, hasMore, nextCursor }
+  const requestedCursorsRef = useRef(new Set());
+
+  const mergeUniquePosts = useCallback((existing = [], incoming = []) => {
+    const map = new Map();
+    for (const p of existing) {
+      if (p && (p._id || p.id)) map.set(String(p._id || p.id), p);
+    }
+    for (const p of incoming) {
+      if (p && (p._id || p.id)) map.set(String(p._id || p.id), p);
+    }
+    return Array.from(map.values());
+  }, []);
 
   useEffect(() => {
     if (Array.isArray(suggestions) && suggestions.length > 0) {
@@ -1112,12 +1138,93 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
 
   // Follow state syncs with parent followingList database prop
 
-  const fetchPosts = async () => {
-    setIsLoading(true);
+  const getFeedScrollElement = useCallback(() => {
+    if (typeof document === "undefined") return null;
+    if (window.innerWidth <= 768) {
+      return document.querySelector(".ce-main-content");
+    }
+    return document.querySelector(".rebuilt-center-column") || document.querySelector(".ce-main-content");
+  }, []);
+
+  const prefetchNextPage = useCallback(async (cursor) => {
+    if (!cursor || requestedCursorsRef.current.has(cursor)) return;
+    const conn = navigator?.connection;
+    if (conn?.saveData || conn?.effectiveType === "2g" || conn?.effectiveType === "slow-2g") return;
+
+    if (prefetchAbortRef.current) {
+      prefetchAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    prefetchAbortRef.current = controller;
+    requestedCursorsRef.current.add(cursor);
+
     try {
-      const res = await getPosts(1, 40);
+      const res = await getPosts(1, 10, null, "", { before: cursor, signal: controller.signal });
       if (res.success) {
-        setPosts(res.posts || []);
+        prefetchedBatchRef.current = {
+          cursor,
+          posts: res.posts || [],
+          hasMore: Boolean(res.hasMore),
+          nextCursor: res.nextCursor || null,
+        };
+      }
+    } catch (err) {
+      if (err?.name !== "CanceledError" && err?.name !== "AbortError" && err?.code !== "ERR_CANCELED") {
+        requestedCursorsRef.current.delete(cursor);
+      }
+    }
+  }, []);
+
+  // Hydrate feed from user-scoped IndexedDB immediately on startup / APK restart
+  useEffect(() => {
+    if (hasValidCache || !currentUserId) return;
+    let cancelled = false;
+    getCachedData("feed", "home", { userId: currentUserId, allowStale: true }).then((entry) => {
+      if (cancelled || !entry?.value) return;
+      const cachedPosts = Array.isArray(entry.value.posts) ? entry.value.posts : [];
+      if (cachedPosts.length > 0) {
+        setPosts((prev) => (prev.length === 0 ? cachedPosts : prev));
+        setHasMore(Boolean(entry.value.hasMore));
+        setNextCursor(entry.value.nextCursor || null);
+        setIsLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasValidCache, currentUserId]);
+
+  const getAdaptiveBatchSize = useCallback(() => {
+    const net = getNetworkState();
+    return net.status === "slow" || net.status === "reconnecting" ? 6 : 10;
+  }, []);
+
+    const fetchPosts = async () => {
+    if (fetchAbortRef.current) fetchAbortRef.current.abort();
+    if (prefetchAbortRef.current) prefetchAbortRef.current.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
+    prefetchedBatchRef.current = null;
+    requestedCursorsRef.current.clear();
+    setFeedError("");
+    setPendingNewPosts([]);
+    setIsLoading(true);
+
+    try {
+      const batchSize = getAdaptiveBatchSize();
+      const res = await getPosts(1, batchSize, null, "", { signal: controller.signal });
+      if (res.success) {
+        const initialPosts = res.posts || [];
+        const more = Boolean(res.hasMore);
+        const cursor = res.nextCursor || null;
+        setPosts(initialPosts);
+        setHasMore(more);
+        setNextCursor(cursor);
+        setCachedData("feed", "home", { posts: initialPosts, hasMore: more, nextCursor: cursor }, { userId: currentUserId });
+        if (more && cursor) {
+          prefetchNextPage(cursor);
+        }
       }
       try {
         const storiesRes = await getStories();
@@ -1138,24 +1245,87 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
         }
       }
     } catch (err) {
-      console.error("Error fetching posts:", err);
+      if (err?.name !== "CanceledError" && err?.name !== "AbortError" && err?.code !== "ERR_CANCELED") {
+        console.error("Error fetching posts:", err);
+        setFeedError("Failed to load feed. Tap to retry.");
+      }
     } finally {
       setIsLoading(false);
     }
   };
 
+  const loadMorePosts = useCallback(async () => {
+    if (!hasMore || !nextCursor || isLoadingMoreRef.current || isLoading) return;
+
+    isLoadingMoreRef.current = true;
+    setIsLoadingMore(true);
+    setFeedError("");
+
+    try {
+      let data = null;
+      const prefetched = prefetchedBatchRef.current;
+      if (prefetched && prefetched.cursor === nextCursor) {
+        data = { success: true, ...prefetched };
+        prefetchedBatchRef.current = null;
+      } else {
+        const res = await getPosts(1, 10, null, searchQuery || "", { before: nextCursor });
+        data = res;
+      }
+
+      if (data?.success) {
+        const nextPosts = data.posts || [];
+        const more = Boolean(data.hasMore);
+        const newCursor = data.nextCursor || null;
+
+        setPosts((prev) => {
+          const merged = mergeUniquePosts(prev, nextPosts);
+          setCachedData("feed", "home", { posts: merged.slice(0, 40), hasMore: more, nextCursor: newCursor }, { userId: currentUserId });
+          return merged;
+        });
+        setHasMore(more);
+        setNextCursor(newCursor);
+
+        if (more && newCursor && !searchQuery) {
+          prefetchNextPage(newCursor);
+        }
+      }
+    } catch (err) {
+      console.error("Error loading more posts:", err);
+      setFeedError("Could not load more posts. Tap to retry.");
+    } finally {
+      isLoadingMoreRef.current = false;
+      setIsLoadingMore(false);
+    }
+  }, [hasMore, nextCursor, isLoading, searchQuery, mergeUniquePosts, prefetchNextPage]);
+
+  const handleRevealNewPosts = useCallback(() => {
+    if (pendingNewPosts.length === 0) return;
+    setPosts((prev) => mergeUniquePosts(pendingNewPosts, prev));
+    setPendingNewPosts([]);
+    const scrollEl = getFeedScrollElement();
+    if (scrollEl) {
+      scrollEl.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }, [pendingNewPosts, mergeUniquePosts, getFeedScrollElement]);
+
   const handleSearchSubmit = async (e) => {
     e.preventDefault();
     if (!searchQueryInput.trim()) return;
+
+    if (prefetchAbortRef.current) prefetchAbortRef.current.abort();
+    prefetchedBatchRef.current = null;
+    requestedCursorsRef.current.clear();
 
     setSearchQuery(searchQueryInput);
     setIsSearching(true);
     setIsLoading(true);
 
     try {
-      const postsRes = await getPosts(1, 40, null, searchQueryInput);
+      const postsRes = await getPosts(1, 10, null, searchQueryInput);
       if (postsRes.success) {
         setPosts(postsRes.posts || []);
+        setHasMore(Boolean(postsRes.hasMore));
+        setNextCursor(postsRes.nextCursor || null);
       }
 
       const usersRes = await searchUsers(searchQueryInput);
@@ -1187,20 +1357,61 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
       feedSessionCache.posts = posts;
       feedSessionCache.stories = stories;
       feedSessionCache.suggestions = localSuggestions;
+      feedSessionCache.hasMore = hasMore;
+      feedSessionCache.nextCursor = nextCursor;
     }
-  }, [currentUserId, isLoading, posts, stories, localSuggestions]);
+  }, [currentUserId, isLoading, posts, stories, localSuggestions, hasMore, nextCursor]);
+
+  // Restore scroll position when returning from profile & save on unmount
+  useEffect(() => {
+    if (hasValidCache && feedSessionCache.scrollTop > 0) {
+      requestAnimationFrame(() => {
+        const scrollEl = getFeedScrollElement();
+        if (scrollEl) {
+          scrollEl.scrollTop = feedSessionCache.scrollTop;
+        }
+      });
+    }
+    return () => {
+      const scrollEl = getFeedScrollElement();
+      if (scrollEl) {
+        feedSessionCache.scrollTop = scrollEl.scrollTop;
+      }
+      if (fetchAbortRef.current) fetchAbortRef.current.abort();
+      if (prefetchAbortRef.current) prefetchAbortRef.current.abort();
+    };
+  }, [hasValidCache, getFeedScrollElement]);
 
   useEffect(() => {
     if (!hasValidCache) {
       fetchPosts();
+    } else if (hasMore && nextCursor && !prefetchedBatchRef.current) {
+      prefetchNextPage(nextCursor);
     }
 
-    // Real-time synchronization
+    const handleNetworkResync = () => {
+      if (!searchQuery) {
+        fetchPosts();
+      }
+    };
+    window.addEventListener("ce-network-resync", handleNetworkResync);
+
+    // Real-time synchronization: queue new posts if user scrolled down to prevent jarring scroll jumps
     const handlePostCreated = (newPost) => {
-      setPosts(prev => {
-        if (prev.some(p => p._id === newPost._id || p.id === newPost._id)) return prev;
-        return [newPost, ...prev];
-      });
+      if (!newPost) return;
+      const scrollEl = getFeedScrollElement();
+      const isScrolledDown = scrollEl && scrollEl.scrollTop > 180;
+      if (isScrolledDown) {
+        setPendingNewPosts((prev) => {
+          if (prev.some((p) => p._id === newPost._id || p.id === newPost._id)) return prev;
+          return [newPost, ...prev];
+        });
+      } else {
+        setPosts((prev) => {
+          if (prev.some((p) => p._id === newPost._id || p.id === newPost._id)) return prev;
+          return [newPost, ...prev];
+        });
+      }
     };
 
     const handlePostDeleted = ({ postId }) => {
@@ -1272,6 +1483,7 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
     });
 
     return () => {
+      window.removeEventListener("ce-network-resync", handleNetworkResync);
       socket.off("post:created", handlePostCreated);
       socket.off("post:deleted", handlePostDeleted);
       socket.off("post:commented", handlePostCommented);
@@ -2048,6 +2260,13 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
         suggestedUsers={localSuggestions.length > 0 ? localSuggestions : suggestions}
         followingList={followingList}
         isLoading={isLoading}
+        hasMore={hasMore}
+        isLoadingMore={isLoadingMore}
+        feedError={feedError}
+        onLoadMore={loadMorePosts}
+        onRetryFeed={posts.length === 0 ? fetchPosts : loadMorePosts}
+        pendingNewPostsCount={pendingNewPosts.length}
+        onRevealNewPosts={handleRevealNewPosts}
         onCreatePost={(data) => {
           if (data && data.content && data.content.trim()) {
             setInputText(data.content);

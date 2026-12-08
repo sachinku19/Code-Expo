@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import StoriesColumn from "./LeftSidebar/StoriesColumn";
 import StoriesSystem from "../StoriesSystem";
 import CreatePostCard from "./FeedContent/CreatePostCard";
@@ -38,6 +38,13 @@ export const FeedPage = ({
   suggestedUsers = [],
   followingList = [],
   isLoading = false,
+  hasMore = false,
+  isLoadingMore = false,
+  feedError = "",
+  onLoadMore,
+  onRetryFeed,
+  pendingNewPostsCount = 0,
+  onRevealNewPosts,
   onCreatePost,
   onLikePost,
   onCommentPost,
@@ -155,6 +162,32 @@ export const FeedPage = ({
     return list;
   }, [posts, activeTab, searchQuery, selectedTag, followingList]);
 
+  const sentinelRef = useRef(null);
+  const onLoadMoreRef = useRef(onLoadMore);
+  useEffect(() => {
+    onLoadMoreRef.current = onLoadMore;
+  }, [onLoadMore]);
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasMore || isLoading || isLoadingMore) return;
+
+    const conn = navigator?.connection;
+    const isSlow = conn?.saveData || conn?.effectiveType === "2g" || conn?.effectiveType === "slow-2g";
+    const rootMargin = isSlow ? "350px 0px" : "750px 0px";
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && onLoadMoreRef.current) {
+          onLoadMoreRef.current();
+        }
+      },
+      { root: null, rootMargin, threshold: 0.01 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMore, isLoading, isLoadingMore, filteredPosts.length]);
+
   return (
     <div className="rebuilt-feed-root">
       <div className="rebuilt-feed-container">
@@ -187,6 +220,28 @@ export const FeedPage = ({
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
           />
+
+          {pendingNewPostsCount > 0 && (
+            <div style={{ display: "flex", justifyContent: "center", marginBottom: "10px" }}>
+              <button
+                type="button"
+                onClick={onRevealNewPosts}
+                style={{
+                  background: "linear-gradient(135deg, #f59e0b, #d97706)",
+                  color: "#090a0f",
+                  border: "none",
+                  borderRadius: "999px",
+                  padding: "6px 14px",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  boxShadow: "0 4px 14px rgba(245, 158, 11, 0.28)"
+                }}
+              >
+                ↑ {pendingNewPostsCount} new {pendingNewPostsCount === 1 ? "post" : "posts"}
+              </button>
+            </div>
+          )}
 
           {selectedTag && (
             <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "12px", fontSize: "0.84rem", color: "#f59e0b" }}>
@@ -243,6 +298,50 @@ export const FeedPage = ({
                 No posts found in this feed view.
               </div>
             )}
+
+            {isLoadingMore && (
+              <>
+                <PostCardSkeleton />
+                <PostCardSkeleton />
+              </>
+            )}
+
+            {feedError && !isLoading && (
+              <div style={{ textAlign: "center", padding: "16px" }}>
+                <button
+                  type="button"
+                  onClick={onRetryFeed}
+                  style={{
+                    background: "rgba(239, 68, 68, 0.14)",
+                    border: "1px solid rgba(239, 68, 68, 0.35)",
+                    color: "#f87171",
+                    borderRadius: "999px",
+                    padding: "8px 18px",
+                    fontSize: "0.82rem",
+                    fontWeight: 600,
+                    cursor: "pointer"
+                  }}
+                >
+                  {feedError}
+                </button>
+              </div>
+            )}
+
+            {!isLoading && !isLoadingMore && !hasMore && filteredPosts.length > 0 && (
+              <div
+                style={{
+                  textAlign: "center",
+                  padding: "22px 12px",
+                  color: "rgba(148, 163, 184, 0.7)",
+                  fontSize: "0.8rem",
+                  fontWeight: 500
+                }}
+              >
+                You&apos;re all caught up
+              </div>
+            )}
+
+            <div ref={sentinelRef} style={{ height: "1px", width: "100%" }} aria-hidden="true" />
           </div>
         </main>
 

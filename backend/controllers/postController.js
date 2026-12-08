@@ -1,5 +1,6 @@
 const path = require("path");
 const fs = require("fs");
+const mongoose = require("mongoose");
 const MediaService = require("../services/MediaService");
 const Post = require("../models/Post");
 const User = require("../models/User");
@@ -187,50 +188,105 @@ const createPost = async (req, res) => {
   }
 };
 
-// Get all posts / feed
+// Parse stable compound cursor "<isoTimestamp>_<objectId>" (handles identical timestamps)
+const parsePostCursor = (rawCursor) => {
+  if (!rawCursor || typeof rawCursor !== "string") return null;
+  const trimmed = rawCursor.trim();
+  if (!trimmed) return null;
+
+  const sepIdx = trimmed.lastIndexOf("_");
+  if (sepIdx > 0) {
+    const datePart = trimmed.slice(0, sepIdx);
+    const idPart = trimmed.slice(sepIdx + 1);
+    const parsedDate = new Date(datePart);
+    if (!Number.isNaN(parsedDate.getTime()) && mongoose.Types.ObjectId.isValid(idPart)) {
+      return {
+        createdAt: parsedDate,
+        _id: new mongoose.Types.ObjectId(idPart)
+      };
+    }
+  }
+  if (mongoose.Types.ObjectId.isValid(trimmed)) {
+    return { _idOnly: new mongoose.Types.ObjectId(trimmed) };
+  }
+  return null;
+};
+
+const FEED_POST_PROJECTION =
+  "_id author text techStack image imageMetadata images imagesMetadata video videoMetadata codeSnippet codeLanguage postType isPinned isFeatured commentsLocked likesDisabled isSensitive status viewsCount likes comments createdAt updatedAt";
+
+// Get all posts / feed (Cursor-based pagination, default 10 per batch, backward-compatible with page=)
 const getPosts = async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
-    const skip = (page - 1) * limit;
+    const rawLimit = parseInt(req.query.limit, 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 40) : 10;
+    const parsedCursor = parsePostCursor(req.query.before);
+    const page = parseInt(req.query.page, 10) || 1;
+    const useSkipFallback = !parsedCursor && page > 1;
+    const skip = useSkipFallback ? (page - 1) * limit : 0;
 
-    const query = { status: { $nin: ["hidden", "deleted"] } };
+    const baseQuery = { status: { $nin: ["hidden", "deleted"] } };
     if (req.query.author) {
-      query.author = req.query.author;
+      baseQuery.author = req.query.author;
     }
 
-    if (req.query.search) {
-      const searchRegex = new RegExp(req.query.search, "i");
-      const matchingUsers = await User.find({ username: searchRegex }).select("_id");
+    if (req.query.search && String(req.query.search).trim()) {
+      const searchRegex = new RegExp(String(req.query.search).trim(), "i");
+      const matchingUsers = await User.find({ username: searchRegex }).select("_id").lean();
       const matchingUserIds = matchingUsers.map(u => u._id);
-      query.$or = [
+      baseQuery.$or = [
         { text: searchRegex },
         { techStack: searchRegex },
         { author: { $in: matchingUserIds } }
       ];
     }
 
-    const posts = await Post.find(query)
+    let finalQuery = baseQuery;
+    if (parsedCursor) {
+      const cursorCondition =
+        parsedCursor.createdAt && parsedCursor._id
+          ? {
+              $or: [
+                { createdAt: { $lt: parsedCursor.createdAt } },
+                { createdAt: parsedCursor.createdAt, _id: { $lt: parsedCursor._id } }
+              ]
+            }
+          : { _id: { $lt: parsedCursor._idOnly } };
+
+      finalQuery = baseQuery.$or
+        ? { $and: [baseQuery, cursorCondition] }
+        : { ...baseQuery, ...cursorCondition };
+    }
+
+    const rows = await Post.find(finalQuery)
+      .select(FEED_POST_PROJECTION)
       .populate("author", "username displayName avatar title developerLevel status reputationScore executionsCount subscription")
       .populate({ path: "comments.user", select: "username displayName avatar title subscription" })
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip(skip)
-      .limit(limit)
+      .limit(limit + 1)
       .lean();
+
+    const hasMore = rows.length > limit;
+    const posts = hasMore ? rows.slice(0, limit) : rows;
+    const lastPost = posts[posts.length - 1];
+    const nextCursor =
+      hasMore && lastPost
+        ? `${new Date(lastPost.createdAt).toISOString()}_${lastPost._id}`
+        : null;
 
     if (posts.length > 0) {
       const postIds = posts.map(p => p._id);
-      // Increment views count in the DB
+      // Increment views count in the DB asynchronously without blocking response
       Post.updateMany({ _id: { $in: postIds } }, { $inc: { viewsCount: 1 } }).exec().catch(err => {
         console.error("Failed to increment viewsCount in bulk:", err.message);
       });
-      // Update returned objects
       posts.forEach(p => {
         p.viewsCount = (p.viewsCount || 0) + 1;
       });
     }
 
-    res.status(200).json({ success: true, posts });
+    res.status(200).json({ success: true, posts, hasMore, nextCursor });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useNavigate } from "react-router-dom";
@@ -245,7 +245,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
       const next = prev.filter((m) => m._id !== msgId);
       if (activeChatRef.current) {
         const key = activeChatRef.current._id || activeChatRef.current.id;
-        chatHistoryCacheRef.current[key] = next;
+        updateCacheMessages(key, next);
       }
       return next;
     });
@@ -273,7 +273,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
     setMessages([]);
     if (activeChatRef.current) {
       const key = activeChatRef.current._id || activeChatRef.current.id;
-      chatHistoryCacheRef.current[key] = [];
+      updateCacheMessages(key, [], { hasMore: false, nextCursor: null });
     }
 
     try {
@@ -374,6 +374,18 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
   const prevTypersCountRef = useRef(0);
   const justLoadedHistoryRef = useRef(false);
 
+  const updateCacheMessages = useCallback((key, msgs, meta = {}) => {
+    if (!key) return;
+    const prevEntry = chatHistoryCacheRef.current[key];
+    const prevHasMore = prevEntry && !Array.isArray(prevEntry) ? prevEntry.hasMore : false;
+    const prevCursor = prevEntry && !Array.isArray(prevEntry) ? prevEntry.nextCursor : null;
+    chatHistoryCacheRef.current[key] = {
+      messages: Array.isArray(msgs) ? msgs : [],
+      hasMore: typeof meta.hasMore === "boolean" ? meta.hasMore : prevHasMore,
+      nextCursor: meta.nextCursor !== undefined ? meta.nextCursor : prevCursor,
+    };
+  }, []);
+
   // Attachment states (max 5 images at a time)
   const [attachments, setAttachments] = useState([]);
   const [lightboxState, setLightboxState] = useState(null);
@@ -384,6 +396,32 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
   const preselectedUserRef = useRef(preselectedUser);
 
   const activeChatId = activeChat?._id || activeChat?.id;
+  const [hasMoreMessages, setHasMoreMessages] = useState(false);
+  const [nextCursor, setNextCursor] = useState(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+
+  const boardRef = useRef(null);
+  const loadingOlderRef = useRef(false);
+  const isPrependingRef = useRef(false);
+  const pendingScrollRestoreRef = useRef(null);
+  const historyAbortRef = useRef(null);
+  const activeChatIdRef = useRef(activeChatId);
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
+
+  const mergeUniqueMessages = useCallback((firstList = [], secondList = []) => {
+    const map = new Map();
+    for (const m of firstList) {
+      if (m && m._id) map.set(String(m._id), m);
+    }
+    for (const m of secondList) {
+      if (m && m._id) map.set(String(m._id), m);
+    }
+    return Array.from(map.values());
+  }, []);
 
   const [showChatMenu, setShowChatMenu] = useState(false);
   const [showGroupInfoPanel, setShowGroupInfoPanel] = useState(false);
@@ -700,7 +738,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
           const next = [...filtered, msg];
           if (activeChatVal) {
             const key = activeChatVal._id || activeChatVal.id;
-            chatHistoryCacheRef.current[key] = next;
+            updateCacheMessages(key, next);
           }
           return next;
         });
@@ -775,7 +813,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
         const activeChatVal = activeChatRef.current;
         if (activeChatVal) {
           const key = activeChatVal._id || activeChatVal.id;
-          chatHistoryCacheRef.current[key] = next;
+          updateCacheMessages(key, next);
         }
         return next;
       });
@@ -796,7 +834,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
         });
         if (activeChatVal) {
           const key = activeChatVal._id || activeChatVal.id;
-          chatHistoryCacheRef.current[key] = next;
+          updateCacheMessages(key, next);
         }
         return next;
       });
@@ -921,35 +959,63 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
   }, [activeChatId]);
 
   // Helper to scroll ONLY the messages board to bottom (never scroll ancestor viewports)
-  const scrollToBottom = (behavior = "instant") => {
-    const board = chatEndRef.current?.closest(".chat-message-board");
-    if (board) {
-      if (behavior === "smooth") {
-        board.scrollTo({ top: board.scrollHeight, behavior: "smooth" });
-      } else {
-        board.scrollTop = board.scrollHeight;
-      }
+  const scrollToBottom = useCallback((behavior = "instant") => {
+    const board = boardRef.current || chatEndRef.current?.closest(".chat-message-board");
+    if (!board) return;
+    if (behavior === "smooth") {
+      board.scrollTo({ top: board.scrollHeight, behavior: "smooth" });
+    } else {
+      const prevBehavior = board.style.scrollBehavior;
+      board.style.scrollBehavior = "auto";
+      board.scrollTop = board.scrollHeight;
+      board.style.scrollBehavior = prevBehavior;
     }
-    requestAnimationFrame(() => {
-      const b = chatEndRef.current?.closest(".chat-message-board");
-      if (b) {
-        b.scrollTop = b.scrollHeight;
-      }
-    });
-  };
+  }, []);
 
-  // Auto-scroll chat history using refined logic for instant vs smooth scroll
-  useEffect(() => {
-    if (activeChatId) {
-      const isInitialLoad = justLoadedHistoryRef.current || prevChatIdRef.current !== activeChatId || prevMessagesCountRef.current === 0;
+  // Preserve exact scroll position on prepend AND snap initial chat open to bottom BEFORE browser paint (zero top-to-bottom scroll)
+  useLayoutEffect(() => {
+    const restore = pendingScrollRestoreRef.current;
+    const board = boardRef.current;
+    if (restore && board) {
+      const prevBehavior = board.style.scrollBehavior;
+      board.style.scrollBehavior = "auto";
+      const heightDiff = board.scrollHeight - restore.scrollHeight;
+      board.scrollTop = restore.scrollTop + heightDiff;
+      board.style.scrollBehavior = prevBehavior;
+      pendingScrollRestoreRef.current = null;
+      isPrependingRef.current = false;
+      prevMessagesCountRef.current = messages.length;
+      return;
+    }
+
+    if (activeChatId && !isPrependingRef.current) {
+      const isInitialLoad =
+        justLoadedHistoryRef.current ||
+        prevChatIdRef.current !== activeChatId ||
+        prevMessagesCountRef.current === 0;
 
       if (isInitialLoad) {
         scrollToBottom("instant");
         justLoadedHistoryRef.current = false;
         prevChatIdRef.current = activeChatId;
-      } else if (
-        messages.length > prevMessagesCountRef.current ||
-        partnerTypers.length > prevTypersCountRef.current
+        prevMessagesCountRef.current = messages.length;
+        prevTypersCountRef.current = partnerTypers.length;
+      }
+    }
+  }, [messages, activeChatId, partnerTypers.length, scrollToBottom]);
+
+  // Smooth scroll only for newly arriving/sent messages or typing indicator after initial load
+  useEffect(() => {
+    if (activeChatId) {
+      if (isPrependingRef.current) {
+        prevMessagesCountRef.current = messages.length;
+        return;
+      }
+
+      if (
+        prevChatIdRef.current === activeChatId &&
+        (messages.length > prevMessagesCountRef.current ||
+          partnerTypers.length > prevTypersCountRef.current)
       ) {
         scrollToBottom("smooth");
       }
@@ -961,34 +1027,130 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
       prevTypersCountRef.current = 0;
       justLoadedHistoryRef.current = false;
     }
-  }, [messages, partnerTypers.length, activeChatId]);
+  }, [messages, partnerTypers.length, activeChatId, scrollToBottom]);
 
-  // Load chat history (Stale-While-Revalidate Caching pattern)
+  // Load initial 30 latest messages (Cursor-based Stale-While-Revalidate)
   async function loadHistory(userId) {
-    const hasCache = !!chatHistoryCacheRef.current[userId];
-    if (hasCache) {
-      setMessages(chatHistoryCacheRef.current[userId]);
+    if (historyAbortRef.current) {
+      historyAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
+
+    loadingOlderRef.current = false;
+    setLoadingOlder(false);
+    setHistoryError("");
+    isPrependingRef.current = false;
+    pendingScrollRestoreRef.current = null;
+
+    const cached = chatHistoryCacheRef.current[userId];
+    if (cached) {
+      const cachedMsgs = Array.isArray(cached) ? cached : (cached.messages || []);
+      setMessages(cachedMsgs);
+      setHasMoreMessages(Boolean(!Array.isArray(cached) && cached.hasMore));
+      setNextCursor(!Array.isArray(cached) ? (cached.nextCursor || null) : null);
       justLoadedHistoryRef.current = true;
       scrollToBottom("instant");
     } else {
+      setHasMoreMessages(false);
+      setNextCursor(null);
       setLoadingHistory(true);
     }
+
     try {
-      const res = await getChatHistory(userId);
+      const res = await getChatHistory(userId, { limit: 30, signal: controller.signal });
+      if (String(activeChatIdRef.current) !== String(userId)) return;
       if (res.success) {
         const fetchedMsgs = res.messages || [];
-        chatHistoryCacheRef.current[userId] = fetchedMsgs;
-        setMessages(fetchedMsgs);
+        const more = Boolean(res.hasMore);
+        const cursor = res.nextCursor || null;
+
+        // Preserve any real-time messages that arrived while initial fetch was in flight
+        setMessages((prev) => {
+          const existingNewer = Array.isArray(prev) && !cached
+            ? prev.filter((m) => m && !fetchedMsgs.some((f) => String(f._id) === String(m._id)) && new Date(m.createdAt) >= new Date(fetchedMsgs[0]?.createdAt || 0))
+            : [];
+          const merged = mergeUniqueMessages(fetchedMsgs, existingNewer);
+          updateCacheMessages(userId, merged, { hasMore: more, nextCursor: cursor });
+          return merged;
+        });
+
+        setHasMoreMessages(more);
+        setNextCursor(cursor);
         justLoadedHistoryRef.current = true;
         scrollToBottom("instant");
         window.dispatchEvent(new CustomEvent("ce-unread-messages-update"));
       }
     } catch (err) {
+      if (err?.name === "CanceledError" || err?.name === "AbortError" || err?.code === "ERR_CANCELED") {
+        return;
+      }
       console.error("Error loading chat history:", err);
+      if (String(activeChatIdRef.current) === String(userId) && !cached) {
+        setHistoryError("Could not load messages. Tap to retry.");
+      }
     } finally {
-      setLoadingHistory(false);
+      if (String(activeChatIdRef.current) === String(userId)) {
+        setLoadingHistory(false);
+      }
     }
   }
+
+  // Fetch older 30 messages on upward scroll while preserving exact scroll position
+  const loadOlderMessages = useCallback(async () => {
+    const targetChatId = activeChatIdRef.current;
+    if (!targetChatId || !hasMoreMessages || !nextCursor || loadingOlderRef.current || loadingHistory) {
+      return;
+    }
+
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
+    setHistoryError("");
+
+    try {
+      const res = await getChatHistory(targetChatId, { before: nextCursor, limit: 30 });
+      if (String(activeChatIdRef.current) !== String(targetChatId)) return;
+
+      if (res.success) {
+        const olderMsgs = res.messages || [];
+        const more = Boolean(res.hasMore);
+        const nextCur = res.nextCursor || null;
+
+        if (boardRef.current && olderMsgs.length > 0) {
+          pendingScrollRestoreRef.current = {
+            scrollHeight: boardRef.current.scrollHeight,
+            scrollTop: boardRef.current.scrollTop,
+          };
+          isPrependingRef.current = true;
+        }
+
+        setMessages((prev) => {
+          const merged = mergeUniqueMessages(olderMsgs, prev);
+          updateCacheMessages(targetChatId, merged, { hasMore: more, nextCursor: nextCur });
+          return merged;
+        });
+        setHasMoreMessages(more);
+        setNextCursor(nextCur);
+      }
+    } catch (err) {
+      console.error("Error loading older messages:", err);
+      if (String(activeChatIdRef.current) === String(targetChatId)) {
+        setHistoryError("Failed to load older messages. Tap to retry.");
+      }
+    } finally {
+      loadingOlderRef.current = false;
+      if (String(activeChatIdRef.current) === String(targetChatId)) {
+        setLoadingOlder(false);
+      }
+    }
+  }, [hasMoreMessages, nextCursor, loadingHistory, mergeUniqueMessages, updateCacheMessages]);
+
+  const handleBoardScroll = useCallback((e) => {
+    const el = e.currentTarget;
+    if (el.scrollTop <= 120 && hasMoreMessages && !loadingOlderRef.current && !loadingHistory) {
+      loadOlderMessages();
+    }
+  }, [hasMoreMessages, loadingHistory, loadOlderMessages]);
 
   const handleFileSelect = (e) => {
     const selectedFiles = Array.from(e.target.files || []);
@@ -1330,7 +1492,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
         const next = [...prev, tempMessage];
         if (activeChat) {
           const key = activeChat._id || activeChat.id;
-          chatHistoryCacheRef.current[key] = next;
+          updateCacheMessages(key, next);
         }
         return next;
       });
@@ -1381,7 +1543,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
               const next = [...prev, res.message];
               if (activeChat) {
                 const key = activeChat._id || activeChat.id;
-                chatHistoryCacheRef.current[key] = next;
+                updateCacheMessages(key, next);
               }
               return next;
             });
@@ -1397,7 +1559,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                 const next = [...filtered, ack.message];
                 if (activeChat) {
                   const key = activeChat._id || activeChat.id;
-                  chatHistoryCacheRef.current[key] = next;
+                  updateCacheMessages(key, next);
                 }
                 return next;
               });
@@ -1411,7 +1573,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
               const next = [...filtered, res.message];
               if (activeChat) {
                 const key = activeChat._id || activeChat.id;
-                chatHistoryCacheRef.current[key] = next;
+                updateCacheMessages(key, next);
               }
               return next;
             });
@@ -1666,6 +1828,67 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
       setCreatingGroup(false);
     }
   };
+
+  const safeMessages = useMemo(
+    () => (Array.isArray(messages) ? messages.filter(Boolean) : []),
+    [messages]
+  );
+
+  const allChatImages = useMemo(() => {
+    return safeMessages
+      .filter((m) => m.fileUrl && m.fileType !== "call")
+      .map((m) => ({
+        url: m.fileUrl,
+        fileName: m.fileName || "Image",
+        createdAt: m.createdAt,
+        senderName:
+          String(m.sender?._id || m.sender) === String(currentUserId)
+            ? "You"
+            : (m.sender?.displayName || m.sender?.username || activeChat?.name || activeChat?.username || "Developer"),
+      }));
+  }, [safeMessages, currentUserId, activeChat?.name, activeChat?.username]);
+
+  const groupedMessageEntries = useMemo(() => {
+    const entries = [];
+    for (let i = 0; i < safeMessages.length; i++) {
+      const msg = safeMessages[i];
+      const isMediaOnly = Boolean(msg.fileUrl && !msg.message && !msg.isSystem && msg.fileType !== "call");
+      if (!isMediaOnly) {
+        entries.push({ type: "single", msg });
+        continue;
+      }
+      const senderId = String(msg.sender?._id || msg.sender);
+      const batch = [msg];
+      while (i + 1 < safeMessages.length && batch.length < 5) {
+        const nextMsg = safeMessages[i + 1];
+        const nextIsMediaOnly = Boolean(nextMsg.fileUrl && !nextMsg.message && !nextMsg.isSystem && nextMsg.fileType !== "call");
+        const nextSenderId = String(nextMsg.sender?._id || nextMsg.sender);
+        const sameDate = new Date(nextMsg.createdAt).toDateString() === new Date(msg.createdAt).toDateString();
+        const withinMinute = Math.abs(new Date(nextMsg.createdAt) - new Date(batch[batch.length - 1].createdAt)) <= 60000;
+        if (nextIsMediaOnly && nextSenderId === senderId && sameDate && withinMinute) {
+          batch.push(nextMsg);
+          i++;
+        } else {
+          break;
+        }
+      }
+      if (batch.length > 1) {
+        entries.push({ type: "album", msgs: batch, msg: batch[batch.length - 1] });
+      } else {
+        entries.push({ type: "single", msg });
+      }
+    }
+    return entries;
+  }, [safeMessages]);
+
+  const openLightboxForUrl = useCallback((url, groupItems) => {
+    const items = groupItems && groupItems.length > 1 ? groupItems : allChatImages;
+    const idx = items.findIndex((it) => it.url === url);
+    setLightboxState({
+      items: items.length > 0 ? items : [{ url, fileName: "Image", createdAt: new Date().toISOString(), senderName: "" }],
+      index: idx >= 0 ? idx : 0,
+    });
+  }, [allChatImages]);
 
   // Filtered and Searched conversations
   const filteredConversations = useMemo(() => {
@@ -2074,7 +2297,22 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
             </div>
 
             {/* Chat message board */}
-            <div className="chat-message-board">
+            <div className="chat-message-board" ref={boardRef} onScroll={handleBoardScroll}>
+              {loadingOlder && (
+                <div className="dm-older-loading-pill">
+                  <div className="loading-spinner-tiny animate-spin" />
+                  <span>Loading older messages...</span>
+                </div>
+              )}
+              {historyError && (
+                <button
+                  type="button"
+                  className="dm-history-retry-pill"
+                  onClick={() => (messages.length === 0 ? loadHistory(activeChatId) : loadOlderMessages())}
+                >
+                  {historyError}
+                </button>
+              )}
               {loadingHistory ? (
                 <div className="board-loading">
                   <div className="loading-spinner-small" />
@@ -2128,59 +2366,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
                   ) : (
                     (() => {
                       let lastDateStr = null;
-                      const safeMessages = Array.isArray(messages) ? messages.filter(Boolean) : [];
-                      const allChatImages = safeMessages
-                        .filter((m) => m.fileUrl && m.fileType !== "call")
-                        .map((m) => ({
-                          url: m.fileUrl,
-                          fileName: m.fileName || "Image",
-                          createdAt: m.createdAt,
-                          senderName:
-                            String(m.sender?._id || m.sender) === String(currentUserId)
-                              ? "You"
-                              : (m.sender?.displayName || m.sender?.username || activeChat?.name || activeChat?.username || "Developer")
-                        }));
-
-                      const openLightboxForUrl = (url, groupItems) => {
-                        const items = groupItems && groupItems.length > 1 ? groupItems : allChatImages;
-                        const idx = items.findIndex((it) => it.url === url);
-                        setLightboxState({
-                          items: items.length > 0 ? items : [{ url, fileName: "Image", createdAt: new Date().toISOString(), senderName: "" }],
-                          index: idx >= 0 ? idx : 0
-                        });
-                      };
-
-                      const groupedEntries = [];
-                      for (let i = 0; i < safeMessages.length; i++) {
-                        const msg = safeMessages[i];
-                        const isMediaOnly = Boolean(msg.fileUrl && !msg.message && !msg.isSystem && msg.fileType !== "call");
-                        if (!isMediaOnly) {
-                          groupedEntries.push({ type: "single", msg });
-                          continue;
-                        }
-                        const senderId = String(msg.sender?._id || msg.sender);
-                        const batch = [msg];
-                        while (i + 1 < safeMessages.length && batch.length < 5) {
-                          const nextMsg = safeMessages[i + 1];
-                          const nextIsMediaOnly = Boolean(nextMsg.fileUrl && !nextMsg.message && !nextMsg.isSystem && nextMsg.fileType !== "call");
-                          const nextSenderId = String(nextMsg.sender?._id || nextMsg.sender);
-                          const sameDate = new Date(nextMsg.createdAt).toDateString() === new Date(msg.createdAt).toDateString();
-                          const withinMinute = Math.abs(new Date(nextMsg.createdAt) - new Date(batch[batch.length - 1].createdAt)) <= 60000;
-                          if (nextIsMediaOnly && nextSenderId === senderId && sameDate && withinMinute) {
-                            batch.push(nextMsg);
-                            i++;
-                          } else {
-                            break;
-                          }
-                        }
-                        if (batch.length > 1) {
-                          groupedEntries.push({ type: "album", msgs: batch, msg: batch[batch.length - 1] });
-                        } else {
-                          groupedEntries.push({ type: "single", msg });
-                        }
-                      }
-
-                      return groupedEntries.map((entry) => {
+                      return groupedMessageEntries.map((entry) => {
                         const msg = entry.msg;
                         const isAlbum = entry.type === "album";
                         const isMe = String(msg.sender?._id || msg.sender) === String(currentUserId);

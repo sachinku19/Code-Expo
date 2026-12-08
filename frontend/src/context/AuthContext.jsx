@@ -1,4 +1,5 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useEffect, useRef } from "react";
+import { clearUserCaches } from "../utils/offlineCache";
 
 const AuthContext = createContext();
 
@@ -39,13 +40,24 @@ export const AuthProvider = ({ children }) => {
     }
   });
 
+  const prevUserIdRef = useRef(user?.id || user?._id || null);
+
   const setNormalizedUser = (u) => {
     setUser((prevUser) => {
       const resolvedUser = typeof u === "function" ? u(prevUser) : u;
+      const prevId = prevUser?.id || prevUser?._id || prevUserIdRef.current;
+      const nextId = resolvedUser?.id || resolvedUser?._id || null;
+
+      // Security: clear previous user's offline IndexedDB cache on logout or account switch
+      if (prevId && String(prevId) !== String(nextId || "")) {
+        clearUserCaches(prevId).catch(() => {});
+      }
+      prevUserIdRef.current = nextId;
+
       if (resolvedUser) {
         return {
           ...resolvedUser,
-          id: resolvedUser.id || resolvedUser._id
+          id: nextId
         };
       } else {
         return null;

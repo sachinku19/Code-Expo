@@ -162,4 +162,9 @@ const postSchema = new mongoose.Schema({
   comments: [commentSchema]
 }, { timestamps: true });
 
+// Compound indexes for high-performance cursor-based feed & profile queries
+postSchema.index({ status: 1, createdAt: -1, _id: -1 });
+postSchema.index({ author: 1, status: 1, createdAt: -1, _id: -1 });
+postSchema.index({ techStack: 1, status: 1, createdAt: -1 });
+
 module.exports = mongoose.model("Post", postSchema);

@@ -814,7 +814,7 @@
   flex-direction: column;
   gap: 14px;
   -webkit-overflow-scrolling: touch;
-  scroll-behavior: smooth;
+  scroll-behavior: auto !important;
   will-change: scroll-position;
   transform: translateZ(0);
 }
@@ -7007,4 +7007,33 @@
     bottom: 10px !important;
     right: 10px !important;
   }
+}
+
+/* Reverse Infinite Scroll Top Loader & Retry Pill */
+.dm-older-loading-pill {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  margin: 4px 0 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--ce-text-muted, #94a3b8);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.dm-history-retry-pill {
+  align-self: center;
+  padding: 6px 14px;
+  margin: 4px 0 8px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #f87171;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
 }

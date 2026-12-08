@@ -184,7 +184,35 @@ exports.getConversations = async (req, res) => {
   }
 };
 
-// 2. Get chat history between current user and a target user/group
+// Helper to parse stable compound cursor "<isoTimestamp>_<objectId>" or plain ObjectId
+const parseMessageCursor = (rawCursor) => {
+  if (!rawCursor || typeof rawCursor !== "string") return null;
+  const trimmed = rawCursor.trim();
+  if (!trimmed) return null;
+
+  const sepIdx = trimmed.lastIndexOf("_");
+  if (sepIdx > 0) {
+    const datePart = trimmed.slice(0, sepIdx);
+    const idPart = trimmed.slice(sepIdx + 1);
+    const parsedDate = new Date(datePart);
+    if (!Number.isNaN(parsedDate.getTime()) && mongoose.Types.ObjectId.isValid(idPart)) {
+      return {
+        createdAt: parsedDate,
+        _id: new mongoose.Types.ObjectId(idPart),
+      };
+    }
+  }
+
+  if (mongoose.Types.ObjectId.isValid(trimmed)) {
+    return { _idOnly: new mongoose.Types.ObjectId(trimmed) };
+  }
+  return null;
+};
+
+const MESSAGE_PROJECTION =
+  "_id sender recipient groupChat message fileUrl fileMetadata fileType fileName isRead isSystem createdAt updatedAt";
+
+// 2. Get chat history between current user and a target user/group (Cursor-based pagination, 30/batch)
 exports.getChatHistory = async (req, res) => {
   try {
     const myId = req.user._id;
@@ -192,74 +220,128 @@ exports.getChatHistory = async (req, res) => {
     const cleanUserId = String(userId).trim();
     const isObjId = mongoose.Types.ObjectId.isValid(cleanUserId);
 
-    const group = isObjId ? await GroupChat.findById(cleanUserId) : null;
+    const rawLimit = Number.parseInt(req.query.limit, 10);
+    const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 50) : 30;
+    const parsedCursor = parseMessageCursor(req.query.before);
+
+    let cursorFilter = null;
+    if (parsedCursor) {
+      if (parsedCursor.createdAt && parsedCursor._id) {
+        cursorFilter = {
+          $or: [
+            { createdAt: { $lt: parsedCursor.createdAt } },
+            { createdAt: parsedCursor.createdAt, _id: { $lt: parsedCursor._id } },
+          ],
+        };
+      } else if (parsedCursor._idOnly) {
+        cursorFilter = { _id: { $lt: parsedCursor._idOnly } };
+      }
+    }
+
+    const group = isObjId ? await GroupChat.findById(cleanUserId).select("_id").lean() : null;
 
     if (group) {
-      // Return group history
-      const messages = await DirectMessage.find({
+      const groupQuery = {
         groupChat: group._id,
-        deletedFor: { $ne: myId }
-      })
-        .sort({ createdAt: 1 })
-        .populate("sender", "username avatar")
+        deletedFor: { $ne: myId },
+        ...(cursorFilter || {}),
+      };
+
+      const rows = await DirectMessage.find(groupQuery)
+        .select(MESSAGE_PROJECTION)
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(limit + 1)
+        .populate("sender", "username displayName avatar")
         .lean();
+
+      const hasMore = rows.length > limit;
+      const sliced = hasMore ? rows.slice(0, limit) : rows;
+      const messages = sliced.reverse();
+      const oldest = messages[0];
+      const nextCursor =
+        hasMore && oldest
+          ? `${new Date(oldest.createdAt).toISOString()}_${oldest._id}`
+          : null;
 
       return res.status(200).json({
         success: true,
-        messages
+        messages,
+        hasMore,
+        nextCursor,
       });
     }
 
     const targetUser = await User.findOne(
-      isObjId 
-        ? { $or: [{ _id: cleanUserId }, { username: cleanUserId.toLowerCase() }] } 
+      isObjId
+        ? { $or: [{ _id: cleanUserId }, { username: cleanUserId.toLowerCase() }] }
         : { username: cleanUserId.toLowerCase() }
-    ).select("_id username").lean();
+    )
+      .select("_id username")
+      .lean();
 
     if (!targetUser) {
-      return res.status(200).json({ success: true, messages: [] });
+      return res.status(200).json({ success: true, messages: [], hasMore: false, nextCursor: null });
     }
 
     const realTargetId = targetUser._id;
 
-    // Mark messages sent by target user to me as read
-    const updated = await DirectMessage.updateMany(
-      { sender: realTargetId, recipient: myId, isRead: false, groupChat: { $exists: false } },
-      { isRead: true }
-    );
+    // Only mark unread messages as read on initial load (not when paging older history)
+    if (!parsedCursor) {
+      const updated = await DirectMessage.updateMany(
+        { sender: realTargetId, recipient: myId, isRead: false, groupChat: { $exists: false } },
+        { isRead: true }
+      );
 
-    if (updated.modifiedCount > 0) {
-      const io = req.app.get("io");
-      if (io) {
-        io.to(String(realTargetId)).emit("dm:read", {
-          readerId: String(myId),
-          senderId: String(realTargetId)
-        });
+      if (updated.modifiedCount > 0) {
+        const io = req.app.get("io");
+        if (io) {
+          io.to(String(realTargetId)).emit("dm:read", {
+            readerId: String(myId),
+            senderId: String(realTargetId),
+          });
+        }
       }
     }
 
-    const messages = await DirectMessage.find({
+    const baseDirectQuery = {
       $or: [
         { sender: myId, recipient: realTargetId },
-        { sender: realTargetId, recipient: myId }
+        { sender: realTargetId, recipient: myId },
       ],
       groupChat: { $exists: false },
-      deletedFor: { $ne: myId }
-    })
-    .sort({ createdAt: 1 })
-    .populate("sender", "username avatar")
-    .populate("recipient", "username avatar")
-    .lean();
+      deletedFor: { $ne: myId },
+    };
+
+    const directQuery = cursorFilter ? { $and: [baseDirectQuery, cursorFilter] } : baseDirectQuery;
+
+    const rows = await DirectMessage.find(directQuery)
+      .select(MESSAGE_PROJECTION)
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(limit + 1)
+      .populate("sender", "username displayName avatar")
+      .populate("recipient", "username displayName avatar")
+      .lean();
+
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    const messages = sliced.reverse();
+    const oldest = messages[0];
+    const nextCursor =
+      hasMore && oldest
+        ? `${new Date(oldest.createdAt).toISOString()}_${oldest._id}`
+        : null;
 
     res.status(200).json({
       success: true,
-      messages
+      messages,
+      hasMore,
+      nextCursor,
     });
   } catch (error) {
     console.error("Error in getChatHistory:", error);
     res.status(500).json({
       success: false,
-      message: error.message
+      message: error.message,
     });
   }
 };

@@ -123,15 +123,21 @@ export const createPost = async (postData) => {
   return response.data;
 };
 
-export const getPosts = async (page = 1, limit = 10, authorId = null, search = "") => {
-  let url = `/posts?page=${page}&limit=${limit}`;
-  if (authorId) {
-    url += `&author=${authorId}`;
+export const getPosts = async (page = 1, limit = 10, authorId = null, search = "", { before = null, signal } = {}) => {
+  const params = { limit };
+  if (before) {
+    params.before = before;
+  } else {
+    params.page = page;
   }
-  if (search) {
-    url += `&search=${encodeURIComponent(search)}`;
-  }
-  const response = await API.get(url, getHeaders());
+  if (authorId) params.author = authorId;
+  if (search) params.search = search;
+
+  const response = await API.get("/posts", {
+    ...getHeaders(),
+    params,
+    ...(signal ? { signal } : {})
+  });
   return response.data;
 };
 

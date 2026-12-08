@@ -18,8 +18,14 @@ export const getConversations = async () => {
   return response.data;
 };
 
-export const getChatHistory = async (userId) => {
-  const response = await API.get(`/chat/${userId}`, getHeaders());
+export const getChatHistory = async (userId, { before = null, limit = 30, signal } = {}) => {
+  const params = { limit };
+  if (before) params.before = before;
+  const response = await API.get(`/chat/${userId}`, {
+    ...getHeaders(),
+    params,
+    ...(signal ? { signal } : {})
+  });
   return response.data;
 };
 

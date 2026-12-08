@@ -67,6 +67,177 @@ const SafeAvatar = ({ src, name = "Dev", size = 38, onClick }) => {
   );
 };
 
+const getVideoPosterUrl = (videoUrl) => {
+  if (!videoUrl || typeof videoUrl !== "string") return undefined;
+  if (videoUrl.includes("res.cloudinary.com") && videoUrl.includes("/video/upload/")) {
+    return videoUrl
+      .replace("/video/upload/", "/video/upload/so_0,f_auto,q_auto,w_800/")
+      .replace(/\.(mp4|webm|mov|mkv)(\?.*)?$/i, ".jpg");
+  }
+  return undefined;
+};
+
+const FeedVideoPlayer = React.memo(({ src, height = "340px" }) => {
+  const containerRef = useRef(null);
+  const videoRef = useRef(null);
+  const [shouldLoad, setShouldLoad] = useState(false);
+  const posterUrl = getVideoPosterUrl(src);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const loadObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          setShouldLoad(true);
+          loadObserver.disconnect();
+        }
+      },
+      { rootMargin: "300px 0px", threshold: 0.01 }
+    );
+    loadObserver.observe(el);
+    return () => loadObserver.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    const vid = videoRef.current;
+    if (!el || !vid || !shouldLoad) return;
+
+    const visibilityObserver = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting && !vid.paused) {
+          vid.pause();
+        }
+      },
+      { threshold: 0.35 }
+    );
+    visibilityObserver.observe(el);
+
+    const onOtherVideoPlay = (e) => {
+      if (e.detail !== vid && !vid.paused) {
+        vid.pause();
+      }
+    };
+    window.addEventListener("ce-feed-video-play", onOtherVideoPlay);
+
+    return () => {
+      visibilityObserver.disconnect();
+      window.removeEventListener("ce-feed-video-play", onOtherVideoPlay);
+    };
+  }, [shouldLoad]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="post-media-box"
+      style={{
+        width: "100%",
+        height,
+        borderRadius: "14px",
+        overflow: "hidden",
+        background: "#09090b"
+      }}
+    >
+      {shouldLoad ? (
+        <video
+          ref={videoRef}
+          src={src}
+          poster={posterUrl}
+          controls
+          playsInline
+          preload="metadata"
+          onPlay={() => window.dispatchEvent(new CustomEvent("ce-feed-video-play", { detail: videoRef.current }))}
+          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        />
+      ) : (
+        <div
+          style={{
+            width: "100%",
+            height: "100%",
+            background: posterUrl ? `url(${posterUrl}) center/cover no-repeat` : "#0f172a"
+          }}
+        />
+      )}
+    </div>
+  );
+});
+
+const ResilientFeedImage = ({ src, srcSet, sizes, alt, style }) => {
+  const [retryCount, setRetryCount] = useState(0);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setRetryCount(0);
+    setFailed(false);
+  }, [src]);
+
+  if (failed || !src) {
+    return (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          justifyContent: "center",
+          background: "rgba(15, 23, 42, 0.35)",
+          color: "rgba(148, 163, 184, 0.75)",
+          fontSize: "0.78rem",
+          gap: "6px"
+        }}
+      >
+        <span>Image unavailable</span>
+        {src && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setFailed(false);
+              setRetryCount((c) => c + 1);
+            }}
+            style={{
+              background: "rgba(255,255,255,0.08)",
+              border: "1px solid rgba(255,255,255,0.14)",
+              color: "#e2e8f0",
+              borderRadius: "999px",
+              padding: "4px 10px",
+              fontSize: "0.72rem",
+              cursor: "pointer"
+            }}
+          >
+            Retry
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const effectiveSrc =
+    retryCount > 0 ? `${src}${src.includes("?") ? "&" : "?"}ce_retry=${retryCount}` : src;
+
+  return (
+    <img
+      src={effectiveSrc}
+      srcSet={retryCount === 0 ? srcSet : undefined}
+      sizes={sizes}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
+      onError={() => {
+        if (retryCount < 2) {
+          setTimeout(() => setRetryCount((c) => c + 1), 900 * (retryCount + 1));
+        } else {
+          setFailed(true);
+        }
+      }}
+      style={style}
+    />
+  );
+};
+
 export const InstaImageCarousel = ({ images, height = "340px" }) => {
   const [activeIdx, setActiveIdx] = useState(0);
   const getImgUrl = (img) => (typeof img === "string" ? img : img.url || img.preview);
@@ -76,13 +247,12 @@ export const InstaImageCarousel = ({ images, height = "340px" }) => {
   if (images.length === 1) {
     const imgUrl = getImgUrl(images[0]);
     return (
-      <div className="post-media-box" style={{ width: "100%", height, borderRadius: "10px", overflow: "hidden" }}>
-        <img
-          src={optimizeCloudinaryUrl(imgUrl, { quality: "best" })}
-          srcSet={getCloudinarySrcSet(imgUrl, { quality: "best" })}
+      <div className="post-media-box" style={{ width: "100%", height, borderRadius: "10px", overflow: "hidden", background: "rgba(15, 23, 42, 0.25)" }}>
+        <ResilientFeedImage
+          src={optimizeCloudinaryUrl(imgUrl, { quality: "auto", width: 900 })}
+          srcSet={getCloudinarySrcSet(imgUrl, { quality: "auto" })}
           sizes="(max-width: 600px) 100vw, 800px"
           alt="Post media"
-          loading="lazy"
           style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "10px" }}
         />
       </div>
@@ -124,16 +294,18 @@ export const InstaImageCarousel = ({ images, height = "340px" }) => {
       >
         {images.map((img, i) => {
           const imgUrl = getImgUrl(img);
+          const shouldMountSlide = Math.abs(i - activeIdx) <= 1;
           return (
             <div key={i} style={{ minWidth: "100%", width: "100%", height: "100%", flexShrink: 0 }}>
-              <img
-                src={optimizeCloudinaryUrl(imgUrl, { quality: "best" })}
-                srcSet={getCloudinarySrcSet(imgUrl, { quality: "best" })}
-                sizes="(max-width: 600px) 100vw, 800px"
-                alt={`Post photo ${i + 1}`}
-                loading="lazy"
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
+              {shouldMountSlide && (
+                <ResilientFeedImage
+                  src={optimizeCloudinaryUrl(imgUrl, { quality: "auto", width: 900 })}
+                  srcSet={getCloudinarySrcSet(imgUrl, { quality: "auto" })}
+                  sizes="(max-width: 600px) 100vw, 800px"
+                  alt={`Post photo ${i + 1}`}
+                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                />
+              )}
             </div>
           );
         })}
@@ -1183,9 +1355,7 @@ export const PostCard = ({
       {(post.images?.length > 0 || post.image || post.mediaUrl || post.media || post.video) && (
         <div style={{ width: "100%", margin: "6px 0" }}>
           {post.video ? (
-            <div className="post-media-box" style={{ width: "100%", height: "340px", borderRadius: "14px", overflow: "hidden" }}>
-              <video src={post.video} controls style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-            </div>
+            <FeedVideoPlayer src={post.video} />
           ) : (
             <InstaImageCarousel
               images={
