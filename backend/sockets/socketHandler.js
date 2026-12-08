@@ -5,7 +5,13 @@ const User = require("../models/User");
 const DirectMessage = require("../models/DirectMessage");
 const GroupChat = require("../models/GroupChat");
 const mongoose = require("mongoose");
+const jwt = require("jsonwebtoken");
 const { executeCode } = require("../services/jdoodleService");
+const {
+  registerUserSocket,
+  registerCallHandlers,
+  handleCallDisconnect,
+} = require("./callSignaling");
 
 // Import Collaboration models
 const LineOwnership = require("../models/LineOwnership");
@@ -120,14 +126,37 @@ const isUserMuted = (roomId, socketId) => {
 
 const socketHandler = (io) => {
   socketHandler.io = io;
+
+  // Attach verified user identity from handshake auth token when provided
+  io.use((socket, next) => {
+    try {
+      const token = socket.handshake?.auth?.token;
+      if (token && typeof token === "string" && token !== "null" && token !== "undefined") {
+        const decoded = jwt.verify(token, process.env.JWT_SECRET);
+        if (decoded?.id) {
+          socket.authenticatedUserId = String(decoded.id);
+        }
+      }
+    } catch (err) {
+      // Allow handshake so non-authenticated public viewers or legacy clients aren't broken;
+      // call signaling enforces authenticatedUserId / validated userId per-event.
+    }
+    next();
+  });
+
   io.on("connection", (socket) => {
     console.log(`⚡ User connected: ${socket.id}`);
 
     // Register user globally for direct notifications
     socket.on("register-user", async (userId) => {
       if (!userId) return;
-      socket.userId = userId;
+      if (socket.authenticatedUserId && String(userId) !== String(socket.authenticatedUserId)) {
+        console.warn(`⚠️ Rejected spoofed register-user attempt: ${userId} vs ${socket.authenticatedUserId}`);
+        return;
+      }
+      socket.userId = String(userId);
       socket.join(String(userId));
+      registerUserSocket(userId, socket.id);
       console.log(`👤 User registered for notifications: ${userId} (${socket.id})`);
 
       try {
@@ -284,45 +313,8 @@ const socketHandler = (io) => {
       socket.to(String(recipientId)).emit("dm:stop-typing", { senderId: socket.userId });
     });
 
-    // Calling events for direct messaging
-    socket.on("dm:call:invite", ({ recipientId, type, callerInfo, group }) => {
-      if (!recipientId) return;
-      socket.to(String(recipientId)).emit("dm:call:invite", {
-        callerId: socket.userId,
-        callerSocketId: socket.id,
-        callerInfo,
-        type,
-        group
-      });
-    });
-
-    socket.on("dm:call:accept", ({ callerId, accepterInfo, groupId }) => {
-      if (groupId) {
-        io.to(String(groupId)).emit("dm:call:accept", { accepterInfo, groupId, accepterSocketId: socket.id });
-      } else if (callerId) {
-        io.to(String(callerId)).emit("dm:call:accept", { accepterInfo, accepterSocketId: socket.id });
-      }
-    });
-
-    socket.on("dm:call:decline", ({ callerId, declinerInfo }) => {
-      if (!callerId) return;
-      io.to(String(callerId)).emit("dm:call:decline", { declinerInfo });
-    });
-
-    socket.on("dm:call:end", ({ partnerId }) => {
-      if (!partnerId) return;
-      io.to(String(partnerId)).emit("dm:call:end");
-    });
-
-    socket.on("dm:call:leave", ({ groupId, userId, username }) => {
-      if (!groupId) return;
-      socket.to(String(groupId)).emit("dm:call:leave", { userId, username });
-    });
-
-    socket.on("dm:call:sync", ({ groupId, connectedMembers }) => {
-      if (!groupId) return;
-      socket.to(String(groupId)).emit("dm:call:sync", { connectedMembers });
-    });
+    // Calling events (1-to-1 & Group Audio/Video + WebRTC Signaling)
+    registerCallHandlers(io, socket, { callUsers });
 
     // ======================
     // JOIN ROOM
@@ -1872,30 +1864,6 @@ const socketHandler = (io) => {
       io.to(roomId).emit("active-call-users", Object.values(callUsers[roomId]));
     });
 
-    socket.on("webrtc-offer", (data) => {
-      if (!data || !data.targetSocketId) return;
-      io.to(data.targetSocketId).emit("webrtc-offer", {
-        senderSocketId: socket.id,
-        offer: data.offer
-      });
-    });
-
-    socket.on("webrtc-answer", (data) => {
-      if (!data || !data.targetSocketId) return;
-      io.to(data.targetSocketId).emit("webrtc-answer", {
-        senderSocketId: socket.id,
-        answer: data.answer
-      });
-    });
-
-    socket.on("webrtc-ice-candidate", (data) => {
-      if (!data || !data.targetSocketId) return;
-      io.to(data.targetSocketId).emit("webrtc-ice-candidate", {
-        senderSocketId: socket.id,
-        candidate: data.candidate
-      });
-    });
-
     socket.on("leave-call", (data) => {
       if (!data || !data.roomId) return;
       const roomId = data.roomId;
@@ -1913,19 +1881,11 @@ const socketHandler = (io) => {
       io.to(roomId).emit("active-call-users", callUsers[roomId] ? Object.values(callUsers[roomId]) : []);
     });
 
-    socket.on("toggle-media", (data) => {
-      if (!data || !data.roomId) return;
-      socket.to(data.roomId).emit("user-toggle-media", {
-        socketId: socket.id,
-        isMuted: data.isMuted,
-        isCameraOff: data.isCameraOff
-      });
-    });
-
     socket.on("disconnect", () => {
       console.log(
         `❌ ${socket.username || "User"} disconnected`
       );
+      handleCallDisconnect(io, socket);
 
       if (socket.activeFileId) {
         handleYjsLeave(socket.activeFileId);

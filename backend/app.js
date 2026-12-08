@@ -102,6 +102,10 @@ app.use("/api/planner", plannerRoutes);
 const competitiveProgrammingRoutes = require("./routes/competitiveProgrammingRoutes");
 app.use("/api/cp", competitiveProgrammingRoutes);
 
+// WebRTC calling / ICE server routes
+const callRoutes = require("./routes/callRoutes");
+app.use("/api/calls", callRoutes);
+
 // Serve static assets from frontend build in production
 const frontendDist = path.join(__dirname, "../frontend/dist");
 app.use(express.static(frontendDist));

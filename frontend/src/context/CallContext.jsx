@@ -1,8 +1,9 @@
 /* eslint-disable react-refresh/only-export-components, react-hooks/set-state-in-effect */
-import { createContext, useContext, useState, useEffect, useRef } from "react";
+import { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
 import { useAuth } from "./AuthContext";
 import socket from "../socket/socket";
 import { sendDirectMessage } from "../services/directMessageService";
+import { WebRTCManager } from "../utils/webrtcManager";
 
 class CallSoundSynthesizer {
   constructor() {
@@ -148,275 +149,513 @@ export function CallProvider({ children }) {
   const { user } = useAuth();
   const currentUserId = user?.id || user?._id;
 
-  const [activeCall, setActiveCall] = useState(null); // null or { type: 'audio'|'video', status: 'incoming'|'calling'|'connected', partner }
+  const [activeCall, setActiveCall] = useState(null); // null or { callId, type, status: 'incoming'|'calling'|'ringing'|'connecting'|'connected'|'reconnecting'|'ended', partner, caller, connectedMembers }
   const [localStream, setLocalStream] = useState(null);
-  const [remoteStreams, setRemoteStreams] = useState({}); // socketId -> { stream, username, userId, isMuted, isCameraOff }
+  const [remoteStreams, setRemoteStreams] = useState({}); // socketId -> { stream, username, userId, avatar, isMuted, isCameraOff, isHandRaised, connectionState }
   const [isMuted, setIsMuted] = useState(false);
   const [isVideoOff, setIsVideoOff] = useState(false);
   const [callTheme, setCallTheme] = useState("glassmorphism");
   const [callDuration, setCallDuration] = useState(0);
   const [isCallMinimized, setIsCallMinimized] = useState(false);
   const [callSize, setCallSize] = useState("compressed");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [callError, setCallError] = useState("");
+  const [networkQuality, setNetworkQuality] = useState("good");
+  const [facingMode, setFacingMode] = useState("user");
+  const [activeSpeakerId, setActiveSpeakerId] = useState(null);
 
-  // Google Meet UI states
-  const [preCallModal, setPreCallModal] = useState(null); // { partner, selectedType }
+  // Media device lists & selection
+  const [audioDevices, setAudioDevices] = useState([]);
+  const [videoDevices, setVideoDevices] = useState([]);
+  const [speakerDevices, setSpeakerDevices] = useState([]);
+  const [selectedAudioId, setSelectedAudioId] = useState("");
+  const [selectedVideoId, setSelectedVideoId] = useState("");
+  const [selectedSpeakerId, setSelectedSpeakerId] = useState("");
+
+  // Google Meet / group UI states (preserved for backward compatibility)
+  const [preCallModal, setPreCallModal] = useState(null);
   const [declinedCallIds, setDeclinedCallIds] = useState(new Set());
   const [isHandRaised, setIsHandRaised] = useState(false);
-  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [isScreenSharing] = useState(false);
   const [inCallMessages, setInCallMessages] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [activeDrawer, setActiveDrawer] = useState(null); // 'chat' | 'participants' | 'settings' | null
+  const [activeDrawer, setActiveDrawer] = useState(null);
 
   const localStreamRef = useRef(null);
-  const callConnectTimeoutRef = useRef(null);
-  const peerConnectionsRef = useRef({});
   const activeCallRef = useRef(null);
   const callStartTimeRef = useRef(null);
-  const screenTrackRef = useRef(null);
+  const callEndTimerRef = useRef(null);
+  const errorTimerRef = useRef(null);
+  const webrtcRef = useRef(null);
 
   useEffect(() => {
     activeCallRef.current = activeCall;
   }, [activeCall]);
 
-  const saveCallLog = async (status, finalDuration = 0) => {
+  const showTransientError = useCallback((msg) => {
+    if (!msg) return;
+    setCallError(msg);
+    if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+    errorTimerRef.current = setTimeout(() => setCallError(""), 4500);
+  }, []);
+
+  const clearCallError = useCallback(() => {
+    setCallError("");
+    if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+  }, []);
+
+  // Enumerate audio/video/speaker devices
+  const refreshMediaDevices = useCallback(async () => {
     try {
-      const activeCallVal = activeCallRef.current;
-      if (!activeCallVal) return;
-      const isCaller = activeCallVal.caller?._id === currentUserId;
-      if (!isCaller) return;
-
-      const recipientId = activeCallVal.partner._id || activeCallVal.partner.id;
-      const callType = activeCallVal.type;
-
-      const payload = {
-        callType,
-        status,
-        duration: finalDuration
-      };
-
-      await sendDirectMessage(recipientId, JSON.stringify(payload), "call");
-      console.log("Logged call history successfully:", payload);
-    } catch (err) {
-      console.error("Error saving call history message:", err);
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setAudioDevices(devices.filter((d) => d.kind === "audioinput"));
+      setVideoDevices(devices.filter((d) => d.kind === "videoinput"));
+      setSpeakerDevices(devices.filter((d) => d.kind === "audiooutput"));
+    } catch {
+      // Ignore device enumeration errors
     }
-  };
+  }, []);
 
-  // Call duration counter
-  useEffect(() => {
-    let timer;
-    if (activeCall && activeCall.status === "connected") {
-      timer = setInterval(() => {
-        setCallDuration((prev) => prev + 1);
-      }, 1000);
-    } else {
-      setCallDuration((prev) => (prev !== 0 ? 0 : prev));
-    }
-    return () => {
-      if (timer) clearInterval(timer);
-    };
-  }, [activeCall]);
+  // Lazily initialize WebRTCManager singleton
+  const getWebRTCManager = useCallback(() => {
+    if (webrtcRef.current) return webrtcRef.current;
 
-  const cleanUpAllCallConnections = () => {
-    console.log("WebRTC: Cleaning up all connections");
-    callSynth.stopAll();
-    Object.keys(peerConnectionsRef.current).forEach((socketId) => {
-      const pc = peerConnectionsRef.current[socketId];
-      if (pc) {
-        try {
-          pc.close();
-        } catch (e) {
-          console.error("Error closing peer connection:", e);
-        }
-      }
-    });
-    peerConnectionsRef.current = {};
-    setRemoteStreams({});
-  };
-
-  const handlePeerDisconnect = (socketId) => {
-    console.log("WebRTC: Cleaning up peer connection for socketId:", socketId);
-    const pc = peerConnectionsRef.current[socketId];
-    if (pc) {
-      try {
-        pc.close();
-      } catch (e) {
-        console.error("Error closing peer connection:", e);
-      }
-      delete peerConnectionsRef.current[socketId];
-    }
-    setRemoteStreams((prev) => {
-      const updated = { ...prev };
-      delete updated[socketId];
-      return updated;
-    });
-  };
-
-  const createPeerConnection = (targetSocketId, targetUsername, targetUserId, currentLocalStream) => {
-    if (peerConnectionsRef.current[targetSocketId]) {
-      return peerConnectionsRef.current[targetSocketId];
-    }
-
-    const configuration = {
-      iceServers: [
-        { urls: "stun:stun.l.google.com:19302" },
-        { urls: "stun:stun1.l.google.com:19302" },
-        { urls: "stun:stun2.l.google.com:19302" }
-      ]
-    };
-
-    console.log("WebRTC: Creating RTCPeerConnection for target:", targetSocketId);
-    const pc = new RTCPeerConnection(configuration);
-    peerConnectionsRef.current[targetSocketId] = pc;
-
-    if (currentLocalStream) {
-      currentLocalStream.getTracks().forEach((track) => {
-        pc.addTrack(track, currentLocalStream);
-      });
-    }
-
-    pc.onicecandidate = (event) => {
-      if (event.candidate) {
-        socket.emit("webrtc-ice-candidate", {
-          targetSocketId,
-          candidate: event.candidate
-        });
-      }
-    };
-
-    pc.ontrack = (event) => {
-      console.log("WebRTC: Received remote track from target:", targetSocketId);
-      const stream = event.streams[0];
-      if (stream) {
+    webrtcRef.current = new WebRTCManager({
+      socket,
+      onRemoteTrack: (targetSocketId, stream, meta) => {
         setRemoteStreams((prev) => ({
           ...prev,
           [targetSocketId]: {
             ...prev[targetSocketId],
             stream,
-            username: targetUsername || "Participant",
-            userId: targetUserId
-          }
+            username: meta?.username || prev[targetSocketId]?.username || "Participant",
+            userId: meta?.userId || prev[targetSocketId]?.userId || "",
+            avatar: meta?.avatar || prev[targetSocketId]?.avatar || "",
+          },
         }));
-      }
-    };
 
-    pc.onconnectionstatechange = () => {
-      console.log(`WebRTC Connection State for ${targetSocketId}:`, pc.connectionState);
-      if (
-        pc.connectionState === "disconnected" ||
-        pc.connectionState === "failed" ||
-        pc.connectionState === "closed"
-      ) {
-        handlePeerDisconnect(targetSocketId);
-      }
-    };
+        // Transition call to connected as soon as first remote track arrives
+        setActiveCall((prev) => {
+          if (!prev || prev.status === "connected") return prev;
+          if (!callStartTimeRef.current) callStartTimeRef.current = Date.now();
+          return { ...prev, status: "connected" };
+        });
+      },
+      onPeerStateChange: (targetSocketId, connState) => {
+        setRemoteStreams((prev) => {
+          if (!prev[targetSocketId]) return prev;
+          return {
+            ...prev,
+            [targetSocketId]: { ...prev[targetSocketId], connectionState: connState },
+          };
+        });
 
-    return pc;
-  };
+        setActiveCall((prev) => {
+          if (!prev) return prev;
+          if (connState === "connected") {
+            if (!callStartTimeRef.current) callStartTimeRef.current = Date.now();
+            return prev.status === "connected" ? prev : { ...prev, status: "connected" };
+          }
+          if (connState === "reconnecting" || connState === "disconnected") {
+            return prev.status === "connected" ? { ...prev, status: "reconnecting" } : prev;
+          }
+          return prev;
+        });
+      },
+      onPeerRemoved: (targetSocketId) => {
+        setRemoteStreams((prev) => {
+          if (!prev[targetSocketId]) return prev;
+          const updated = { ...prev };
+          delete updated[targetSocketId];
+          return updated;
+        });
+      },
+      onNetworkQuality: (_targetSocketId, quality) => {
+        setNetworkQuality(quality);
+      },
+    });
+    return webrtcRef.current;
+  }, []);
 
-  const startLocalStream = async (type) => {
+  const saveCallLog = useCallback(async (status, finalDuration = 0) => {
     try {
-      const constraints = {
-        audio: true,
-        video: type === "video" ? {
-          width: { ideal: 640 },
-          height: { ideal: 480 },
-          frameRate: { ideal: 24 }
-        } : false
-      };
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      setLocalStream(stream);
-      localStreamRef.current = stream;
-      return stream;
-    } catch (err) {
-      console.warn("Could not access media devices:", err);
-      return null;
-    }
-  };
+      const activeCallVal = activeCallRef.current;
+      if (!activeCallVal || !activeCallVal.partner) return;
+      const isCaller = String(activeCallVal.caller?._id) === String(currentUserId);
+      if (!isCaller) return;
 
-  const stopLocalStream = () => {
+      const recipientId = activeCallVal.partner._id || activeCallVal.partner.id;
+      if (!recipientId) return;
+
+      const payload = {
+        callType: activeCallVal.type,
+        status,
+        duration: finalDuration,
+      };
+      await sendDirectMessage(recipientId, JSON.stringify(payload), "call");
+    } catch (err) {
+      console.error("Error saving call history message:", err);
+    }
+  }, [currentUserId]);
+
+  // Accurate Call Duration Timer (pauses only before connected, keeps counting across brief reconnecting)
+  useEffect(() => {
+    let timer;
+    if (activeCall && (activeCall.status === "connected" || activeCall.status === "reconnecting")) {
+      timer = setInterval(() => {
+        if (callStartTimeRef.current) {
+          setCallDuration(Math.floor((Date.now() - callStartTimeRef.current) / 1000));
+        } else {
+          setCallDuration((prev) => prev + 1);
+        }
+      }, 1000);
+    } else {
+      setCallDuration(0);
+    }
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [activeCall?.status]);
+
+  // Real-time Active Speaker Detection across local & remote audio tracks
+  useEffect(() => {
+    if (!activeCall || activeCall.status !== "connected") {
+      setActiveSpeakerId(null);
+      return;
+    }
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+
+    let audioCtx;
+    const analysers = [];
+
+    try {
+      audioCtx = new AudioCtx();
+      const registerStream = (id, stream) => {
+        if (!stream || stream.getAudioTracks().length === 0) return;
+        try {
+          const source = audioCtx.createMediaStreamSource(stream);
+          const analyser = audioCtx.createAnalyser();
+          analyser.fftSize = 256;
+          source.connect(analyser);
+          analysers.push({ id, analyser, data: new Uint8Array(analyser.frequencyBinCount), source });
+        } catch {
+          // Ignore un-analysable stream
+        }
+      };
+
+      if (!isMuted && localStreamRef.current) {
+        registerStream(String(currentUserId || "local"), localStreamRef.current);
+      }
+      Object.entries(remoteStreams).forEach(([socketId, feed]) => {
+        if (!feed?.isMuted && feed?.stream) {
+          registerStream(String(feed.userId || socketId), feed.stream);
+        }
+      });
+
+      const poll = setInterval(() => {
+        let topId = null;
+        let topLevel = 18; // noise floor threshold
+        for (const item of analysers) {
+          item.analyser.getByteFrequencyData(item.data);
+          let sum = 0;
+          for (let i = 0; i < item.data.length; i++) sum += item.data[i];
+          const avg = sum / item.data.length;
+          if (avg > topLevel) {
+            topLevel = avg;
+            topId = item.id;
+          }
+        }
+        setActiveSpeakerId((prev) => (prev === topId ? prev : topId));
+      }, 300);
+
+      return () => {
+        clearInterval(poll);
+        analysers.forEach((a) => {
+          try {
+            a.source.disconnect();
+            a.analyser.disconnect();
+          } catch { }
+        });
+        audioCtx.close().catch(() => {});
+      };
+    } catch {
+      return undefined;
+    }
+  }, [activeCall?.status, remoteStreams, isMuted, currentUserId]);
+
+  const cleanUpAllCallConnections = useCallback(() => {
+    callSynth.stopAll();
+    if (webrtcRef.current) {
+      webrtcRef.current.closeAll();
+    }
+    setRemoteStreams({});
+  }, []);
+
+  const stopLocalStream = useCallback(() => {
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => {
         try {
           track.stop();
-        } catch (e) {
-          console.error("Error stopping track from ref:", e);
-        }
+        } catch { }
       });
       localStreamRef.current = null;
     }
-    if (localStream) {
-      localStream.getTracks().forEach((track) => {
-        try {
-          track.stop();
-        } catch (e) {
-          console.error("Error stopping track from state:", e);
+    setLocalStream(null);
+  }, []);
+
+  const resetCallState = useCallback(() => {
+    if (callEndTimerRef.current) {
+      clearTimeout(callEndTimerRef.current);
+      callEndTimerRef.current = null;
+    }
+    stopLocalStream();
+    cleanUpAllCallConnections();
+    callStartTimeRef.current = null;
+    setActiveCall(null);
+    setIsMuted(false);
+    setIsVideoOff(false);
+    setIsHandRaised(false);
+    setIsFullscreen(false);
+    setActiveSpeakerId(null);
+    setInCallMessages([]);
+    setUnreadCount(0);
+    setActiveDrawer(null);
+  }, [stopLocalStream, cleanUpAllCallConnections]);
+
+  const startLocalStream = useCallback(async (type, overrides = {}) => {
+    try {
+      const audioConstraints = {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        ...(overrides.audioDeviceId || selectedAudioId ? { deviceId: { exact: overrides.audioDeviceId || selectedAudioId } } : {}),
+      };
+
+      const videoConstraints =
+        type === "video"
+          ? {
+              width: { ideal: 1280, max: 1920 },
+              height: { ideal: 720, max: 1080 },
+              frameRate: { ideal: 30, max: 30 },
+              ...(overrides.videoDeviceId || selectedVideoId
+                ? { deviceId: { exact: overrides.videoDeviceId || selectedVideoId } }
+                : { facingMode: overrides.facingMode || facingMode }),
+            }
+          : false;
+
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: audioConstraints,
+          video: videoConstraints,
+        });
+      } catch (primaryErr) {
+        // Fallback: if video camera permission/hardware fails on a video call, try audio-only
+        if (type === "video") {
+          console.warn("[WebRTC] Video capture failed, falling back to audio-only:", primaryErr?.message);
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
+            setIsVideoOff(true);
+            showTransientError("Camera unavailable or denied. Continuing with audio only.");
+          } catch (audioErr) {
+            showTransientError("Microphone permission denied or device unavailable.");
+            return null;
+          }
+        } else {
+          showTransientError("Microphone permission denied or device unavailable.");
+          return null;
         }
-      });
-      setLocalStream(null);
-    }
-  };
-
-  const toggleMute = () => {
-    if (localStream) {
-      const newMuted = !isMuted;
-      localStream.getAudioTracks().forEach((track) => {
-        track.enabled = !newMuted;
-      });
-      setIsMuted(newMuted);
-
-      const targetId = activeCall?.partner?.isGroup ? (activeCall.partner._id || activeCall.partner.id) : (activeCall?.partner?._id || activeCall?.partner?.id);
-      if (targetId) {
-        socket.emit("toggle-media", {
-          roomId: targetId,
-          isMuted: newMuted,
-          isCameraOff: isVideoOff
-        });
       }
-    }
-  };
 
-  const toggleVideo = () => {
-    if (localStream) {
-      const newVideoOff = !isVideoOff;
-      localStream.getVideoTracks().forEach((track) => {
-        track.enabled = !newVideoOff;
+      // Listen for unexpected camera/mic hardware unplug
+      stream.getTracks().forEach((track) => {
+        track.onended = () => {
+          if (track.kind === "video" && activeCallRef.current) {
+            setIsVideoOff(true);
+            showTransientError("Camera was disconnected.");
+          }
+        };
       });
-      setIsVideoOff(newVideoOff);
 
-      const targetId = activeCall?.partner?.isGroup ? (activeCall.partner._id || activeCall.partner.id) : (activeCall?.partner?._id || activeCall?.partner?.id);
-      if (targetId) {
-        socket.emit("toggle-media", {
-          roomId: targetId,
-          isMuted: isMuted,
-          isCameraOff: newVideoOff
-        });
-      }
+      setLocalStream(stream);
+      localStreamRef.current = stream;
+      refreshMediaDevices();
+      return stream;
+    } catch (err) {
+      console.warn("Could not access media devices:", err);
+      showTransientError("Unable to access microphone/camera.");
+      return null;
     }
-  };
+  }, [selectedAudioId, selectedVideoId, facingMode, refreshMediaDevices, showTransientError]);
 
-  const handleStartCall = async (type, partnerUser) => {
+  const toggleMute = useCallback(() => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    const newMuted = !isMuted;
+    stream.getAudioTracks().forEach((track) => {
+      track.enabled = !newMuted;
+    });
+    setIsMuted(newMuted);
+
+    const targetId = activeCallRef.current?.partner?._id || activeCallRef.current?.partner?.id;
+    if (targetId) {
+      socket.emit("toggle-media", {
+        roomId: targetId,
+        isMuted: newMuted,
+        isCameraOff: isVideoOff,
+        isHandRaised,
+      });
+    }
+  }, [isMuted, isVideoOff, isHandRaised]);
+
+  const toggleVideo = useCallback(() => {
+    const stream = localStreamRef.current;
+    if (!stream) return;
+    const newVideoOff = !isVideoOff;
+    stream.getVideoTracks().forEach((track) => {
+      track.enabled = !newVideoOff;
+    });
+    setIsVideoOff(newVideoOff);
+
+    const targetId = activeCallRef.current?.partner?._id || activeCallRef.current?.partner?.id;
+    if (targetId) {
+      socket.emit("toggle-media", {
+        roomId: targetId,
+        isMuted,
+        isCameraOff: newVideoOff,
+        isHandRaised,
+      });
+    }
+  }, [isMuted, isVideoOff, isHandRaised]);
+
+  const switchCamera = useCallback(async () => {
+    if (!localStreamRef.current || activeCallRef.current?.type !== "video") return;
+    const nextMode = facingMode === "user" ? "environment" : "user";
+    try {
+      const newStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: nextMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+      const newVideoTrack = newStream.getVideoTracks()[0];
+      if (!newVideoTrack) return;
+
+      const oldVideoTracks = localStreamRef.current.getVideoTracks();
+      oldVideoTracks.forEach((t) => {
+        localStreamRef.current.removeTrack(t);
+        t.stop();
+      });
+      localStreamRef.current.addTrack(newVideoTrack);
+      newVideoTrack.enabled = !isVideoOff;
+
+      if (webrtcRef.current) {
+        await webrtcRef.current.replaceTrack(newVideoTrack);
+      }
+      setFacingMode(nextMode);
+      // Force local preview refresh with new MediaStream wrapper
+      setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+    } catch (err) {
+      console.warn("[WebRTC] Failed to switch camera:", err?.message);
+      showTransientError("Could not switch camera on this device.");
+    }
+  }, [facingMode, isVideoOff, showTransientError]);
+
+  const selectAudioDevice = useCallback(async (deviceId) => {
+    setSelectedAudioId(deviceId);
+    if (!localStreamRef.current) return;
+    try {
+      const newStream = await navigator.mediaDevices.getUserMedia({
+        audio: { deviceId: { exact: deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: false,
+      });
+      const newTrack = newStream.getAudioTracks()[0];
+      if (!newTrack) return;
+      localStreamRef.current.getAudioTracks().forEach((t) => {
+        localStreamRef.current.removeTrack(t);
+        t.stop();
+      });
+      localStreamRef.current.addTrack(newTrack);
+      newTrack.enabled = !isMuted;
+      if (webrtcRef.current) await webrtcRef.current.replaceTrack(newTrack);
+      setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+    } catch {
+      showTransientError("Could not switch microphone.");
+    }
+  }, [isMuted, showTransientError]);
+
+  const selectVideoDevice = useCallback(async (deviceId) => {
+    setSelectedVideoId(deviceId);
+    if (!localStreamRef.current || activeCallRef.current?.type !== "video") return;
+    try {
+      const newStream = await navigator.mediaDevices.getUserMedia({
+        video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      const newTrack = newStream.getVideoTracks()[0];
+      if (!newTrack) return;
+      localStreamRef.current.getVideoTracks().forEach((t) => {
+        localStreamRef.current.removeTrack(t);
+        t.stop();
+      });
+      localStreamRef.current.addTrack(newTrack);
+      newTrack.enabled = !isVideoOff;
+      if (webrtcRef.current) await webrtcRef.current.replaceTrack(newTrack);
+      setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+    } catch {
+      showTransientError("Could not switch camera device.");
+    }
+  }, [isVideoOff, showTransientError]);
+
+  const selectSpeakerDevice = useCallback((deviceId) => {
+    setSelectedSpeakerId(deviceId);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    setIsFullscreen((prev) => !prev);
+  }, []);
+
+  const handleStartCall = useCallback(async (type, partnerUser) => {
     if (!partnerUser || !user) return;
+    if (activeCallRef.current) {
+      showTransientError("You are already in an active call.");
+      return;
+    }
 
+    clearCallError();
     setIsCallMinimized(false);
+    setIsVideoOff(type !== "video");
+
+    const manager = getWebRTCManager();
+    await manager.prepareIceServers();
 
     const callerInfo = {
       _id: currentUserId,
       username: user.username,
-      avatar: user.avatar || ""
+      avatar: user.avatar || "",
     };
 
     setActiveCall({
+      callId: null,
       type,
       status: "calling",
       partner: partnerUser,
       caller: callerInfo,
-      connectedMembers: []
+      connectedMembers: [],
     });
 
-    await startLocalStream(type);
+    const stream = await startLocalStream(type);
+    if (!stream) {
+      setTimeout(() => resetCallState(), 1400);
+      return;
+    }
 
-    const isOnline = partnerUser.isGroup || partnerUser.isOnline;
-    if (isOnline) {
+    if (partnerUser.isGroup || partnerUser.isOnline) {
       callSynth.playTrunTrun();
     }
 
@@ -424,67 +663,79 @@ export function CallProvider({ children }) {
       recipientId: partnerUser._id || partnerUser.id,
       type,
       callerInfo,
-      group: partnerUser.isGroup ? {
-        _id: partnerUser._id || partnerUser.id,
-        name: partnerUser.name,
-        avatar: partnerUser.avatar || "",
-        isGroup: true
-      } : null
+      group: partnerUser.isGroup
+        ? {
+            _id: partnerUser._id || partnerUser.id,
+            name: partnerUser.name,
+            avatar: partnerUser.avatar || "",
+            isGroup: true,
+          }
+        : null,
     });
-  };
+  }, [user, currentUserId, clearCallError, getWebRTCManager, startLocalStream, resetCallState, showTransientError]);
 
-  const handleAcceptCall = async () => {
-    if (!activeCall) return;
+  const handleAcceptCall = useCallback(async () => {
+    const current = activeCallRef.current;
+    if (!current) return;
 
+    clearCallError();
     setIsCallMinimized(false);
     callSynth.stopAll();
-    await startLocalStream(activeCall.type);
+    setIsVideoOff(current.type !== "video");
 
-    const callerId = activeCall.caller?._id || activeCall.partner._id || activeCall.partner.id;
-    const isGroup = activeCall.partner.isGroup;
-    const groupId = isGroup ? (activeCall.partner._id || activeCall.partner.id) : null;
+    const manager = getWebRTCManager();
+    await manager.prepareIceServers();
+
+    const stream = await startLocalStream(current.type);
+    if (!stream) {
+      handleDeclineCall();
+      return;
+    }
+
+    setActiveCall((prev) => (prev ? { ...prev, status: "connecting" } : null));
+
+    const callerId = current.caller?._id || current.partner._id || current.partner.id;
+    const isGroup = Boolean(current.partner.isGroup);
+    const groupId = isGroup ? (current.partner._id || current.partner.id) : null;
 
     socket.emit("dm:call:accept", {
+      callId: current.callId,
       callerId,
       groupId,
       accepterInfo: {
         _id: currentUserId,
-        username: user?.username
-      }
+        username: user?.username,
+        avatar: user?.avatar || "",
+      },
     });
 
     callStartTimeRef.current = Date.now();
+  }, [currentUserId, user, clearCallError, getWebRTCManager, startLocalStream]);
 
-    setActiveCall((prev) => {
-      if (!prev) return null;
-      return { ...prev, status: "connected" };
-    });
-  };
-
-  const openPreCallModal = (partner, defaultType = "audio") => {
+  const openPreCallModal = useCallback((partner, defaultType = "audio") => {
     if (!partner) return;
     handleStartCall(defaultType, partner);
-  };
+  }, [handleStartCall]);
 
-  const closePreCallModal = () => {
+  const closePreCallModal = useCallback(() => {
     setPreCallModal(null);
-  };
+  }, []);
 
-  const toggleHandRaise = () => {
+  const toggleHandRaise = useCallback(() => {
     const next = !isHandRaised;
     setIsHandRaised(next);
-    const targetId = activeCall?.partner?.isGroup ? (activeCall.partner._id || activeCall.partner.id) : (activeCall?.partner?._id || activeCall?.partner?.id);
+    const targetId = activeCallRef.current?.partner?._id || activeCallRef.current?.partner?.id;
     if (targetId) {
       socket.emit("toggle-media", {
         roomId: targetId,
         isMuted,
         isCameraOff: isVideoOff,
-        isHandRaised: next
+        isHandRaised: next,
       });
     }
-  };
+  }, [isHandRaised, isMuted, isVideoOff]);
 
-  const sendInCallMessage = (text) => {
+  const sendInCallMessage = useCallback((text) => {
     if (!text || !text.trim() || !user) return;
     const newMsg = {
       id: Date.now(),
@@ -492,340 +743,347 @@ export function CallProvider({ children }) {
       senderName: user.username || "You",
       senderAvatar: user.avatar || "",
       text: text.trim(),
-      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     };
-    setInCallMessages(prev => [...prev, newMsg]);
+    setInCallMessages((prev) => [...prev, newMsg]);
     if (activeDrawer !== "chat") {
-      setUnreadCount(prev => prev + 1);
+      setUnreadCount((prev) => prev + 1);
     }
-    const targetId = activeCall?.partner?.isGroup ? (activeCall.partner._id || activeCall.partner.id) : (activeCall?.partner?._id || activeCall?.partner?.id);
+    const targetId = activeCallRef.current?.partner?._id || activeCallRef.current?.partner?.id;
     if (targetId) {
       socket.emit("in-call-chat-message", { roomId: targetId, msg: newMsg });
     }
-  };
+  }, [user, currentUserId, activeDrawer]);
 
-  const handleDeclineCall = () => {
-    if (!activeCall) return;
+  const inviteGroupMember = useCallback((targetUserId) => {
+    const current = activeCallRef.current;
+    if (!current || !current.partner?.isGroup || !targetUserId) return;
+    socket.emit("dm:call:invite-member", {
+      callId: current.callId,
+      groupId: current.partner._id || current.partner.id,
+      targetUserId,
+    });
+  }, []);
 
-    const callerId = activeCall.caller?._id || activeCall.partner._id || activeCall.partner.id;
+  const handleDeclineCall = useCallback(() => {
+    const current = activeCallRef.current;
+    if (!current) return;
+
+    const callerId = current.caller?._id || current.partner._id || current.partner.id;
     if (callerId) {
-      setDeclinedCallIds(prev => new Set(prev).add(String(callerId)));
+      setDeclinedCallIds((prev) => new Set(prev).add(String(callerId)));
     }
     socket.emit("dm:call:decline", {
+      callId: current.callId,
       callerId,
       declinerInfo: {
         _id: currentUserId,
-        username: user?.username
-      }
+        username: user?.username,
+      },
     });
 
-    stopLocalStream();
-    cleanUpAllCallConnections();
-    setActiveCall(null);
-  };
+    resetCallState();
+  }, [currentUserId, user, resetCallState]);
 
-  const handleEndCall = () => {
-    if (!activeCall) return;
+  const handleEndCall = useCallback(() => {
+    const current = activeCallRef.current;
+    if (!current) return;
 
-    const isGroupCall = activeCall.partner.isGroup;
-    const isCaller = activeCall.caller?._id === currentUserId;
+    const isGroupCall = Boolean(current.partner?.isGroup);
+    const isCaller = String(current.caller?._id) === String(currentUserId);
+    const duration = callStartTimeRef.current
+      ? Math.floor((Date.now() - callStartTimeRef.current) / 1000)
+      : 0;
 
-    // Calculate duration
-    const duration = callStartTimeRef.current ? Math.floor((Date.now() - callStartTimeRef.current) / 1000) : 0;
-    callStartTimeRef.current = null;
-
-    if (activeCall.status === "calling") {
+    if (current.status === "calling" || current.status === "ringing") {
       saveCallLog("missed");
-    } else if (activeCall.status === "connected") {
+    } else if (current.status === "connected" || current.status === "reconnecting") {
       saveCallLog("completed", duration);
     }
 
     if (!isGroupCall || isCaller) {
-      socket.emit("dm:call:end", { partnerId: activeCall.partner._id || activeCall.partner.id });
+      socket.emit("dm:call:end", {
+        callId: current.callId,
+        partnerId: current.partner?._id || current.partner?.id,
+      });
     } else {
       socket.emit("dm:call:leave", {
-        groupId: activeCall.partner._id || activeCall.partner.id,
+        callId: current.callId,
+        groupId: current.partner?._id || current.partner?.id,
         userId: currentUserId,
-        username: user?.username
+        username: user?.username,
       });
     }
 
-    stopLocalStream();
-    cleanUpAllCallConnections();
-    setActiveCall(null);
-    setIsMuted(false);
-    setIsVideoOff(false);
-  };
+    resetCallState();
+  }, [currentUserId, user, saveCallLog, resetCallState]);
+
+  // Helper: deterministic mesh negotiation against all active connectedMembers
+  const reconcileMeshPeers = useCallback((members) => {
+    if (!Array.isArray(members) || !socket.id) return;
+    const manager = getWebRTCManager();
+    const mySocketId = socket.id;
+
+    members.forEach((member) => {
+      if (!member?.socketId || member.socketId === mySocketId) return;
+      // Deterministic initiator rule prevents dual-offer glare
+      if (!manager.hasPeer(member.socketId) && mySocketId < member.socketId) {
+        manager.initiateOffer(
+          member.socketId,
+          { username: member.username, userId: member._id || member.userId, avatar: member.avatar || "" },
+          localStreamRef.current
+        );
+      }
+    });
+  }, [getWebRTCManager]);
 
   // Socket event listeners
   useEffect(() => {
     if (!currentUserId) return;
 
-    const handleIncomingCall = ({ callerId, callerSocketId, callerInfo, type, group }) => {
-      // Prevent self-ringing loopbacks
-      if (String(callerId) === String(currentUserId)) {
-        return;
-      }
-      // Auto-decline if already in a call
+    const handleCallInitiated = ({ callId }) => {
+      setActiveCall((prev) => (prev ? { ...prev, callId, status: "ringing" } : null));
+    };
+
+    const handleIncomingCall = ({ callId, callerId, callerSocketId, callerInfo, type, group }) => {
+      if (String(callerId) === String(currentUserId)) return;
+
       if (activeCallRef.current) {
-        socket.emit("dm:call:decline", { callerId });
+        socket.emit("dm:call:decline", { callId, callerId });
         return;
       }
-      // Auto-decline/ignore if currently inside a room workspace
       if (window.location.pathname.startsWith("/editor/")) {
-        socket.emit("dm:call:decline", { callerId });
+        socket.emit("dm:call:decline", { callId, callerId });
         return;
       }
+
       setIsCallMinimized(false);
       callSynth.playIncomingRing();
       setActiveCall({
+        callId,
         type,
         status: "incoming",
         partner: group || callerInfo,
         caller: { ...callerInfo, socketId: callerSocketId },
-        connectedMembers: []
+        connectedMembers: [],
       });
     };
 
-    const handleCallAccepted = ({ accepterInfo, groupId, accepterSocketId }) => {
-      console.log("WebRTC: handleCallAccepted from", accepterInfo?.username, "socket:", accepterSocketId);
-
+    const handleCallAccepted = async ({ callId, accepterInfo, accepterSocketId, connectedMembers }) => {
       callSynth.stopAll();
-      callStartTimeRef.current = Date.now();
+      if (!callStartTimeRef.current) {
+        callStartTimeRef.current = Date.now();
+      }
+
+      const manager = getWebRTCManager();
+      await manager.prepareIceServers();
 
       setActiveCall((prev) => {
         if (!prev) return null;
-
-        const currentConnected = prev.connectedMembers || [];
-        const alreadyAdded = accepterInfo ? currentConnected.some(m => String(m._id) === String(accepterInfo._id)) : false;
-        const updatedMembers = (accepterInfo && !alreadyAdded) ? [...currentConnected, { ...accepterInfo, socketId: accepterSocketId }] : currentConnected;
-
-        // If we are the host of the group call, emit the sync event to the group
-        const isHost = prev.caller?._id === currentUserId;
-        if (isHost && prev.partner.isGroup && groupId) {
-          socket.emit("dm:call:sync", {
-            groupId,
-            connectedMembers: updatedMembers
-          });
-        }
+        const mergedMembers = Array.isArray(connectedMembers)
+          ? connectedMembers
+          : prev.connectedMembers || [];
 
         return {
           ...prev,
-          status: "connected",
-          connectedMembers: updatedMembers
+          callId: callId || prev.callId,
+          status: prev.status === "connected" ? "connected" : "connecting",
+          connectedMembers: mergedMembers,
         };
       });
 
-      // Start WebRTC Negotiation: If we are in calling or connected state, initiate RTCPeerConnection to the new peer
-      const currentCall = activeCallRef.current;
-      if (currentCall && (currentCall.status === "calling" || currentCall.status === "connected")) {
-        if (accepterSocketId && accepterSocketId !== socket.id) {
-          setTimeout(async () => {
-            const pc = createPeerConnection(
-              accepterSocketId,
-              accepterInfo?.username,
-              accepterInfo?._id,
-              localStreamRef.current
-            );
-            try {
-              console.log("WebRTC: Creating and sending offer to:", accepterSocketId);
-              const offer = await pc.createOffer();
-              await pc.setLocalDescription(offer);
-              socket.emit("webrtc-offer", {
-                targetSocketId: accepterSocketId,
-                offer
-              });
-            } catch (err) {
-              console.error("Error creating offer:", err);
-            }
-          }, 500);
-        }
+      if (Array.isArray(connectedMembers)) {
+        reconcileMeshPeers(connectedMembers);
+      } else if (accepterSocketId && accepterSocketId !== socket.id && !manager.hasPeer(accepterSocketId)) {
+        manager.initiateOffer(
+          accepterSocketId,
+          { username: accepterInfo?.username, userId: accepterInfo?._id, avatar: accepterInfo?.avatar || "" },
+          localStreamRef.current
+        );
       }
+    };
+
+    const handleCallUnavailable = ({ reason, message }) => {
+      callSynth.stopAll();
+      if (reason === "no-answer") {
+        saveCallLog("missed");
+      }
+      showTransientError(message || "User is unavailable.");
+      setActiveCall((prev) => (prev ? { ...prev, status: "ended" } : null));
+      callEndTimerRef.current = setTimeout(() => {
+        resetCallState();
+      }, 1500);
+    };
+
+    const handleCallError = ({ message }) => {
+      showTransientError(message || "Call error occurred.");
     };
 
     const handleCallDeclined = ({ declinerInfo }) => {
       const currentCall = activeCallRef.current;
-      if (currentCall && currentCall.partner.isGroup) {
-        console.log(`${declinerInfo?.username || "A user"} declined the group call.`);
+      if (currentCall && currentCall.partner?.isGroup) {
+        showTransientError(`@${declinerInfo?.username || "A member"} declined the group call.`);
         return;
       }
       saveCallLog("declined");
-      stopLocalStream();
-      cleanUpAllCallConnections();
-      setActiveCall(null);
-      alert("Call was declined.");
+      callSynth.stopAll();
+      showTransientError(`@${declinerInfo?.username || currentCall?.partner?.username || "User"} declined the call.`);
+      setActiveCall((prev) => (prev ? { ...prev, status: "ended" } : null));
+      callEndTimerRef.current = setTimeout(() => {
+        resetCallState();
+      }, 1300);
     };
 
-    const handleCallEnded = () => {
-      const duration = callStartTimeRef.current ? Math.floor((Date.now() - callStartTimeRef.current) / 1000) : 0;
-      callStartTimeRef.current = null;
-
+    const handleCallEnded = ({ reason } = {}) => {
       const currentCall = activeCallRef.current;
-      if (currentCall) {
-        if (currentCall.status === "calling") {
-          saveCallLog("missed");
-        } else if (currentCall.status === "connected") {
-          saveCallLog("completed", duration);
-        }
+      if (!currentCall) return;
+
+      const duration = callStartTimeRef.current
+        ? Math.floor((Date.now() - callStartTimeRef.current) / 1000)
+        : 0;
+
+      if (currentCall.status === "calling" || currentCall.status === "ringing") {
+        saveCallLog("missed");
+      } else if (currentCall.status === "connected" || currentCall.status === "reconnecting") {
+        saveCallLog("completed", duration);
       }
 
-      stopLocalStream();
-      cleanUpAllCallConnections();
-      setActiveCall(null);
+      if (reason === "peer-disconnected") {
+        showTransientError("Call ended because the other participant disconnected.");
+      }
+      resetCallState();
     };
 
-    const handleCallLeft = ({ userId }) => {
-      console.log("WebRTC: handleCallLeft from userId:", userId);
-
-      setRemoteStreams((prev) => {
-        const socketId = Object.keys(prev).find(key => String(prev[key].userId) === String(userId));
-        if (socketId) {
-          setTimeout(() => handlePeerDisconnect(socketId), 50);
-        }
-        return prev;
-      });
-
+    const handleCallLeft = ({ userId, socketId }) => {
+      if (socketId && webrtcRef.current) {
+        webrtcRef.current.removePeer(socketId);
+      }
       setActiveCall((prev) => {
         if (!prev) return null;
-
-        const currentConnected = prev.connectedMembers || [];
-        const updatedMembers = currentConnected.filter(m => String(m._id) !== String(userId));
-
-        // If we are the host, emit the sync event to the group
-        const isHost = prev.caller?._id === currentUserId;
-        const groupId = prev.partner.isGroup ? (prev.partner._id || prev.partner.id) : null;
-        if (isHost && groupId) {
-          socket.emit("dm:call:sync", {
-            groupId,
-            connectedMembers: updatedMembers
-          });
-        }
-
         return {
           ...prev,
-          connectedMembers: updatedMembers
+          connectedMembers: (prev.connectedMembers || []).filter(
+            (m) => String(m._id) !== String(userId)
+          ),
         };
       });
     };
 
     const handleCallSynced = ({ connectedMembers }) => {
-      setActiveCall((prev) => {
-        if (!prev) return null;
-
-        // Map connected members and establish peer connection to any new ones that accepted
-        const currentCall = activeCallRef.current;
-        if (currentCall && currentCall.status === "connected" && connectedMembers) {
-          connectedMembers.forEach(member => {
-            if (member.socketId && member.socketId !== socket.id && !peerConnectionsRef.current[member.socketId]) {
-              console.log("WebRTC (Sync): Establishing peer connection to:", member.username);
-              // Wait for them to send offer or initiate peer connection
-            }
-          });
-        }
-
-        return {
-          ...prev,
-          connectedMembers: connectedMembers || []
-        };
-      });
+      const members = Array.isArray(connectedMembers) ? connectedMembers : [];
+      setActiveCall((prev) => (prev ? { ...prev, connectedMembers: members } : null));
+      reconcileMeshPeers(members);
     };
 
-    const handleWebRtcOffer = async ({ senderSocketId, offer }) => {
+    const handleWebRtcOffer = async ({ senderSocketId, senderUserId, offer }) => {
       const currentCall = activeCallRef.current;
-      if (!currentCall) return;
-      console.log("WebRTC: Received offer from:", senderSocketId);
+      if (!currentCall || !offer) return;
 
       let peerUsername = "Participant";
-      let peerUserId = "";
-      if (currentCall.partner.isGroup) {
-        const member = currentCall.connectedMembers?.find(m => m.socketId === senderSocketId);
+      let peerAvatar = "";
+      if (currentCall.partner?.isGroup) {
+        const member = currentCall.connectedMembers?.find((m) => m.socketId === senderSocketId);
         if (member) {
           peerUsername = member.username;
-          peerUserId = member._id;
+          peerAvatar = member.avatar || "";
         } else if (currentCall.caller?.socketId === senderSocketId) {
           peerUsername = currentCall.caller.username;
-          peerUserId = currentCall.caller._id;
+          peerAvatar = currentCall.caller.avatar || "";
         }
       } else {
-        peerUsername = currentCall.partner.username;
-        peerUserId = currentCall.partner._id || currentCall.partner.id;
+        peerUsername = currentCall.partner?.username || "Participant";
+        peerAvatar = currentCall.partner?.avatar || "";
       }
 
-      const pc = createPeerConnection(senderSocketId, peerUsername, peerUserId, localStreamRef.current);
-      try {
-        await pc.setRemoteDescription(new RTCSessionDescription(offer));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        console.log("WebRTC: Sending answer to:", senderSocketId);
-        socket.emit("webrtc-answer", {
-          targetSocketId: senderSocketId,
-          answer
-        });
-      } catch (err) {
-        console.error("Error handling WebRTC offer:", err);
-      }
+      const manager = getWebRTCManager();
+      await manager.prepareIceServers();
+      await manager.handleOffer(
+        senderSocketId,
+        offer,
+        { username: peerUsername, userId: senderUserId, avatar: peerAvatar },
+        localStreamRef.current
+      );
     };
 
     const handleWebRtcAnswer = async ({ senderSocketId, answer }) => {
-      console.log("WebRTC: Received answer from:", senderSocketId);
-      const pc = peerConnectionsRef.current[senderSocketId];
-      if (pc) {
-        try {
-          await pc.setRemoteDescription(new RTCSessionDescription(answer));
-        } catch (err) {
-          console.error("Error setting remote description from answer:", err);
-        }
-      }
+      if (!answer) return;
+      await getWebRTCManager().handleAnswer(senderSocketId, answer);
     };
 
     const handleWebRtcIceCandidate = async ({ senderSocketId, candidate }) => {
-      const pc = peerConnectionsRef.current[senderSocketId];
-      if (pc) {
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(candidate));
-        } catch (err) {
-          console.error("Error adding ICE candidate:", err);
-        }
-      }
+      if (!candidate) return;
+      await getWebRTCManager().handleIceCandidate(senderSocketId, candidate);
     };
 
-    const handleUserToggleMedia = ({ socketId, isMuted: peerMuted, isCameraOff: peerCameraOff }) => {
-      console.log("WebRTC: handleUserToggleMedia", { socketId, peerMuted, peerCameraOff });
+    const handleUserToggleMedia = ({ socketId, isMuted: peerMuted, isCameraOff: peerCameraOff, isHandRaised: peerHandRaised }) => {
       setRemoteStreams((prev) => {
         if (!prev[socketId]) return prev;
         return {
           ...prev,
           [socketId]: {
             ...prev[socketId],
-            isMuted: peerMuted,
-            isCameraOff: peerCameraOff
-          }
+            ...(typeof peerMuted === "boolean" ? { isMuted: peerMuted } : {}),
+            ...(typeof peerCameraOff === "boolean" ? { isCameraOff: peerCameraOff } : {}),
+            ...(typeof peerHandRaised === "boolean" ? { isHandRaised: peerHandRaised } : {}),
+          },
         };
       });
     };
 
     const handleUserLeftCall = ({ socketId }) => {
-      console.log("WebRTC: handleUserLeftCall from socket:", socketId);
-      handlePeerDisconnect(socketId);
+      if (socketId && webrtcRef.current) {
+        webrtcRef.current.removePeer(socketId);
+      }
     };
 
+    const handleInCallChatMessage = (msg) => {
+      if (!msg) return;
+      setInCallMessages((prev) => [...prev, msg]);
+      setUnreadCount((prev) => prev + 1);
+    };
+
+    const handleSocketDisconnect = () => {
+      if (activeCallRef.current && activeCallRef.current.status === "connected") {
+        setActiveCall((prev) => (prev ? { ...prev, status: "reconnecting" } : null));
+      }
+    };
+
+    const handleSocketConnect = () => {
+      if (currentUserId) {
+        socket.emit("register-user", currentUserId);
+      }
+      if (activeCallRef.current && activeCallRef.current.status === "reconnecting" && webrtcRef.current) {
+        for (const peerId of webrtcRef.current.getPeerIds()) {
+          webrtcRef.current.attemptIceRestart(peerId);
+        }
+      }
+    };
+
+    socket.on("dm:call:initiated", handleCallInitiated);
     socket.on("dm:call:invite", handleIncomingCall);
     socket.on("dm:call:accept", handleCallAccepted);
+    socket.on("dm:call:unavailable", handleCallUnavailable);
+    socket.on("dm:call:error", handleCallError);
     socket.on("dm:call:decline", handleCallDeclined);
     socket.on("dm:call:end", handleCallEnded);
     socket.on("dm:call:leave", handleCallLeft);
     socket.on("dm:call:sync", handleCallSynced);
 
-    // WebRTC signalling listeners
     socket.on("webrtc-offer", handleWebRtcOffer);
     socket.on("webrtc-answer", handleWebRtcAnswer);
     socket.on("webrtc-ice-candidate", handleWebRtcIceCandidate);
     socket.on("user-toggle-media", handleUserToggleMedia);
     socket.on("user-left-call", handleUserLeftCall);
+    socket.on("in-call-chat-message", handleInCallChatMessage);
+    socket.on("disconnect", handleSocketDisconnect);
+    socket.on("connect", handleSocketConnect);
 
     return () => {
+      socket.off("dm:call:initiated", handleCallInitiated);
       socket.off("dm:call:invite", handleIncomingCall);
       socket.off("dm:call:accept", handleCallAccepted);
+      socket.off("dm:call:unavailable", handleCallUnavailable);
+      socket.off("dm:call:error", handleCallError);
       socket.off("dm:call:decline", handleCallDeclined);
       socket.off("dm:call:end", handleCallEnded);
       socket.off("dm:call:leave", handleCallLeft);
@@ -836,19 +1094,48 @@ export function CallProvider({ children }) {
       socket.off("webrtc-ice-candidate", handleWebRtcIceCandidate);
       socket.off("user-toggle-media", handleUserToggleMedia);
       socket.off("user-left-call", handleUserLeftCall);
+      socket.off("in-call-chat-message", handleInCallChatMessage);
+      socket.off("disconnect", handleSocketDisconnect);
+      socket.off("connect", handleSocketConnect);
     };
-  }, [currentUserId, activeCall, user]);
+  }, [currentUserId, getWebRTCManager, reconcileMeshPeers, resetCallState, saveCallLog, showTransientError]);
+
+  // Clean up active call if user refreshes or closes the tab
+  useEffect(() => {
+    const handleBeforeUnload = () => {
+      const current = activeCallRef.current;
+      if (!current) return;
+      if (!current.partner?.isGroup || String(current.caller?._id) === String(currentUserId)) {
+        socket.emit("dm:call:end", {
+          callId: current.callId,
+          partnerId: current.partner?._id || current.partner?.id,
+        });
+      } else {
+        socket.emit("dm:call:leave", {
+          callId: current.callId,
+          groupId: current.partner?._id || current.partner?.id,
+          userId: currentUserId,
+          username: user?.username,
+        });
+      }
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    window.addEventListener("pagehide", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      window.removeEventListener("pagehide", handleBeforeUnload);
+    };
+  }, [currentUserId, user?.username]);
 
   // Clean up on unmount
   useEffect(() => {
     return () => {
-      if (callConnectTimeoutRef.current) {
-        clearTimeout(callConnectTimeoutRef.current);
-      }
+      if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
+      if (callEndTimerRef.current) clearTimeout(callEndTimerRef.current);
       stopLocalStream();
       cleanUpAllCallConnections();
     };
-  }, []);
+  }, [stopLocalStream, cleanUpAllCallConnections]);
 
   return (
     <CallContext.Provider
@@ -865,6 +1152,24 @@ export function CallProvider({ children }) {
         setIsCallMinimized,
         callSize,
         setCallSize,
+        isFullscreen,
+        toggleFullscreen,
+        callError,
+        clearCallError,
+        networkQuality,
+        facingMode,
+        switchCamera,
+        audioDevices,
+        videoDevices,
+        speakerDevices,
+        selectedAudioId,
+        selectedVideoId,
+        selectedSpeakerId,
+        selectAudioDevice,
+        selectVideoDevice,
+        selectSpeakerDevice,
+        activeSpeakerId,
+        inviteGroupMember,
         toggleMute,
         toggleVideo,
         handleStartCall,
@@ -872,7 +1177,6 @@ export function CallProvider({ children }) {
         handleDeclineCall,
         handleEndCall,
         stopLocalStream,
-        // Pre-call & Google Meet features
         preCallModal,
         openPreCallModal,
         closePreCallModal,
@@ -885,7 +1189,7 @@ export function CallProvider({ children }) {
         unreadCount,
         setUnreadCount,
         activeDrawer,
-        setActiveDrawer
+        setActiveDrawer,
       }}
     >
       {children}

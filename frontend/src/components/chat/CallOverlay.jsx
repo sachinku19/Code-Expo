@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCall } from "../../context/CallContext";
 import {
   Phone, PhoneOff, Mic, MicOff, Video, VideoOff,
-  Minimize2, Maximize2, Minus, Square, User
+  Minimize2, Maximize2, Minus, Square, User,
+  RefreshCw, Sliders, Users, Wifi, X, UserPlus, Maximize, Minimize
 } from "lucide-react";
 import "./DirectMessages.css";
 
@@ -12,33 +13,62 @@ const formatTime = (seconds) => {
   return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
 };
 
-function RemoteVideoFeed({ remoteFeed }) {
+const getStatusLabel = (activeCall, callDuration) => {
+  if (!activeCall) return "";
+  switch (activeCall.status) {
+    case "incoming":
+      return `Incoming ${activeCall.type === "video" ? "Video" : "Voice"} Call...`;
+    case "calling":
+      return activeCall.partner?.isGroup ? "Calling group..." : "Calling...";
+    case "ringing":
+      return "Ringing...";
+    case "connecting":
+      return "Connecting...";
+    case "reconnecting":
+      return `Reconnecting... (${formatTime(callDuration)})`;
+    case "ended":
+      return "Call Ended";
+    case "connected":
+    default:
+      return formatTime(callDuration);
+  }
+};
+
+function RemoteVideoFeed({ remoteFeed, isActiveSpeaker, selectedSpeakerId }) {
   const videoRef = useRef(null);
   const audioRef = useRef(null);
 
   useEffect(() => {
     if (videoRef.current && remoteFeed.stream) {
       videoRef.current.srcObject = remoteFeed.stream;
+      videoRef.current.play().catch(() => {});
     }
-  }, [remoteFeed.stream]);
+  }, [remoteFeed.stream, remoteFeed.isCameraOff]);
 
   useEffect(() => {
-    if (audioRef.current && remoteFeed.stream) {
-      audioRef.current.srcObject = remoteFeed.stream;
+    const audioEl = audioRef.current;
+    if (audioEl && remoteFeed.stream) {
+      audioEl.srcObject = remoteFeed.stream;
+      if (selectedSpeakerId && typeof audioEl.setSinkId === "function") {
+        audioEl.setSinkId(selectedSpeakerId).catch(() => {});
+      }
+      audioEl.play().catch(() => {});
     }
-  }, [remoteFeed.stream]);
+  }, [remoteFeed.stream, selectedSpeakerId]);
 
   return (
-    <div className="video-box remote-video animate-fade-in">
-      {/* Hidden audio feed to guarantee uninterrupted sound output when minimized or when peer camera is off */}
-      <audio
-        ref={audioRef}
-        autoPlay
-        style={{ display: "none" }}
-      />
+    <div className={`video-box remote-video animate-fade-in ${isActiveSpeaker ? "active-speaker" : ""}`}>
+      {/* Dedicated audio element ensures uninterrupted audio when camera is off or minimized */}
+      <audio ref={audioRef} autoPlay playsInline style={{ display: "none" }} />
       {remoteFeed.isCameraOff ? (
         <div className="local-video-placeholder">
-          <User size={32} />
+          <div className="call-avatar-circle-sm">
+            {remoteFeed.avatar ? (
+              <img src={remoteFeed.avatar} alt={remoteFeed.username} />
+            ) : (
+              <span>{(remoteFeed.username || "P").charAt(0).toUpperCase()}</span>
+            )}
+          </div>
           <span>Camera Off</span>
         </div>
       ) : (
@@ -55,27 +85,29 @@ function RemoteVideoFeed({ remoteFeed }) {
           <MicOff size={12} />
         </div>
       )}
-      <span className="video-label">@{remoteFeed.username}</span>
+      <span className="video-label">
+        @{remoteFeed.username}
+        {remoteFeed.connectionState === "reconnecting" ? " (Reconnecting...)" : ""}
+      </span>
     </div>
   );
 }
 
-function RemoteAudioFeed({ remoteFeed }) {
+function RemoteAudioFeed({ remoteFeed, selectedSpeakerId }) {
   const audioRef = useRef(null);
 
   useEffect(() => {
-    if (audioRef.current && remoteFeed.stream) {
-      audioRef.current.srcObject = remoteFeed.stream;
+    const audioEl = audioRef.current;
+    if (audioEl && remoteFeed.stream) {
+      audioEl.srcObject = remoteFeed.stream;
+      if (selectedSpeakerId && typeof audioEl.setSinkId === "function") {
+        audioEl.setSinkId(selectedSpeakerId).catch(() => {});
+      }
+      audioEl.play().catch(() => {});
     }
-  }, [remoteFeed.stream]);
+  }, [remoteFeed.stream, selectedSpeakerId]);
 
-  return (
-    <audio
-      ref={audioRef}
-      autoPlay
-      style={{ display: "none" }}
-    />
-  );
+  return <audio ref={audioRef} autoPlay playsInline style={{ display: "none" }} />;
 }
 
 export default function CallOverlay() {
@@ -92,33 +124,66 @@ export default function CallOverlay() {
     setIsCallMinimized,
     callSize,
     setCallSize,
+    isFullscreen,
+    toggleFullscreen,
+    callError,
+    clearCallError,
+    networkQuality,
+    switchCamera,
+    audioDevices,
+    videoDevices,
+    speakerDevices,
+    selectedAudioId,
+    selectedVideoId,
+    selectedSpeakerId,
+    selectAudioDevice,
+    selectVideoDevice,
+    selectSpeakerDevice,
+    activeSpeakerId,
+    inviteGroupMember,
     toggleMute,
     toggleVideo,
     handleAcceptCall,
     handleDeclineCall,
-    handleEndCall
+    handleEndCall,
   } = useCall();
 
   const localVideoRef = useRef(null);
+  const [showDeviceMenu, setShowDeviceMenu] = useState(false);
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteUserIdInput, setInviteUserIdInput] = useState("");
 
   const remoteStreamsArray = Object.keys(remoteStreams || {}).map((socketId) => ({
     socketId,
-    ...remoteStreams[socketId]
+    ...remoteStreams[socketId],
   }));
 
-  // Hook up local video stream
   useEffect(() => {
     if (localStream && localVideoRef.current) {
       localVideoRef.current.srcObject = localStream;
+      localVideoRef.current.play().catch(() => {});
     }
-  }, [localStream, activeCall]);
+  }, [localStream, activeCall, isVideoOff]);
 
   if (!activeCall) return null;
 
+  const isGroup = Boolean(activeCall.partner?.isGroup);
+  const partnerDisplayName = isGroup ? activeCall.partner.name : activeCall.partner?.username || "Developer";
+  const participantCount = 1 + remoteStreamsArray.length;
+  const gridClass = isGroup
+    ? participantCount <= 1
+      ? "grid-count-1"
+      : participantCount === 2
+      ? "grid-count-2"
+      : participantCount <= 4
+      ? "grid-count-4"
+      : "grid-count-many"
+    : "grid-one-to-one";
+
   return (
-    <div className={`dm-call-overlay call-theme-${callTheme} ${isCallMinimized ? "minimized" : ""}`}>
-      <div 
-        className={`call-container glass-panel ${isCallMinimized ? "minimized" : ""} size-${callSize}`}
+    <div className={`dm-call-overlay call-theme-${callTheme} ${isCallMinimized ? "minimized" : ""} ${isFullscreen && !isCallMinimized ? "fullscreen" : ""}`}>
+      <div
+        className={`call-container glass-panel ${isCallMinimized ? "minimized" : ""} size-${callSize} ${isFullscreen && !isCallMinimized ? "fullscreen" : ""}`}
         onDoubleClick={() => {
           if (isCallMinimized) {
             setIsCallMinimized(false);
@@ -126,7 +191,6 @@ export default function CallOverlay() {
         }}
         title={isCallMinimized ? "Double-click to restore call screen" : ""}
       >
-        {/* Background glow effects */}
         <div className="call-glow-1"></div>
         <div className="call-glow-2"></div>
 
@@ -144,16 +208,37 @@ export default function CallOverlay() {
           ) : (
             <div className="mini-call-info">
               <span className="mini-partner-name">
-                {activeCall.partner.isGroup ? activeCall.partner.name : `@${activeCall.partner.username}`}
+                {isGroup ? partnerDisplayName : `@${partnerDisplayName}`}
               </span>
             </div>
           )}
-          
+
           <div className="call-header-right">
+            {activeCall.status === "connected" && !isCallMinimized && (
+              <span className={`call-network-pill quality-${networkQuality}`} title={`Network quality: ${networkQuality}`}>
+                <Wifi size={12} />
+                <span>{networkQuality}</span>
+              </span>
+            )}
+            {isGroup && !isCallMinimized && (
+              <span className="call-type-badge">
+                <Users size={12} style={{ marginRight: 4 }} />
+                {participantCount}
+              </span>
+            )}
             <div className="call-type-badge">
-              {activeCall.type === "video" ? "Video Link" : "Audio Link"}
+              {activeCall.type === "video" ? "Video" : "Voice"}
             </div>
-            {/* Expand / Compress Button */}
+            {!isCallMinimized && activeCall.type === "video" && (
+              <button
+                type="button"
+                className="call-resize-toggle-btn"
+                onClick={toggleFullscreen}
+                title={isFullscreen ? "Exit Fullscreen" : "Fullscreen Video"}
+              >
+                {isFullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
+              </button>
+            )}
             <button
               type="button"
               className="call-resize-toggle-btn"
@@ -162,15 +247,13 @@ export default function CallOverlay() {
                   setIsCallMinimized(false);
                   setCallSize("expanded");
                 } else {
-                  setCallSize(prev => prev === "compressed" ? "expanded" : "compressed");
+                  setCallSize((prev) => (prev === "compressed" ? "expanded" : "compressed"));
                 }
               }}
-              title={isCallMinimized ? "Restore and Expand Call Box" : (callSize === "compressed" ? "Expand Call Box" : "Compress Call Box")}
+              title={isCallMinimized ? "Restore and Expand Call Box" : callSize === "compressed" ? "Expand Call Box" : "Compress Call Box"}
             >
               {isCallMinimized || callSize === "compressed" ? <Maximize2 size={14} /> : <Minimize2 size={14} />}
             </button>
-
-            {/* Minimize Button */}
             <button
               type="button"
               className="call-minimize-toggle-btn"
@@ -182,35 +265,41 @@ export default function CallOverlay() {
           </div>
         </div>
 
+        {callError && !isCallMinimized && (
+          <div className="call-error-banner" role="alert">
+            <span>{callError}</span>
+            <button type="button" onClick={clearCallError} aria-label="Dismiss error">
+              <X size={13} />
+            </button>
+          </div>
+        )}
+
         {activeCall.status === "incoming" ? (
-          /* Incoming Call Invitation Interface */
           <div className="incoming-call-screen">
             <div className="audio-stream-container">
               <div className="audio-avatar-wrapper">
                 <div className="pulsing-avatar-ring animating"></div>
                 <div className="pulsing-avatar large">
-                  {activeCall.partner.avatar ? (
-                    <img src={activeCall.partner.avatar} alt={activeCall.partner.isGroup ? activeCall.partner.name : activeCall.partner.username} />
+                  {activeCall.partner?.avatar ? (
+                    <img src={activeCall.partner.avatar} alt={partnerDisplayName} />
                   ) : (
                     <div className="user-avatar-placeholder">
-                      {(activeCall.partner.isGroup ? activeCall.partner.name : activeCall.partner.username).charAt(0).toUpperCase()}
+                      {partnerDisplayName.charAt(0).toUpperCase()}
                     </div>
                   )}
                 </div>
               </div>
-              <h3 className="call-partner-name">
-                {activeCall.partner.isGroup ? activeCall.partner.name : activeCall.partner.username}
-              </h3>
+              <h3 className="call-partner-name">{partnerDisplayName}</h3>
               <span className="call-status">
-                Incoming {activeCall.type === "video" ? "Video" : "Voice"} Call...
+                {getStatusLabel(activeCall, callDuration)}
               </span>
-              {activeCall.partner.isGroup && activeCall.caller && (
+              {isGroup && activeCall.caller && (
                 <div className="call-initiator-info">
                   Started by @{activeCall.caller.username}
                 </div>
               )}
             </div>
-            
+
             <div className="call-control-panel incoming-actions">
               <button
                 type="button"
@@ -231,27 +320,29 @@ export default function CallOverlay() {
             </div>
           </div>
         ) : (
-          /* Outgoing Calling & Connected Stream Interface */
           <>
             <div className="call-streams-board">
               {activeCall.type === "video" ? (
-                <div className="video-streams-container">
-                  {/* Remote (Real feeds or Simulated calling) */}
+                <div className={`video-streams-container ${gridClass}`}>
                   {remoteStreamsArray.length === 0 ? (
                     <div className="video-box remote-video simulated-placeholder">
                       <div className="spinner-glow"></div>
                       <span className="calling-text">
-                        {activeCall.partner.isGroup ? `Calling group members of ${activeCall.partner.name}...` : `Calling @${activeCall.partner.username}...`}
+                        {getStatusLabel(activeCall, callDuration)}
                       </span>
                     </div>
                   ) : (
                     remoteStreamsArray.map((feed) => (
-                      <RemoteVideoFeed key={feed.socketId} remoteFeed={feed} />
+                      <RemoteVideoFeed
+                        key={feed.socketId}
+                        remoteFeed={feed}
+                        selectedSpeakerId={selectedSpeakerId}
+                        isActiveSpeaker={Boolean(activeSpeakerId && String(activeSpeakerId) === String(feed.userId || feed.socketId))}
+                      />
                     ))
                   )}
 
-                  {/* Local (Real Stream) */}
-                  <div className="video-box local-video">
+                  <div className={`video-box local-video ${isGroup ? "group-tile" : ""}`}>
                     {localStream && !isVideoOff ? (
                       <video ref={localVideoRef} autoPlay playsInline muted className="local-video-element" />
                     ) : (
@@ -260,59 +351,122 @@ export default function CallOverlay() {
                         <span>Camera Off</span>
                       </div>
                     )}
-                    <span className="video-label">You (Local)</span>
+                    <span className="video-label">You {isMuted ? "(Muted)" : ""}</span>
                   </div>
                 </div>
               ) : (
-                /* Audio Call Layout */
                 <div className="audio-stream-container">
-                  {/* Play remote audio feeds */}
                   {remoteStreamsArray.map((feed) => (
-                    <RemoteAudioFeed key={feed.socketId} remoteFeed={feed} />
+                    <RemoteAudioFeed key={feed.socketId} remoteFeed={feed} selectedSpeakerId={selectedSpeakerId} />
                   ))}
                   <div className="audio-avatar-wrapper">
                     <div className={`pulsing-avatar-ring ${activeCall.status === "connected" ? "animating" : ""}`}></div>
                     <div className="pulsing-avatar large">
-                      {activeCall.partner.avatar ? (
-                        <img src={activeCall.partner.avatar} alt={activeCall.partner.isGroup ? activeCall.partner.name : activeCall.partner.username} />
+                      {activeCall.partner?.avatar ? (
+                        <img src={activeCall.partner.avatar} alt={partnerDisplayName} />
                       ) : (
                         <div className="user-avatar-placeholder">
-                          {(activeCall.partner.isGroup ? activeCall.partner.name : activeCall.partner.username).charAt(0).toUpperCase()}
+                          {partnerDisplayName.charAt(0).toUpperCase()}
                         </div>
                       )}
                     </div>
                   </div>
-                  <h3 className="call-partner-name">
-                    {activeCall.partner.isGroup ? activeCall.partner.name : activeCall.partner.username}
-                  </h3>
+                  <h3 className="call-partner-name">{partnerDisplayName}</h3>
                   <span className="call-status">
-                    {activeCall.status === "calling" ? (
-                      activeCall.partner.isGroup ? "Calling group..." : "Calling..."
-                    ) : (
-                      `Connected (${formatTime(callDuration)})`
-                    )}
+                    {getStatusLabel(activeCall, callDuration)}
                   </span>
                 </div>
               )}
             </div>
 
-            {activeCall.partner.isGroup && activeCall.status === "connected" && (
+            {isGroup && activeCall.status === "connected" && !isCallMinimized && (
               <div className="call-connected-members">
-                <span className="members-title">In call:</span>
+                <span className="members-title">In call ({participantCount}):</span>
                 <div className="members-list">
                   {activeCall.caller && (
-                    <span className="member-badge host">
+                    <span className={`member-badge host ${String(activeSpeakerId) === String(activeCall.caller._id) ? "speaking" : ""}`}>
                       👑 @{activeCall.caller.username}
                     </span>
                   )}
-                  {activeCall.connectedMembers && activeCall.connectedMembers
-                    .filter(m => String(m._id) !== String(activeCall.caller?._id))
+                  {(activeCall.connectedMembers || [])
+                    .filter((m) => String(m._id) !== String(activeCall.caller?._id))
                     .map((member) => (
-                      <span key={member._id} className="member-badge">
+                      <span
+                        key={member._id}
+                        className={`member-badge ${String(activeSpeakerId) === String(member._id) ? "speaking" : ""}`}
+                      >
                         @{member.username}
+                        {member.isMuted && <MicOff size={10} style={{ marginLeft: 4 }} />}
                       </span>
-                    ))
-                  }
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {showDeviceMenu && !isCallMinimized && (
+              <div className="call-device-popover" onClick={(e) => e.stopPropagation()}>
+                <div className="call-device-popover-header">
+                  <span>Audio &amp; Video Devices</span>
+                  <button type="button" onClick={() => setShowDeviceMenu(false)}><X size={13} /></button>
+                </div>
+                {audioDevices.length > 0 && (
+                  <label className="call-device-field">
+                    <span>Microphone</span>
+                    <select value={selectedAudioId} onChange={(e) => selectAudioDevice(e.target.value)}>
+                      {audioDevices.map((d, idx) => (
+                        <option key={d.deviceId || idx} value={d.deviceId}>{d.label || `Microphone ${idx + 1}`}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {activeCall.type === "video" && videoDevices.length > 0 && (
+                  <label className="call-device-field">
+                    <span>Camera</span>
+                    <select value={selectedVideoId} onChange={(e) => selectVideoDevice(e.target.value)}>
+                      {videoDevices.map((d, idx) => (
+                        <option key={d.deviceId || idx} value={d.deviceId}>{d.label || `Camera ${idx + 1}`}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {speakerDevices.length > 0 && (
+                  <label className="call-device-field">
+                    <span>Speaker Output</span>
+                    <select value={selectedSpeakerId} onChange={(e) => selectSpeakerDevice(e.target.value)}>
+                      {speakerDevices.map((d, idx) => (
+                        <option key={d.deviceId || idx} value={d.deviceId}>{d.label || `Speaker ${idx + 1}`}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            )}
+
+            {showInviteModal && isGroup && !isCallMinimized && (
+              <div className="call-device-popover" onClick={(e) => e.stopPropagation()}>
+                <div className="call-device-popover-header">
+                  <span>Invite Group Member</span>
+                  <button type="button" onClick={() => setShowInviteModal(false)}><X size={13} /></button>
+                </div>
+                <div className="call-invite-row">
+                  <input
+                    type="text"
+                    placeholder="Enter member User ID..."
+                    value={inviteUserIdInput}
+                    onChange={(e) => setInviteUserIdInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (inviteUserIdInput.trim()) {
+                        inviteGroupMember(inviteUserIdInput.trim());
+                        setInviteUserIdInput("");
+                        setShowInviteModal(false);
+                      }
+                    }}
+                  >
+                    Invite
+                  </button>
                 </div>
               </div>
             )}
@@ -328,13 +482,51 @@ export default function CallOverlay() {
               </button>
 
               {activeCall.type === "video" && (
+                <>
+                  <button
+                    type="button"
+                    onClick={toggleVideo}
+                    className={`control-btn ${isVideoOff ? "video-off" : ""}`}
+                    title={isVideoOff ? "Turn Video On" : "Turn Video Off"}
+                  >
+                    {isVideoOff ? <VideoOff size={22} /> : <Video size={22} />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={switchCamera}
+                    className="control-btn"
+                    title="Switch Front/Rear Camera"
+                  >
+                    <RefreshCw size={20} />
+                  </button>
+                </>
+              )}
+
+              {!isCallMinimized && (
                 <button
                   type="button"
-                  onClick={toggleVideo}
-                  className={`control-btn ${isVideoOff ? "video-off" : ""}`}
-                  title={isVideoOff ? "Turn Video On" : "Turn Video Off"}
+                  onClick={() => {
+                    setShowInviteModal(false);
+                    setShowDeviceMenu((prev) => !prev);
+                  }}
+                  className={`control-btn ${showDeviceMenu ? "active" : ""}`}
+                  title="Audio & Video Devices"
                 >
-                  {isVideoOff ? <VideoOff size={22} /> : <Video size={22} />}
+                  <Sliders size={19} />
+                </button>
+              )}
+
+              {isGroup && !isCallMinimized && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDeviceMenu(false);
+                    setShowInviteModal((prev) => !prev);
+                  }}
+                  className={`control-btn ${showInviteModal ? "active" : ""}`}
+                  title="Add Group Participant"
+                >
+                  <UserPlus size={19} />
                 </button>
               )}
 

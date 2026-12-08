@@ -5,6 +5,13 @@ const socket = io(import.meta.env.VITE_BACKEND_URL || "http://localhost:5000", {
   reconnection: true,
   reconnectionAttempts: Infinity,
   reconnectionDelay: 1000,
+  auth: (cb) => {
+    try {
+      cb({ token: localStorage.getItem("token") || "" });
+    } catch {
+      cb({});
+    }
+  },
 });
 
 export default socket;
