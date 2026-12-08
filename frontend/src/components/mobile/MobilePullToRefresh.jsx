@@ -30,6 +30,14 @@ function hasScrolledAncestor(target) {
   return false;
 }
 
+function isHomeFeedActive() {
+  if (typeof document === "undefined") return false;
+  return (
+    document.body.classList.contains("feed-layout-active-body") ||
+    Boolean(document.querySelector(".feed-layout-active"))
+  );
+}
+
 export default function MobilePullToRefresh() {
   const [pullDistance, setPullDistance] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -44,7 +52,10 @@ export default function MobilePullToRefresh() {
   useEffect(() => {
     const onTouchStart = (e) => {
       if (isRefreshingRef.current) return;
-      if (window.innerWidth > 768) return;
+      if (window.innerWidth > 768 || !isHomeFeedActive()) {
+        isCancelledRef.current = true;
+        return;
+      }
       if (!e.touches || e.touches.length !== 1) {
         isCancelledRef.current = true;
         return;

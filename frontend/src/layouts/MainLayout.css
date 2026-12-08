@@ -2506,6 +2506,10 @@ body.light .mobile-nav-profile-avatar {
 }
 
 @media (max-width: 768px) {
+  .drawer-hamburger-btn {
+    display: none !important;
+  }
+
   .ce-sidebar {
     display: none !important;
   }

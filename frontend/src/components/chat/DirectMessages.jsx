@@ -307,7 +307,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
     }
     return [];
   });
-  const [activeChat, setActiveChat] = useState(null); // Partner user or group object
+  const [activeChat, setActiveChat] = useState(() => preselectedUser || null); // Partner user or group object
 
   const [messages, setMessages] = useState([]);
   const [newMessageText, setNewMessageText] = useState("");
@@ -445,7 +445,32 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
     // Clear all typing timeouts
     Object.values(typingTimeoutsRef.current).forEach(clearTimeout);
     typingTimeoutsRef.current = {};
+
+    // Push lightweight history marker on mobile so hardware Back closes chat instead of leaving Messages
+    if (activeChat && typeof window !== "undefined" && window.innerWidth <= 768) {
+      if (window.history.state?.ceMobileLayer !== "chat") {
+        window.history.pushState({ ...(window.history.state || {}), ceMobileLayer: "chat" }, "");
+      }
+    }
   }, [activeChat]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (activeChatRef.current && window.history.state?.ceMobileLayer !== "chat") {
+        setActiveChat(null);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const handleCloseMobileChat = () => {
+    if (typeof window !== "undefined" && window.history.state?.ceMobileLayer === "chat") {
+      window.history.back();
+    } else {
+      setActiveChat(null);
+    }
+  };
 
   useEffect(() => {
     currentUserIdRef.current = currentUserId;
@@ -1869,7 +1894,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
               <button
                 type="button"
                 className="chat-back-btn"
-                onClick={() => setActiveChat(null)}
+                onClick={handleCloseMobileChat}
                 title="Back to chats"
               >
                 <ArrowLeft size={18} />

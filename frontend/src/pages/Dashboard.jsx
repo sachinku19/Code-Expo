@@ -2332,6 +2332,91 @@ function Dashboard() {
   const [mobileRoomsNavDir, setMobileRoomsNavDir] = useState("");
   const [mobileProfileDetail, setMobileProfileDetail] = useState(null);
   const [mobileProfileNavDir, setMobileProfileNavDir] = useState("");
+
+  const mobileRoomsDetailOpenRef = useRef(false);
+  const mobileProfileDetailRef = useRef(null);
+  const sectionRouteStackRef = useRef([]);
+  const prevRouteRef = useRef(location.pathname + location.search);
+  const isManualBackNavRef = useRef(false);
+
+  useEffect(() => {
+    const currentRoute = location.pathname + location.search;
+    if (prevRouteRef.current && prevRouteRef.current !== currentRoute) {
+      if (!isManualBackNavRef.current) {
+        const stack = sectionRouteStackRef.current;
+        if (stack[stack.length - 1] !== prevRouteRef.current) {
+          stack.push(prevRouteRef.current);
+          if (stack.length > 25) stack.shift();
+        }
+      }
+      isManualBackNavRef.current = false;
+      prevRouteRef.current = currentRoute;
+    }
+  }, [location.pathname, location.search]);
+
+  const handleMobileBack = useCallback((fallbackRoute = "/dashboard/rooms") => {
+    const stack = sectionRouteStackRef.current;
+    const currentRoute = location.pathname + location.search;
+    while (stack.length > 0 && stack[stack.length - 1] === currentRoute) {
+      stack.pop();
+    }
+    const target = stack.pop() || fallbackRoute;
+    isManualBackNavRef.current = true;
+    navigate(target);
+  }, [location.pathname, location.search, navigate]);
+
+  useEffect(() => {
+    mobileRoomsDetailOpenRef.current = mobileRoomsDetailOpen;
+    if (mobileRoomsDetailOpen && typeof window !== "undefined" && window.innerWidth <= 768) {
+      if (window.history.state?.ceMobileLayer !== "rooms-detail") {
+        window.history.pushState({ ...(window.history.state || {}), ceMobileLayer: "rooms-detail" }, "");
+      }
+    }
+  }, [mobileRoomsDetailOpen]);
+
+  useEffect(() => {
+    mobileProfileDetailRef.current = mobileProfileDetail;
+    if (mobileProfileDetail && typeof window !== "undefined" && window.innerWidth <= 768) {
+      if (window.history.state?.ceMobileLayer !== "profile-detail") {
+        window.history.pushState({ ...(window.history.state || {}), ceMobileLayer: "profile-detail" }, "");
+      }
+    }
+  }, [mobileProfileDetail]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const layer = window.history.state?.ceMobileLayer;
+      if (mobileRoomsDetailOpenRef.current && layer !== "rooms-detail") {
+        setMobileRoomsNavDir("back");
+        setMobileRoomsDetailOpen(false);
+      }
+      if (mobileProfileDetailRef.current && layer !== "profile-detail") {
+        setMobileProfileNavDir("back");
+        setMobileProfileDetail(null);
+      }
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
+  const closeMobileRoomsDetail = useCallback(() => {
+    if (typeof window !== "undefined" && window.history.state?.ceMobileLayer === "rooms-detail") {
+      window.history.back();
+    } else {
+      setMobileRoomsNavDir("back");
+      setMobileRoomsDetailOpen(false);
+    }
+  }, []);
+
+  const closeMobileProfileDetail = useCallback(() => {
+    if (typeof window !== "undefined" && window.history.state?.ceMobileLayer === "profile-detail") {
+      window.history.back();
+    } else {
+      setMobileProfileNavDir("back");
+      setMobileProfileDetail(null);
+    }
+  }, []);
+
   useEffect(() => {
     if (activeSection !== "rooms") {
       setMobileRoomsDetailOpen(false);
@@ -2418,7 +2503,7 @@ function Dashboard() {
     !viewingUserProfile ||
     (
       String(viewingUserProfile._id) !== String(targetUserIdFromUrl) &&
-      String(viewingUserProfile.username) !== String(targetUserIdFromUrl) &&
+      String(viewingUserProfile.username || "").toLowerCase() !== String(targetUserIdFromUrl || "").toLowerCase() &&
       String(viewingUserProfile.id) !== String(targetUserIdFromUrl)
     )
   );
@@ -2512,9 +2597,7 @@ function Dashboard() {
           setViewingUserProfile(null);
           setViewingUserStats(null);
           fetchProfilePosts(user.id || user._id);
-          if (user.username) {
-            navigate(`/u/${user.username}`, { replace: true });
-          }
+          navigate("/dashboard/profile", { replace: true });
         } else if (!viewingUserProfile || (String(viewingUserProfile._id) !== String(userId) && String(viewingUserProfile.id) !== String(userId) && String(viewingUserProfile.username || "").toLowerCase() !== String(userId).toLowerCase())) {
           handleViewUserProfile(userId);
         }
@@ -2523,9 +2606,6 @@ function Dashboard() {
         setViewingUserStats(null);
         if (user) {
           fetchProfilePosts(user.id || user._id);
-          if (user.username) {
-            navigate(`/u/${user.username}`, { replace: true });
-          }
         }
       }
       return;
@@ -3259,16 +3339,22 @@ function Dashboard() {
     }
   };
 
+  const fetchingProfileTargetRef = useRef(null);
+
   const handleViewUserProfile = async (targetUserId) => {
+    const normalizedTarget = String(targetUserId || "").trim().toLowerCase();
+    if (!normalizedTarget) return;
+
     // If viewing own profile, redirect to own profile tab directly
-    if (user && (String(targetUserId) === String(user.id) || String(targetUserId) === String(user._id) || String(targetUserId).toLowerCase() === user.username?.toLowerCase())) {
+    if (user && (String(targetUserId) === String(user.id) || String(targetUserId) === String(user._id) || normalizedTarget === user.username?.toLowerCase())) {
+      fetchingProfileTargetRef.current = null;
       setViewingUserProfile(null);
       setViewingUserRooms([]);
       setViewingUserLikedRooms([]);
       setViewingUserStats(null);
       setProfileTab("rooms");
       fetchProfilePosts(user.id || user._id);
-      if (user?.username) {
+      if (location.pathname.startsWith("/u/") && user?.username) {
         navigate(`/u/${user.username}`);
       } else {
         navigate("/dashboard/profile");
@@ -3276,14 +3362,26 @@ function Dashboard() {
       return;
     }
 
-    // Clear previous profile to avoid flashing old data
-    setViewingUserProfile(null);
-    setViewingUserRooms([]);
-    setViewingUserLikedRooms([]);
-    setViewingUserStats(null);
+    // Prevent duplicate concurrent fetch & double-blink when navigate() triggers route effect
+    if (fetchingProfileTargetRef.current === normalizedTarget) {
+      return;
+    }
+    fetchingProfileTargetRef.current = normalizedTarget;
 
-    // Always transition to profile section tab
-    setProfileTab("rooms");
+    // Clear previous profile only when switching to a different user
+    const isSameLoadedProfile =
+      viewingUserProfile &&
+      (String(viewingUserProfile._id) === String(targetUserId) ||
+        String(viewingUserProfile.id) === String(targetUserId) ||
+        String(viewingUserProfile.username || "").toLowerCase() === normalizedTarget);
+
+    if (!isSameLoadedProfile) {
+      setViewingUserProfile(null);
+      setViewingUserRooms([]);
+      setViewingUserLikedRooms([]);
+      setViewingUserStats(null);
+      setProfileTab("rooms");
+    }
 
     // Update URL to point to this target user's public profile
     let expectedPath = `/dashboard/profile/${targetUserId}`;
@@ -3295,30 +3393,25 @@ function Dashboard() {
     }
 
     try {
-      setIsLoadingDashboard(true);
       setSelectedYear("last12");
       const res = await getUserPublicProfile(targetUserId);
-      if (res.success) {
+      if (res.success && fetchingProfileTargetRef.current === normalizedTarget) {
         setViewingUserProfile(res.user);
         setViewingUserRooms(res.rooms || []);
         setViewingUserLikedRooms(res.likedRooms || []);
         setViewingUserStats(res.stats || null);
-        fetchProfilePosts(targetUserId);
+        fetchProfilePosts(res.user?._id || targetUserId);
 
-        // Auto-sync/redirect to vanity u/:username URL
-        if (res.user.username) {
-          const expectedVanityPath = `/u/${res.user.username}`;
-          if (location.pathname !== expectedVanityPath) {
-            navigate(expectedVanityPath, { replace: true });
-          }
-        }
+        // Keep route inside mounted Dashboard instance to avoid unmount/remount double-loading
       }
     } catch (err) {
       addToast(err.response?.data?.message || err.message, "error");
       setActiveSection("dashboard");
       navigate("/dashboard");
     } finally {
-      setIsLoadingDashboard(false);
+      if (fetchingProfileTargetRef.current === normalizedTarget) {
+        fetchingProfileTargetRef.current = null;
+      }
     }
   };
 
@@ -3351,8 +3444,10 @@ function Dashboard() {
         return;
       }
 
-      // 3. Otherwise navigate to profile
-      if (targetUsername) {
+      // 3. Otherwise navigate to profile (stay inside /dashboard/* when already in Dashboard to avoid remount)
+      if (location.pathname.startsWith("/dashboard")) {
+        navigate(`/dashboard/profile/${targetUserId || targetUsername}`);
+      } else if (targetUsername) {
         navigate(`/u/${targetUsername}`);
       } else {
         navigate(`/dashboard/profile/${targetUserId}`);
@@ -5007,16 +5102,16 @@ function Dashboard() {
   const isMobileTransition = typeof window !== "undefined" && window.innerWidth <= 768;
   const pageMotionProps = isMobileTransition
     ? {
-        initial: false,
-        animate: { opacity: 1, y: 0 },
-        transition: { duration: 0 },
-      }
+      initial: false,
+      animate: { opacity: 1, y: 0 },
+      transition: { duration: 0 },
+    }
     : {
-        initial: { opacity: 0, y: 15 },
-        animate: { opacity: 1, y: 0 },
-        exit: { opacity: 0, y: -15 },
-        transition: { duration: 0.22, ease: "easeInOut" },
-      };
+      initial: { opacity: 0, y: 15 },
+      animate: { opacity: 1, y: 0 },
+      exit: { opacity: 0, y: -15 },
+      transition: { duration: 0.22, ease: "easeInOut" },
+    };
 
   return (
     <MainLayout
@@ -5030,7508 +5125,7519 @@ function Dashboard() {
         {(() => {
           const sectionsContent = (
             <>
-          {activeSection === "cp" && (
-            <motion.div
-              key="cp"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <CPDashboard user={user} />
-            </motion.div>
-          )}
-
-          {activeSection === "dashboard" && (
-            <motion.div
-              key="dashboard"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="dashboard-home-section">
-                {/* SYSTEM ANNOUNCEMENTS BROADCAST FEED */}
-                {activeAnnouncements.filter(ann => !dismissedAnnouncements.includes(ann._id)).length > 0 && (
-                  <div className="ce-announcements-banner-wrapper">
-                    {activeAnnouncements
-                      .filter(ann => !dismissedAnnouncements.includes(ann._id))
-                      .map((ann) => (
-                        <div key={ann._id} className={`ce-announcement-card severity-${String(ann.severity || "info").toLowerCase()}`}>
-                          <div className="announcement-content-row">
-                            <div className="announcement-icon-box">
-                              {ann.severity === "WARNING" && <Wrench size={16} />}
-                              {ann.severity === "CRITICAL" && <ShieldAlert size={16} />}
-                              {ann.severity === "SUCCESS" && <Sparkles size={16} />}
-                              {ann.severity === "INFO" && <Megaphone size={16} />}
-                            </div>
-                            <div className="announcement-text-box">
-                              <h5 className="announcement-title">
-                                <span className="announcement-badge-type">{ann.type}</span>
-                                {ann.title}
-                              </h5>
-                              <p className="announcement-body">{ann.content}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleDismissAnnouncement(ann._id)}
-                              className="btn-announcement-dismiss"
-                              aria-label="Dismiss Announcement"
-                            >
-                              <X size={14} />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                )}
-
-                <div className="dashboard-grid-layout">
-
-                  {/* STATS SUMMARY GRID */}
-                  {isLoadingDashboard && stats.totalCreated === 0 && stats.totalJoined === 0 ? (
-                    <StatsSkeleton />
-                  ) : (
-                    <div className="ce-stats-grid">
-
-                      {/* Card 1: Developer Rank Gamification */}
-                      <div className="compact-stat-card gamification-card">
-                        <div className={`stat-card-icon-wrapper rank-icon-wrapper ${rank.badgeClass}`}>
-                          <Trophy size={17} />
-                        </div>
-                        <div className="stat-card-info gamification-info">
-                          <span className="stat-card-label">Developer Tier</span>
-                          <span className="stat-card-val rank-title-text" style={{ color: rank.color }}>
-                            {rank.title}
-                          </span>
-
-                          <div className="tier-progress-container">
-                            <div className="tier-progress-track">
-                              <div className="tier-progress-bar" style={{ width: `${progressPercent}%`, backgroundColor: rank.color }} />
-                            </div>
-                            <span className="tier-progress-label">
-                              {stats.totalPoints || 0} XP • {rank.nextLimit === Infinity ? "Max Level" : `${rank.nextLimit - (stats.totalPoints || 0)} XP to next`}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Card 2: Rooms Created Breakdown */}
-                      <div className="compact-stat-card created-rooms-card">
-                        <div className="stat-card-icon-wrapper blue-theme-wrapper">
-                          <FolderGit size={17} />
-                        </div>
-                        <div className="stat-card-info">
-                          <span className="stat-card-label">Rooms Created</span>
-                          <span className="stat-card-val">{stats.totalCreated}</span>
-                          <div className="sub-breakdown-row">
-                            <span className="sub-badge public-badge">
-                              <Globe size={9} /> {stats.publicCreatedCount} Public
-                            </span>
-                            <span className="sub-badge private-badge">
-                              <Lock size={9} /> {stats.privateCreatedCount} Private
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Card 3: Joined Workspaces */}
-                      <div className="compact-stat-card joined-rooms-card">
-                        <div className="stat-card-icon-wrapper green-theme-wrapper">
-                          <Users size={17} />
-                        </div>
-                        <div className="stat-card-info">
-                          <span className="stat-card-label">Rooms Joined</span>
-                          <span className="stat-card-val">{stats.totalJoined}</span>
-                          <span className="stat-card-subtitle">From starting</span>
-                        </div>
-                      </div>
-
-                      {/* Card 4: Compiler Executions */}
-                      <div className="compact-stat-card executions-card">
-                        <div className="stat-card-icon-wrapper purple-theme-wrapper">
-                          <Activity size={17} />
-                        </div>
-                        <div className="stat-card-info">
-                          <span className="stat-card-label">Code Runs</span>
-                          <span className="stat-card-val">{stats.executions.toLocaleString()}</span>
-                          <span className="stat-card-subtitle">
-                            <Clock size={11} style={{ opacity: 0.7 }} /> {formatCodingTime(stats.codingHours, stats.codingMinutes)}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Card 5: MyVerse Points */}
-                      <div className="compact-stat-card myverse-points-card">
-                        <div className="stat-card-icon-wrapper amber-theme-wrapper">
-                          <Flame size={17} />
-                        </div>
-                        <div className="stat-card-info">
-                          <span className="stat-card-label">MyVerse Points</span>
-                          <span className="stat-card-val" style={{ color: "#f59e0b" }}>
-                            {(stats.totalPoints || 0).toLocaleString()} <span style={{ fontSize: "0.72rem", fontWeight: "600" }}>XP</span>
-                          </span>
-                          <span className="stat-card-subtitle">{rank.title} Rank</span>
-                        </div>
-                      </div>
-
-                    </div>
-                  )}
-
-                  {/* TWO COLUMN GRID */}
-                  <div className="ce-dashboard-columns">
-
-                    {/* LEFT COLUMN */}
-                    <div className="ce-column-left">
-
-                      {/* QUICK ACTIONS */}
-                      <div className="quick-actions-cards-container">
-
-                        {/* Create Room Card */}
-                        <div
-                          className="quick-action-card create-room-card"
-                          onClick={() => setShowQuickCreateModal(true)}
-                        >
-                          <div className="quick-action-icon-wrapper purple-bg">
-                            <Plus size={18} className="quick-action-icon" />
-                          </div>
-                          <div className="quick-action-details">
-                            <h4 className="quick-action-title">Create Room</h4>
-                            <p className="quick-action-description">Start a new coding session</p>
-                            <p className="quick-action-sub-description">Choose language, privacy and more</p>
-                          </div>
-                          <ChevronRight size={16} className="quick-action-arrow" />
-                        </div>
-
-                        {/* Join Room Card */}
-                        <div
-                          className="quick-action-card join-room-card"
-                          onClick={() => setShowQuickJoinModal(true)}
-                        >
-                          <div className="quick-action-icon-wrapper blue-bg">
-                            <LogIn size={18} className="quick-action-icon" />
-                          </div>
-                          <div className="quick-action-details">
-                            <h4 className="quick-action-title">Join Room</h4>
-                            <p className="quick-action-description">Join with room ID or invite link</p>
-                            <p className="quick-action-sub-description">Quickly enter an active room</p>
-                          </div>
-                          <ChevronRight size={16} className="quick-action-arrow" />
-                        </div>
-
-                        {/* Feed Quick Action Card */}
-                        <div
-                          className="quick-action-card feed-action-card majestic-feed-card"
-                          onClick={() => setActiveSection("feed")}
-                        >
-                          {/* Majestic Cosmic Nebula & Constellation Background */}
-                          <div className="majestic-bg-wrapper" aria-hidden="true">
-                            <div className="majestic-nebula-glow" />
-                            <svg className="majestic-constellation-svg" viewBox="0 0 240 90" fill="none" xmlns="http://www.w3.org/2000/svg">
-                              <path d="M130 18 L165 32 L195 20 L220 48 L185 68 L145 52 Z" stroke="rgba(34, 211, 238, 0.35)" strokeWidth="0.8" strokeDasharray="3 3" />
-                              <path d="M165 32 L185 68" stroke="rgba(99, 102, 241, 0.3)" strokeWidth="0.6" />
-                              <path d="M130 18 L185 68" stroke="rgba(56, 189, 248, 0.2)" strokeWidth="0.5" strokeDasharray="2 2" />
-                              <circle cx="130" cy="18" r="1.8" fill="#22d3ee" />
-                              <circle cx="165" cy="32" r="2.2" fill="#38bdf8" />
-                              <circle cx="195" cy="20" r="1.8" fill="#818cf8" />
-                              <circle cx="220" cy="48" r="2.2" fill="#a5b4fc" />
-                              <circle cx="185" cy="68" r="2" fill="#22d3ee" />
-                              <circle cx="145" cy="52" r="1.5" fill="#67e8f9" />
-                              {/* Stellar dust nodes */}
-                              <circle cx="115" cy="42" r="0.9" fill="#ffffff" opacity="0.45" />
-                              <circle cx="180" cy="12" r="1" fill="#ffffff" opacity="0.6" />
-                              <circle cx="208" cy="72" r="0.8" fill="#ffffff" opacity="0.4" />
-                              <circle cx="152" cy="78" r="1" fill="#ffffff" opacity="0.5" />
-                            </svg>
-                          </div>
-
-                          <div className="quick-action-icon-wrapper cyan-bg">
-                            <Compass size={18} className="quick-action-icon" />
-                          </div>
-                          <div className="quick-action-details">
-                            <h4 className="quick-action-title">Feed</h4>
-                            <p className="quick-action-description">Community stream</p>
-                            <p className="quick-action-sub-description">Explore posts & snippets</p>
-                          </div>
-                          <ChevronRight size={16} className="quick-action-arrow" />
-                        </div>
-
-                      </div>
-
-                      {/* SPLIT FEED AND RECENT JOINED ROOMS GRID */}
-                      <div className="ce-dashboard-split-grid">
-
-                        {/* COLUMN 1: ACTIVE ROOMS */}
-                        <section className="ce-dashboard-section active-rooms-section" style={{ marginBottom: 0 }}>
-                          <div className="section-header">
-                            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                              <Radio size={16} className="brand-logo ce-pulse-active" style={{ color: "var(--ce-primary)" }} />
-                              <h3 className="section-title">Active Rooms</h3>
-                            </div>
-                          </div>
-
-                          {isLoadingDashboard && liveRooms.length === 0 ? (
-                            <ActivityFeedSkeleton count={3} />
-                          ) : (() => {
-                            const activeLive = liveRooms || [];
-
-                            if (activeLive.length === 0) {
-                              return (
-                                <div className="empty-state-card" style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                                  <Radio size={18} className="empty-state-icon" style={{ color: "var(--ce-text-muted)" }} />
-                                  <p>No active rooms right now. Host a room to start a live session!</p>
-                                </div>
-                              );
-                            }
-
-                            return (
-                              <div className="recent-joined-list">
-                                {activeLive.map(room => {
-                                  const activeCount = room.activeUsersCount || 0;
-                                  const isOwner = room.createdBy?._id === user?.id || room.createdBy === user?.id;
-                                  const maxParticipants = Math.max(room.participants?.length || 6, activeCount <= 1 ? 6 : activeCount + (activeCount % 3 === 0 ? 3 : 2));
-                                  const isFull = activeCount >= maxParticipants;
-
-                                  return (
-                                    <div
-                                      key={room._id}
-                                      className="recent-joined-card"
-                                      onMouseEnter={prefetchEditor}
-                                    >
-                                      <div className="joined-card-top-content">
-                                        <div className="joined-card-logo-area">
-                                          {renderLanguageLogo(room.language, room.title)}
-                                        </div>
-                                        <div className="joined-card-info-area">
-                                          <h4 className="joined-room-title" title={room.title}>{room.title}</h4>
-                                          <span className="joined-room-owner">
-                                            @{room.createdBy?.username || "developer"}
-                                          </span>
-                                        </div>
-                                        <div className="joined-card-top-right-meta">
-                                          <span className={`room-visibility-badge-flat ${room.isPrivate ? "private" : "public"}`}>
-                                            {room.isPrivate ? "Private" : "Public"}
-                                          </span>
-                                          <span className="joined-status-online-text">
-                                            {activeCount} / {maxParticipants} Active
-                                          </span>
-                                        </div>
-                                      </div>
-
-                                      <hr className="joined-card-divider" />
-
-                                      <div className="joined-card-footer-layout">
-                                        <button
-                                          className="joined-detail-btn-new"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSelectedRoomDetails(room);
-                                          }}
-                                        >
-                                          Details
-                                        </button>
-                                        <div className="joined-card-actions" onClick={(e) => e.stopPropagation()}>
-                                          {isOwner ? (
-                                            <button
-                                              className="joined-action-btn-flat resume"
-                                              onClick={() => handleJoinRoomDirect(room.roomId)}
-                                            >
-                                              Resume
-                                            </button>
-                                          ) : isFull ? (
-                                            <button
-                                              className="joined-action-btn-flat watch"
-                                              onClick={() => handleJoinRoomDirect(room.roomId)}
-                                            >
-                                              Watch
-                                            </button>
-                                          ) : (
-                                            <button
-                                              className="joined-action-btn-flat join"
-                                              onClick={() => handleJoinRoomDirect(room.roomId)}
-                                            >
-                                              Join
-                                            </button>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            );
-                          })()}
-                          <button
-                            type="button"
-                            className="ce-column-scroll-down-btn"
-                            onClick={() => {
-                              const listEl = document.querySelector('.active-rooms-section .recent-joined-list');
-                              if (listEl) {
-                                listEl.scrollBy({ top: 180, behavior: 'smooth' });
-                              }
-                            }}
-                            title="Scroll Down"
-                          >
-                            <ChevronDown size={12} />
-                          </button>
-                        </section>
-
-                        {/* COLUMN 2: DEVELOPER ACTIVITY */}
-                        <section className="ce-dashboard-section social-feed-section" style={{ marginBottom: 0 }}>
-                          <div className="section-header">
-                            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                              <Activity size={16} className="brand-logo" />
-                              <h3 className="section-title">Developer Activity</h3>
-                            </div>
-                          </div>
-
-                          {isLoadingDashboard && feedActivities.length === 0 ? (
-                            <ActivityFeedSkeleton count={3} />
-                          ) : feedActivities.length === 0 ? (
-                            <div className="empty-state-card">
-                              <p>No activity logs recorded. Follow other developers to see their updates here!</p>
-                            </div>
-                          ) : (
-                            <div className="social-activities-list">
-                              {feedActivities.map(act => {
-                                const sanitizedAction = (() => {
-                                  if (!act.action) return "";
-                                  let clean = String(act.action).split("\n")[0].trim();
-                                  clean = clean.replace(/created file "([^"]+)"/gi, (match, fileName) => {
-                                    let fn = fileName.trim();
-                                    if (fn.includes("//") || fn.includes("Welcome") || fn.includes("include") || fn.length > 30) {
-                                      fn = fn.split(" ")[0].trim();
-                                      if (!fn || fn.length > 25 || fn.includes("//")) fn = "main.cpp";
-                                    }
-                                    return `created file "${fn}"`;
-                                  });
-                                  if (clean.length > 70) return clean.substring(0, 70) + "...";
-                                  return clean;
-                                })();
-
-                                return (
-                                  <div
-                                    key={act._id}
-                                    className="social-activity-card"
-                                    onClick={() => setSelectedActivityMsg(act)}
-                                    role="button"
-                                    tabIndex={0}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter" || e.key === " ") {
-                                        e.preventDefault();
-                                        setSelectedActivityMsg(act);
-                                      }
-                                    }}
-                                  >
-                                    <div className="social-activity-header">
-                                      <div className="social-activity-actor-info">
-                                        <span
-                                          className="actor-avatar"
-                                          style={{ display: "inline-flex", cursor: "pointer", flexShrink: 0 }}
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            if (act.user) {
-                                              if (window.handleGlobalProfileNav) {
-                                                window.handleGlobalProfileNav(act.user._id || act.user.id, act.user.username);
-                                              } else {
-                                                handleViewUserProfile(act.user._id || act.user.id);
-                                              }
-                                            }
-                                          }}
-                                          title={`View @${act.user?.username || "user"} profile`}
-                                        >
-                                          <SafeUserAvatar
-                                            userId={act.user?._id || act.user?.id}
-                                            avatar={act.user?.avatar}
-                                            username={act.user?.username}
-                                            size={38}
-                                            className="actor-avatar"
-                                          />
-                                        </span>
-                                        <div className="actor-meta">
-                                          <span className="actor-username">
-                                            <strong>{act.user?.username || "Someone"}</strong>
-                                          </span>
-                                          <span className="activity-action-text">
-                                            {sanitizedAction} {act.roomTitle ? (
-                                              <strong className="clickable-room">
-                                                {act.roomTitle}
-                                              </strong>
-                                            ) : act.targetUser ? (
-                                              <strong className="activity-target-user">
-                                                {act.targetUser.username}
-                                              </strong>
-                                            ) : ""}
-                                          </span>
-                                        </div>
-                                      </div>
-                                      <span className="activity-timestamp">
-                                        {formatLastActive(act.timestamp)}
-                                      </span>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-                          <button
-                            type="button"
-                            className="ce-column-scroll-down-btn"
-                            onClick={() => {
-                              const listEl = document.querySelector('.social-feed-section .social-activities-list');
-                              if (listEl) {
-                                listEl.scrollBy({ top: 180, behavior: 'smooth' });
-                              }
-                            }}
-                            title="Scroll Down"
-                          >
-                            <ChevronDown size={12} />
-                          </button>
-                        </section>
-
-                        {/* COLUMN 3: RECENT JOINED ROOMS */}
-                        <section className="ce-dashboard-section recent-joined-section" style={{ marginBottom: 0 }}>
-                          <div className="section-header">
-                            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                              <Users size={16} className="brand-logo" style={{ color: "var(--ce-success)" }} />
-                              <h3 className="section-title">Recent Joined Rooms</h3>
-                            </div>
-                          </div>
-
-                          {isLoadingDashboard && historyRooms.length === 0 ? (
-                            <ActivityFeedSkeleton count={3} />
-                          ) : (() => {
-                            const joinedRooms = historyRooms;
-
-                            if (joinedRooms.length === 0) {
-                              return (
-                                <div className="empty-state-card" style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                                  <TerminalSquare size={18} className="empty-state-icon" />
-                                  <p>No recently joined rooms. Join rooms from the Explore tab or via room code!</p>
-                                </div>
-                              );
-                            }
-
-                            return (
-                              <div className="recent-joined-list">
-                                {joinedRooms.map(room => {
-                                  const activeCount = room.activeUsersCount || 0;
-                                  const isOwner = room.createdBy?._id === user?.id || room.createdBy === user?.id;
-                                  const maxParticipants = Math.max(room.participants?.length || 6, activeCount <= 1 ? 6 : activeCount + (activeCount % 3 === 0 ? 3 : 2));
-                                  const isFull = activeCount >= maxParticipants;
-
-                                  return (
-                                    <div
-                                      key={room._id}
-                                      className="recent-joined-card"
-                                      onMouseEnter={prefetchEditor}
-                                    >
-                                      <div className="joined-card-top-content">
-                                        <div className="joined-card-logo-area">
-                                          {renderLanguageLogo(room.language, room.title)}
-                                        </div>
-                                        <div className="joined-card-info-area">
-                                          <h4 className="joined-room-title" title={room.title}>{room.title}</h4>
-                                          <span className="joined-room-owner">
-                                            @{room.createdBy?.username || "developer"}
-                                          </span>
-                                        </div>
-                                        <div className="joined-card-top-right-meta">
-                                          <span className={`room-visibility-badge-flat ${room.isPrivate ? "private" : "public"}`}>
-                                            {room.isPrivate ? "Private" : "Public"}
-                                          </span>
-                                          <span className="joined-status-online-text">
-                                            {activeCount} / {maxParticipants} Active
-                                          </span>
-                                        </div>
-                                      </div>
-
-                                      <hr className="joined-card-divider" />
-
-                                      <div className="joined-card-footer-layout">
-                                        <button
-                                          className="joined-detail-btn-new"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSelectedRoomDetails(room);
-                                          }}
-                                        >
-                                          Details
-                                        </button>
-                                        <div className="joined-card-actions" onClick={(e) => e.stopPropagation()}>
-                                          {isOwner ? (
-                                            <button
-                                              className="joined-action-btn-flat resume"
-                                              onClick={() => handleJoinRoomDirect(room.roomId)}
-                                            >
-                                              Resume
-                                            </button>
-                                          ) : isFull ? (
-                                            <button
-                                              className="joined-action-btn-flat watch"
-                                              onClick={() => handleJoinRoomDirect(room.roomId)}
-                                            >
-                                              Watch
-                                            </button>
-                                          ) : (
-                                            <button
-                                              className="joined-action-btn-flat join"
-                                              onClick={() => handleJoinRoomDirect(room.roomId)}
-                                            >
-                                              Join
-                                            </button>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            );
-                          })()}
-                          <button
-                            type="button"
-                            className="ce-column-scroll-down-btn"
-                            onClick={() => {
-                              const listEl = document.querySelector('.recent-joined-section .recent-joined-list');
-                              if (listEl) {
-                                listEl.scrollBy({ top: 180, behavior: 'smooth' });
-                              }
-                            }}
-                            title="Scroll Down"
-                          >
-                            <ChevronDown size={12} />
-                          </button>
-                        </section>
-
-                        {/* COLUMN 1, ROW 2: PENDING TASKS */}
-                        <section className="ce-dashboard-section pending-tasks-section" style={{ marginBottom: 0 }}>
-                          <div
-                            className="section-header clickable-header"
-                            onClick={() => navigate("/dashboard/planner?plannerTab=personal_tasks")}
-                            style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}
-                          >
-                            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                              <FolderGit size={16} style={{ color: "#ef4444", display: "inline-flex", alignItems: "center" }} />
-                              <h3 className="section-title" style={{ margin: 0, padding: 0, display: "inline-flex", alignItems: "center", lineHeight: "1" }}>Pending & Overdue</h3>
-                            </div>
-                            <span className="box-count-badge count-pending" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", background: "rgba(239, 68, 68, 0.15)", color: "#ef4444", fontSize: "0.72rem", fontWeight: "700", padding: "2px 8px", borderRadius: "999px", lineHeight: "1" }}>
-                              {plannerTasks.overdueTasks?.length || 0}
-                            </span>
-                          </div>
-
-                          <div
-                            className="recent-joined-list"
-                            style={{
-                              height: "180px",
-                              overflowY: "auto",
-                              paddingRight: "4px",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: "10px"
-                            }}
-                          >
-                            {(!plannerTasks.overdueTasks || plannerTasks.overdueTasks.length === 0) ? (
-                              <div className="empty-state-card" style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                                <p style={{ fontSize: "0.76rem", color: "var(--ce-text-muted)" }}>No pending or overdue tasks! 🎉</p>
-                              </div>
-                            ) : (
-                              plannerTasks.overdueTasks.map(task => renderDashboardTaskItem(task, false, handleTaskClick, true))
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            className="ce-column-scroll-down-btn"
-                            onClick={() => {
-                              const listEl = document.querySelector('.pending-tasks-section .recent-joined-list');
-                              if (listEl) {
-                                listEl.scrollBy({ top: 180, behavior: 'smooth' });
-                              }
-                            }}
-                            title="Scroll Down"
-                          >
-                            <ChevronDown size={12} />
-                          </button>
-                        </section>
-
-                        {/* COLUMN 2, ROW 2: TODAY & FUTURE TASKS */}
-                        <section className="ce-dashboard-section today-tasks-section" style={{ marginBottom: 0 }}>
-                          <div
-                            className="section-header clickable-header"
-                            onClick={() => navigate("/dashboard/planner?plannerTab=personal_tasks")}
-                            style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}
-                          >
-                            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                              <Calendar size={16} style={{ color: "var(--ce-primary)", display: "inline-flex", alignItems: "center" }} />
-                              <h3 className="section-title" style={{ margin: 0, padding: 0, display: "inline-flex", alignItems: "center", lineHeight: "1" }}>Assigned Today & Future</h3>
-                            </div>
-                            <span className="box-count-badge count-assigned" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", background: "rgba(168, 85, 247, 0.15)", color: "var(--ce-primary)", fontSize: "0.72rem", fontWeight: "700", padding: "2px 8px", borderRadius: "999px", lineHeight: "1" }}>
-                              {(plannerTasks.todayTasks?.length || 0) + (plannerTasks.upcomingTasks?.length || 0)}
-                            </span>
-                          </div>
-
-                          <div
-                            className="recent-joined-list"
-                            style={{
-                              height: "180px",
-                              overflowY: "auto",
-                              paddingRight: "4px",
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: "10px"
-                            }}
-                          >
-                            {((!plannerTasks.todayTasks || plannerTasks.todayTasks.length === 0) &&
-                              (!plannerTasks.upcomingTasks || plannerTasks.upcomingTasks.length === 0)) ? (
-                              <div className="empty-state-card" style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center" }}>
-                                <p style={{ fontSize: "0.76rem", color: "var(--ce-text-muted)" }}>No tasks assigned for today or future.</p>
-                              </div>
-                            ) : (
-                              [...(plannerTasks.todayTasks || []), ...(plannerTasks.upcomingTasks || [])].map(task => renderDashboardTaskItem(task, false, handleTaskClick, false))
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            className="ce-column-scroll-down-btn"
-                            onClick={() => {
-                              const listEl = document.querySelector('.today-tasks-section .recent-joined-list');
-                              if (listEl) {
-                                listEl.scrollBy({ top: 180, behavior: 'smooth' });
-                              }
-                            }}
-                            title="Scroll Down"
-                          >
-                            <ChevronDown size={12} />
-                          </button>
-                        </section>
-
-
-
-                      </div>
-
-                      {/* PREMIUM BOTTOM HIGHLIGHTS */}
-                      <section className="ce-dashboard-section ce-bottom-quest-insights-section">
-                        <div className="ce-bottom-highlights-layout">
-                          {/* LEFT COLUMN: DAILY CODING QUEST */}
-                          <div className="bottom-highlight-card daily-quest-card">
-                            <div className="highlight-card-header">
-                              <Sparkles size={16} className="quest-sparkle-icon" style={{ color: "var(--ce-primary)" }} />
-                              <h4>Daily Coding Quest</h4>
-                            </div>
-                            <div className="quest-content">
-                              <div className="quest-info">
-                                <h5 className="quest-title">{todayQuest.title}</h5>
-                                <span className={`quest-difficulty ${todayQuest.diffClass}`}>{todayQuest.difficulty}</span>
-                                <p className="quest-desc">{todayQuest.desc}</p>
-                              </div>
-                              <div className="quest-solving-banner">
-                                <BookOpen size={14} className="banner-icon" style={{ color: "var(--ce-primary)" }} />
-                                <span>You should solve this challenge!</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* MIDDLE COLUMN: WEEKLY CHAMPIONS PODIUM */}
-                          <div
-                            className="bottom-highlight-card leaderboard-podium-card"
-                            onClick={() => setActiveSection("leaderboard")}
-                            style={{ cursor: "pointer" }}
-                            title="Click to view full leaderboard"
-                          >
-                            <div className="highlight-card-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                <Trophy size={16} className="leaderboard-trophy-icon" style={{ color: "#f59e0b" }} />
-                                <h4>Weekly Champions</h4>
-                              </div>
-                              <ChevronRight size={14} style={{ color: "var(--ce-text-muted)", opacity: 0.7 }} />
-                            </div>
-                            <div className="ce-bottom-podium-container">
-                              {/* 2nd Place */}
-                              <div
-                                className="ce-bottom-podium-step step-second"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (leaderboardData[1]?.userId) {
-                                    handleViewUserProfile(leaderboardData[1].userId);
-                                  } else {
-                                    setActiveSection("leaderboard");
-                                  }
-                                }}
-                                style={{ cursor: "pointer" }}
-                              >
-                                <div className="ce-bottom-podium-avatar-wrapper">
-                                  {leaderboardData[1] ? (
-                                    leaderboardData[1].avatar ? (
-                                      <img src={leaderboardData[1].avatar} alt={leaderboardData[1].username} />
-                                    ) : (
-                                      <div className="ce-bottom-podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[1].username) }}>
-                                        {(leaderboardData[1].username || "D").charAt(0).toUpperCase()}
-                                      </div>
-                                    )
-                                  ) : (
-                                    <div className="ce-bottom-podium-avatar-fallback">?</div>
-                                  )}
-                                </div>
-                                <span className="ce-bottom-podium-name">
-                                  {leaderboardData[1] ? `@${leaderboardData[1].username}` : "@loader"}
-                                </span>
-                                <div className="ce-bottom-podium-bar">2nd</div>
-                              </div>
-
-                              {/* 1st Place */}
-                              <div
-                                className="ce-bottom-podium-step step-first"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (leaderboardData[0]?.userId) {
-                                    handleViewUserProfile(leaderboardData[0].userId);
-                                  } else {
-                                    setActiveSection("leaderboard");
-                                  }
-                                }}
-                                style={{ cursor: "pointer" }}
-                              >
-                                <div className="ce-bottom-podium-avatar-wrapper gold-ring">
-                                  {leaderboardData[0] ? (
-                                    leaderboardData[0].avatar ? (
-                                      <img src={leaderboardData[0].avatar} alt={leaderboardData[0].username} />
-                                    ) : (
-                                      <div className="ce-bottom-podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[0].username) }}>
-                                        {(leaderboardData[0].username || "D").charAt(0).toUpperCase()}
-                                      </div>
-                                    )
-                                  ) : (
-                                    <div className="ce-bottom-podium-avatar-fallback">?</div>
-                                  )}
-                                </div>
-                                <span className="ce-bottom-podium-name">
-                                  {leaderboardData[0] ? `@${leaderboardData[0].username}` : "@loader"}
-                                </span>
-                                <div className="ce-bottom-podium-bar">1st</div>
-                              </div>
-
-                              {/* 3rd Place */}
-                              <div
-                                className="ce-bottom-podium-step step-third"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (leaderboardData[2]?.userId) {
-                                    handleViewUserProfile(leaderboardData[2].userId);
-                                  } else {
-                                    setActiveSection("leaderboard");
-                                  }
-                                }}
-                                style={{ cursor: "pointer" }}
-                              >
-                                <div className="ce-bottom-podium-avatar-wrapper">
-                                  {leaderboardData[2] ? (
-                                    leaderboardData[2].avatar ? (
-                                      <img src={leaderboardData[2].avatar} alt={leaderboardData[2].username} />
-                                    ) : (
-                                      <div className="ce-bottom-podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[2].username) }}>
-                                        {(leaderboardData[2].username || "D").charAt(0).toUpperCase()}
-                                      </div>
-                                    )
-                                  ) : (
-                                    <div className="ce-bottom-podium-avatar-fallback">?</div>
-                                  )}
-                                </div>
-                                <span className="ce-bottom-podium-name">
-                                  {leaderboardData[2] ? `@${leaderboardData[2].username}` : "@loader"}
-                                </span>
-                                <div className="ce-bottom-podium-bar">3rd</div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* RIGHT COLUMN: DEVELOPER DNA / LANGUAGE MASTERY */}
-                          <div className="bottom-highlight-card coding-dna-card">
-                            <div className="highlight-card-header">
-                              <Activity size={16} className="dna-activity-icon" style={{ color: "var(--ce-primary)" }} />
-                              <h4>Developer DNA</h4>
-                            </div>
-                            <div className="dna-content">
-                              <div className="dna-bar-group">
-                                <div className="dna-label-row">
-                                  <span>JavaScript / React</span>
-                                  <span>45%</span>
-                                </div>
-                                <div className="dna-progress-track">
-                                  <div className="dna-progress-bar js-bar" style={{ width: "45%" }} />
-                                </div>
-                              </div>
-                              <div className="dna-bar-group">
-                                <div className="dna-label-row">
-                                  <span>C++ / Algorithms</span>
-                                  <span>30%</span>
-                                </div>
-                                <div className="dna-progress-track">
-                                  <div className="dna-progress-bar cpp-bar" style={{ width: "30%" }} />
-                                </div>
-                              </div>
-                              <div className="dna-bar-group">
-                                <div className="dna-label-row">
-                                  <span>Python / Scripting</span>
-                                  <span>25%</span>
-                                </div>
-                                <div className="dna-progress-track">
-                                  <div className="dna-progress-bar py-bar" style={{ width: "25%" }} />
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </section>
-
-                    </div>
-
-                    {/* RIGHT COLUMN */}
-                    <div className="ce-column-right">
-
-                      {/* REDESIGNED ONLINE NETWORK CARD MATCHING TARGET REFERENCE */}
-                      <section className="ce-dashboard-section online-network-card">
-                        {/* Top Filter Tabs */}
-                        <div className="online-filter-tabs-bar">
-                          <button
-                            type="button"
-                            className={`online-filter-tab-btn ${onlineFilterTab === "all" ? "active" : ""}`}
-                            onClick={() => setOnlineFilterTab("all")}
-                          >
-                            All ({allOnlineList.length || onlineFollows.length})
-                          </button>
-                          <button
-                            type="button"
-                            className={`online-filter-tab-btn ${onlineFilterTab === "followers" ? "active" : ""}`}
-                            onClick={() => setOnlineFilterTab("followers")}
-                          >
-                            Followers ({onlineFollowersList.length})
-                          </button>
-                          <button
-                            type="button"
-                            className={`online-filter-tab-btn ${onlineFilterTab === "following" ? "active" : ""}`}
-                            onClick={() => setOnlineFilterTab("following")}
-                          >
-                            Following ({onlineFollowingList.length})
-                          </button>
-                        </div>
-
-                        {/* List Rows */}
-                        {isLoadingDashboard && displayedOnlineList.length === 0 ? (
-                          <UserListSkeleton count={3} />
-                        ) : displayedOnlineList.length === 0 ? (
-                          <div className="empty-state-card compact">
-                            <p>No developers online in this category.</p>
-                          </div>
-                        ) : (
-                          <div className="online-developers-rows">
-                            {displayedOnlineList.slice(0, showAllOnline ? undefined : 3).map(dev => (
-                              <div key={dev._id || dev.id} className="online-developer-row-card" onClick={() => handleViewUserProfile(dev._id || dev.id)}>
-                                <div className="dev-avatar-container">
-                                  <SafeUserAvatar userId={dev._id || dev.id} avatar={dev.avatar} username={dev.username} size={36} className="dev-avatar-img" />
-                                  <span className="dev-online-status-badge" />
-                                </div>
-
-                                <div className="dev-meta-column" style={{ minWidth: 0, overflow: "hidden" }}>
-                                  <span className="dev-name-text" title={dev.username} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{dev.username}</span>
-                                  <span className="dev-bio-text" title={dev.bio || "No bio yet"} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{dev.bio || "No bio yet"}</span>
-                                </div>
-
-                                <span className="dev-far-right-online-dot" title="Online now" />
-                              </div>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Bottom Overlapping Avatar Stack & Remaining Count Button */}
-                        {displayedOnlineList.length > 3 && (
-                          <div
-                            className="online-footer-stack-bar"
-                            onClick={() => setShowAllOnline(prev => !prev)}
-                            style={{ cursor: "pointer" }}
-                            title={showAllOnline ? "Show less" : `Show all ${displayedOnlineList.length} online developers`}
-                          >
-                            <div className="online-avatar-bubbles">
-                              {displayedOnlineList.slice(3, 8).map((u, i) => (
-                                <div key={i} className="online-bubble-avatar">
-                                  <SafeUserAvatar userId={u._id || u.id} avatar={u.avatar} username={u.username} size={22} />
-                                </div>
-                              ))}
-                              <div className="online-bubble-count">
-                                +{displayedOnlineList.length - 3}
-                              </div>
-                            </div>
-                            <span className="online-footer-more-text">
-                              {showAllOnline ? "Show less" : `and ${displayedOnlineList.length - 3} more online`}
-                            </span>
-                          </div>
-                        )}
-                      </section>
-
-                      {/* PEOPLE YOU MAY KNOW */}
-                      <section className="ce-dashboard-section">
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
-                          <h3 className="section-title" style={{ margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
-                            <Sparkles size={14} style={{ color: "var(--ce-accent)" }} /> People You May Know
-                          </h3>
-                          <button
-                            type="button"
-                            onClick={() => setShowSuggestionsModal(true)}
-                            className="ce-view-all-btn"
-                          >
-                            View all →
-                          </button>
-                        </div>
-                        {isLoadingDashboard && suggestions.length === 0 ? (
-                          <UserListSkeleton count={3} showButton={true} />
-                        ) : suggestions.length === 0 ? (
-                          <div className="empty-state-card compact">
-                            <p>No suggestions available.</p>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="suggestions-list" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                              {suggestions.slice(0, 5).map(s => (
-                                <div key={s._id} className="suggestion-item">
-                                  <div onClick={() => handleViewUserProfile(s._id)} style={{ display: "flex", alignItems: "center", gap: "10px", flex: 1, cursor: "pointer", minWidth: 0 }}>
-                                    <div className="suggestion-avatar" style={{ width: "28px", height: "28px", flexShrink: 0, position: "relative" }}>
-                                      {s.avatar ? (
-                                        <img src={s.avatar} alt={s.username} style={{ width: "100%", height: "100%", borderRadius: "4px", objectFit: "cover" }} />
-                                      ) : (
-                                        <div className="suggestion-avatar-initial" style={{ width: "100%", height: "100%", borderRadius: "4px", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: getAvatarColor(s.username), fontSize: "0.78rem", fontWeight: "600", color: "#fff" }}>
-                                          {(s.username || "D").charAt(0).toUpperCase()}
-                                        </div>
-                                      )}
-                                      {s.isOnline && (
-                                        <span className="online-badge-dot" style={{ position: "absolute", bottom: "-2px", right: "-2px", width: "8px", height: "8px", borderRadius: "4px", backgroundColor: "#10b981", border: "1.5px solid var(--ce-bg)" }} />
-                                      )}
-                                    </div>
-                                    <div className="suggestion-details" style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                                      <span className="suggestion-name" style={{ fontSize: "0.8rem", color: "var(--ce-text)", fontWeight: "600", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.username}</span>
-                                      {(() => {
-                                        const targetFollowers = s.followers || [];
-                                        const targetFollowing = s.following || [];
-                                        const realMutuals = followingList.filter(f => {
-                                          const fId = String(f._id || f);
-                                          return targetFollowers.some(id => String(id) === fId) || targetFollowing.some(id => String(id) === fId);
-                                        });
-                                        if (realMutuals.length > 0) {
-                                          const displayList = realMutuals.slice(0, 2);
-                                          const remainingCount = realMutuals.length - displayList.length;
-                                          return (
-                                            <div style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "2px" }}>
-                                              <div style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
-                                                {displayList.map((mUser, mIdx) => {
-                                                  const username = mUser.username || "Developer";
-                                                  return (
-                                                    <div
-                                                      key={mUser._id || mIdx}
-                                                      style={{
-                                                        width: "16px",
-                                                        height: "16px",
-                                                        borderRadius: "50%",
-                                                        overflow: "hidden",
-                                                        border: "1px solid var(--ce-surface-card)",
-                                                        background: mUser.avatar ? "transparent" : getAvatarColor(username),
-                                                        marginLeft: mIdx === 0 ? 0 : "-5px",
-                                                        display: "flex",
-                                                        alignItems: "center",
-                                                        justifyContent: "center",
-                                                        fontSize: "0.5rem",
-                                                        fontWeight: "700",
-                                                        color: "#fff",
-                                                        zIndex: 4 - mIdx
-                                                      }}
-                                                      title={`@${username}`}
-                                                    >
-                                                      {mUser.avatar ? (
-                                                        <img src={mUser.avatar} alt={username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                                                      ) : (
-                                                        (username || "D").charAt(0).toUpperCase()
-                                                      )}
-                                                    </div>
-                                                  );
-                                                })}
-                                                {remainingCount > 0 && (
-                                                  <div
-                                                    style={{
-                                                      width: "14px",
-                                                      height: "14px",
-                                                      borderRadius: "50%",
-                                                      background: "var(--ce-hover)",
-                                                      border: "1px solid var(--ce-surface-card)",
-                                                      display: "flex",
-                                                      alignItems: "center",
-                                                      justifyContent: "center",
-                                                      fontSize: "0.45rem",
-                                                      fontWeight: "750",
-                                                      color: "var(--ce-primary)",
-                                                      marginLeft: "-4px",
-                                                      zIndex: 0
-                                                    }}
-                                                  >
-                                                    +{remainingCount}
-                                                  </div>
-                                                )}
-                                              </div>
-                                              <span className="suggestion-reason" style={{ fontSize: "0.65rem", color: "var(--ce-text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                                                {realMutuals.length} mutual{realMutuals.length > 1 ? "s" : ""}
-                                              </span>
-                                            </div>
-                                          );
-                                        }
-                                        return (
-                                          <span className="suggestion-reason" style={{ fontSize: "0.68rem", color: "var(--ce-text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                                            {s.programmingLanguages && s.programmingLanguages.length > 0 ? `Tags: ${s.programmingLanguages.slice(0, 2).join(", ")}` : "Recommended"}
-                                          </span>
-                                        );
-                                      })()}
-                                    </div>
-                                  </div>
-                                  <button
-                                    className={`suggestion-follow-btn ${followingList.some(f => String(f._id || f) === String(s._id)) ? "following" : ""}`}
-                                    onClick={() => handleFollowToggle(s._id)}
-                                  >
-                                    {followingList.some(f => String(f._id || f) === String(s._id)) ? (
-                                      <>
-                                        <Check size={10} style={{ marginRight: "4px", verticalAlign: "middle" }} /> Following
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Plus size={10} style={{ marginRight: "4px", verticalAlign: "middle" }} /> Follow
-                                      </>
-                                    )}
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          </>
-                        )}
-                      </section>
-
-                      {/* TRENDING ROOMS */}
-                      <section className="ce-dashboard-section">
-                        <h3 className="section-title">
-                          <Activity size={14} /> Trending Rooms
-                        </h3>
-                        {isLoadingDashboard && trendingRooms.length === 0 ? (
-                          <TrendingListSkeleton count={2} />
-                        ) : trendingRooms.length === 0 ? (
-                          <div className="empty-state-card compact">
-                            <p>No trending rooms.</p>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="trending-rooms-list">
-                              {trendingRooms.slice(0, 5).map((room, index) => {
-                                const rank = index + 1;
-                                const creatorName = room.createdBy?.username || "Developer";
-                                const creatorAvatar = room.createdBy?.avatar;
-                                const lang = (room.language || "javascript").toLowerCase();
-
-                                let rankIcon = <Flame size={12} />;
-                                if (rank === 1) rankIcon = <Trophy size={12} className="text-gold" />;
-                                else if (rank === 2) rankIcon = <Flame size={12} className="text-orange" />;
-
-                                return (
-                                  <div
-                                    key={room._id}
-                                    className={`trending-room-card rank-${rank}`}
-                                    onClick={() => setSelectedRoomDetails(room)}
-                                  >
-                                    <div className="trending-card-top">
-                                      <div className="trending-creator-info">
-                                        <div
-                                          className="trending-creator-avatar"
-                                          style={{
-                                            backgroundColor: creatorAvatar ? "transparent" : getAvatarColor(creatorName)
-                                          }}
-                                        >
-                                          {creatorAvatar ? (
-                                            <img src={creatorAvatar} alt={creatorName} />
-                                          ) : (
-                                            (creatorName || "D").charAt(0).toUpperCase()
-                                          )}
-                                        </div>
-                                        <span className="trending-creator-name">@{creatorName}</span>
-                                      </div>
-                                      <span className={`trending-rank-badge rank-${rank}`}>
-                                        {rankIcon}
-                                        <span>#{rank}</span>
-                                      </span>
-                                    </div>
-
-                                    <h4 className="trending-card-title">
-                                      {room.title}
-                                    </h4>
-
-                                    <div className="trending-card-bottom">
-                                      <div className="trending-meta-left">
-                                        <span className={`trending-lang-tag lang-${lang}`}>
-                                          <Code size={11} />
-                                          <span>{room.language || "JavaScript"}</span>
-                                        </span>
-                                        {room.lastActivity && (
-                                          <span className="trending-time-ago" title="Last Active">
-                                            <Clock size={11} />
-                                            <span>{formatLastActive(room.lastActivity)}</span>
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      <button
-                                        type="button"
-                                        className={`room-trending-like-btn ce-like-btn-animated ${animatingLikes[room.roomId] ? "heart-pop-active" : ""} ${isRoomLiked(room.roomId) ? "liked" : ""}`}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleLikeRoom(room.roomId);
-                                        }}
-                                        title={isRoomLiked(room.roomId) ? "Unlike Room" : "Like Room"}
-                                      >
-                                        <Heart
-                                          size={12}
-                                          fill={isRoomLiked(room.roomId) ? "currentColor" : "transparent"}
-                                        />
-                                        <span className="like-count-text">{room.likesCount || 0}</span>
-                                      </button>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          </>
-                        )}
-                      </section>
-
-                      {/* SPONSORED PROMOTIONS */}
-                      {(sidebarAds.length > 0 || (isLoadingDashboard && activeAds.length === 0)) && (
-                        <section className="ce-dashboard-section sponsored-ads-section">
-                          <h3 className="section-title text-warning" style={{ marginBottom: "12px", display: "flex", alignItems: "center", gap: "6px" }}>
-                            <Sparkles size={14} style={{ color: "var(--ce-warning)" }} /> Sponsored Promotions
-                          </h3>
-                          <div className="sponsored-ads-container" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                            {isLoadingDashboard && activeAds.length === 0 ? (
-                              <AdSkeleton />
-                            ) : (
-                              sidebarAds.map(ad => (
-                                <a
-                                  key={ad._id}
-                                  href={ad.redirectUrl || undefined}
-                                  target={ad.redirectUrl ? "_blank" : undefined}
-                                  rel="noopener noreferrer"
-                                  className="sponsored-ad-card"
-                                  style={{ color: "inherit" }}
-                                >
-                                  <div className="sponsored-ad-image-wrapper">
-                                    <img
-                                      src={ad.imageUrl}
-                                      alt={ad.title}
-                                      className="sponsored-ad-image"
-                                      loading="lazy"
-                                      style={{
-                                        width: "100%",
-                                        height: "100%",
-                                        objectFit: "cover",
-                                        transition: "transform 0.5s ease"
-                                      }}
-                                    />
-                                    <span className="sponsored-tag" style={{
-                                      position: "absolute",
-                                      top: "8px",
-                                      right: "8px",
-                                      background: "rgba(0, 0, 0, 0.75)",
-                                      color: "var(--ce-warning)",
-                                      fontSize: "0.58rem",
-                                      fontWeight: "800",
-                                      padding: "2px 6px",
-                                      borderRadius: "4px",
-                                      border: "1px solid rgba(255, 215, 0, 0.3)",
-                                      letterSpacing: "1px"
-                                    }}>
-                                      SPONSORED
-                                    </span>
-                                  </div>
-                                  <div className="sponsored-ad-details" style={{ padding: "10px 12px" }}>
-                                    <h4 className="sponsored-ad-title" style={{ fontSize: "0.82rem", fontWeight: "600", color: "var(--ce-text)", margin: "0 0 4px 0", lineHeight: "1.3" }}>
-                                      {ad.title}
-                                    </h4>
-                                    {ad.redirectUrl && (
-                                      <span className="sponsored-ad-link" style={{ fontSize: "0.68rem", color: "var(--ce-primary)", display: "inline-block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
-                                        {ad.redirectUrl.replace(/^https?:\/\/(www\.)?/, "").split("/")[0]} ↗
-                                      </span>
-                                    )}
-                                  </div>
-                                </a>
-                              ))
-                            )}
-                          </div>
-                        </section>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          )}
-          {/* MY ROOMS SECTION */}
-          {activeSection === "myrooms" && (
-            <motion.div
-              key="myrooms"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="myrooms-section-container">
-                {/* Stats Cards Grid for My Rooms */}
-                <div className="ce-stats-grid" style={{ marginBottom: "24px" }}>
-                  <div className="compact-stat-card">
-                    <div className="stat-card-icon-wrapper blue-theme-wrapper">
-                      <FolderGit size={18} />
-                    </div>
-                    <div className="stat-card-info">
-                      <span className="stat-card-label">Total Workspaces</span>
-                      <span className="stat-card-val">
-                        {historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="compact-stat-card">
-                    <div className="stat-card-icon-wrapper green-theme-wrapper">
-                      <Activity size={18} />
-                    </div>
-                    <div className="stat-card-info">
-                      <span className="stat-card-label">Active Now</span>
-                      <span className="stat-card-val">
-                        {historyRooms.filter(r => {
-                          const isCreated = r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id;
-                          const isLive = liveRooms.some(lr => lr.roomId === r.roomId && (lr.activeUsersCount || 0) > 0);
-                          return isCreated && isLive;
-                        }).length}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="compact-stat-card">
-                    <div className="stat-card-icon-wrapper purple-theme-wrapper">
-                      <Globe size={18} />
-                    </div>
-                    <div className="stat-card-info">
-                      <span className="stat-card-label">Public Access</span>
-                      <span className="stat-card-val">
-                        {historyRooms.filter(r => {
-                          const isCreated = r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id;
-                          return isCreated && !r.isPrivate;
-                        }).length}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="compact-stat-card">
-                    <div className="stat-card-icon-wrapper rank-icon-wrapper rank-junior">
-                      <Lock size={18} />
-                    </div>
-                    <div className="stat-card-info">
-                      <span className="stat-card-label">Private / Secure</span>
-                      <span className="stat-card-val">
-                        {historyRooms.filter(r => {
-                          const isCreated = r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id;
-                          return isCreated && r.isPrivate;
-                        }).length}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="section-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "12px", flexWrap: "wrap", marginBottom: "20px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <FolderGit size={18} className="brand-logo" />
-                    <h3 className="section-title">My Created Rooms & Workspaces</h3>
-                  </div>
-                  <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
-                    <div className="section-search-container">
-                      <Search size={13} className="section-search-icon" />
-                      <input
-                        type="text"
-                        placeholder="Search by ID or title..."
-                        value={myRoomsTabSearch}
-                        onChange={(e) => setMyRoomsTabSearch(e.target.value)}
-                        className="section-search-input"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {(() => {
-                  const owned = historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id);
-                  const filteredOwned = owned.filter(room => {
-                    if (!room) return false;
-                    const term = (myRoomsTabSearch || "").toLowerCase();
-                    const title = (room.title || "").toLowerCase();
-                    const roomId = (room.roomId || "").toLowerCase();
-                    return title.includes(term) || roomId.includes(term);
-                  });
-
-                  if (owned.length === 0) {
-                    return (
-                      <div className="empty-state-card" style={{ padding: "48px 24px" }}>
-                        <Folder size={32} className="empty-state-icon" style={{ color: "var(--ce-primary)", marginBottom: "16px" }} />
-                        <h3 style={{ margin: "0 0 8px 0", color: "var(--ce-text-h)" }}>No workspaces found</h3>
-                        <p style={{ margin: "0 0 16px 0", color: "var(--ce-text-muted)", fontSize: "0.82rem" }}>Launch your first collaborative coding workspace right now!</p>
-                        <button
-                          className="room-enter-btn-action"
-                          style={{ margin: "0 auto" }}
-                          onClick={() => {
-                            setFormData({ title: "", language: "javascript", isPrivate: false });
-                            setShowQuickCreateModal(true);
-                          }}
-                        >
-                          <Plus size={14} /> Create Room
-                        </button>
-                      </div>
-                    );
-                  }
-
-                  if (filteredOwned.length === 0) {
-                    return (
-                      <div className="empty-state-card" style={{ padding: "32px" }}>
-                        <Search size={24} className="empty-state-icon" />
-                        <p>No owned rooms match search term "{myRoomsTabSearch}".</p>
-                      </div>
-                    );
-                  }
-
-                  // Split into Active and Offline
-                  const activeRoomsList = filteredOwned.filter(room => {
-                    const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
-                    return roomFromLive && (roomFromLive.activeUsersCount || 0) > 0;
-                  });
-
-                  const offlineRoomsList = filteredOwned.filter(room => {
-                    const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
-                    return !roomFromLive || (roomFromLive.activeUsersCount || 0) === 0;
-                  });
-
-                  return (
-                    <div className="dashboard-split-layout">
-                      <div className="split-column">
-                        <h4 className="split-column-title">
-                          <span className="live-indicator-dot" />
-                          Active Rooms ({activeRoomsList.length})
-                        </h4>
-                        {activeRoomsList.length === 0 ? (
-                          <div className="empty-state-card compact">
-                            <p>No active rooms match your search.</p>
-                          </div>
-                        ) : (
-                          <div className="split-column-cards-list">
-                            {activeRoomsList.map(room => {
-                              const liveRoomObj = liveRooms.find(lr => lr.roomId === room.roomId);
-                              return renderRoomCard(liveRoomObj || room);
-                            })}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="split-column">
-                        <h4 className="split-column-title">
-                          <span className="offline-indicator-dot" />
-                          Offline Rooms ({offlineRoomsList.length})
-                        </h4>
-                        {offlineRoomsList.length === 0 ? (
-                          <div className="empty-state-card compact">
-                            <p>No offline rooms match your search.</p>
-                          </div>
-                        ) : (
-                          <div className="split-column-cards-list">
-                            {offlineRoomsList.map(room => renderRoomCard(room))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-            </motion.div>
-          )}
-
-          {/* ROOM REQUESTS & MY ROOMS SECTION */}
-          {activeSection === "room-requests" && (() => {
-            const ownedRooms = historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id);
-
-            // Filtering for My Created Rooms tab
-            const filteredOwnedRooms = ownedRooms.filter(room => {
-              if (!room) return false;
-              const term = (roomRequestsSearch || "").toLowerCase();
-              const title = (room.title || "").toLowerCase();
-              const roomId = (room.roomId || "").toLowerCase();
-              const lang = (room.language || "").toLowerCase();
-              const matchesSearch = title.includes(term) || roomId.includes(term) || lang.includes(term);
-
-              if (!matchesSearch) return false;
-
-              if (roomRequestsFilter === "pending") {
-                const roomReqs = joinRequests.filter(req => req.roomId === room.roomId);
-                return roomReqs.length > 0;
-              }
-              if (roomRequestsFilter === "private") return !!room.isPrivate;
-              if (roomRequestsFilter === "public") return !room.isPrivate;
-              return true;
-            });
-
-            return (
-              <motion.div
-                key="room-requests"
-                {...pageMotionProps}
-                style={{ width: "100%", height: "100%" }}
-              >
-                <div className="room-requests-section-container">
-                  <div className="mobile-rooms-detail-header">
+              {activeSection === "cp" && (
+                <motion.div
+                  key="cp"
+                  {...pageMotionProps}
+                  className="mobile-subpage-slide"
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className="mobile-subpage-back-header">
                     <button
                       type="button"
                       className="mobile-rooms-back-btn"
-                      onClick={() => {
-                        setMobileRoomsDetailOpen(false);
-                        setMobileRoomsNavDir("back");
-                        navigate("/dashboard/rooms");
-                      }}
+                      onClick={() => handleMobileBack("/dashboard/rooms")}
                     >
                       <ArrowLeft size={16} />
                       <span>Back</span>
                     </button>
-                    <span className="mobile-rooms-detail-title">Room Requests</span>
+                    <span className="mobile-rooms-detail-title">MyVerse</span>
                   </div>
-
-                  {/* 1. TOP HEADER SECTION */}
-                  <div className="ce-req-header-section">
-                    <div className="ce-req-header-left">
-                      <div className="ce-req-eyebrow">
-                        <Sparkles size={13} className="ce-req-eyebrow-icon" />
-                        <span>Collaborative Workspace Hub</span>
-                      </div>
-                      <h2 className="ce-req-title">Room Requests & Workspaces</h2>
-                      <p className="ce-req-subtitle">Manage workspace permissions, review developer join requests, and track your sent requests.</p>
-                    </div>
-                    <div className="ce-req-header-right">
-                      <button
-                        className="ce-req-create-btn"
-                        onClick={() => {
-                          setFormData({ title: "", language: "javascript", isPrivate: false });
-                          setShowQuickCreateModal(true);
-                        }}
-                        type="button"
-                      >
-                        <Plus size={16} />
-                        <span>Create Workspace</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* 2. STATS CARDS GRID (4 HORIZONTAL CARDS) */}
-                  <div className="ce-req-stats-grid">
-                    {/* Card 1: My Workspaces */}
-                    <div className="ce-req-stat-card">
-                      <div className="ce-req-stat-icon-wrap purple">
-                        <FolderGit size={22} />
-                      </div>
-                      <div className="ce-req-stat-content">
-                        <span className="ce-req-stat-label">My Workspaces</span>
-                        <span className="ce-req-stat-val">{ownedRooms.length}</span>
-                        <span className="ce-req-stat-sub">Total rooms created by you</span>
-                      </div>
-                    </div>
-
-                    {/* Card 2: Pending Requests */}
-                    <div className="ce-req-stat-card">
-                      <div className="ce-req-stat-icon-wrap yellow">
-                        <ShieldAlert size={22} />
-                      </div>
-                      <div className="ce-req-stat-content">
-                        <span className="ce-req-stat-label">Pending Requests</span>
-                        <span className="ce-req-stat-val">{joinRequests.length}</span>
-                        <span className="ce-req-stat-sub">Requests waiting for approval</span>
-                      </div>
-                    </div>
-
-                    {/* Card 3: Private Rooms */}
-                    <div className="ce-req-stat-card">
-                      <div className="ce-req-stat-icon-wrap indigo">
-                        <Lock size={22} />
-                      </div>
-                      <div className="ce-req-stat-content">
-                        <span className="ce-req-stat-label">Private Rooms</span>
-                        <span className="ce-req-stat-val">{ownedRooms.filter(r => r.isPrivate).length}</span>
-                        <span className="ce-req-stat-sub">Rooms with access control</span>
-                      </div>
-                    </div>
-
-                    {/* Card 4: Live Active Rooms */}
-                    <div className="ce-req-stat-card">
-                      <div className="ce-req-stat-icon-wrap green">
-                        <Radio size={22} />
-                      </div>
-                      <div className="ce-req-stat-content">
-                        <span className="ce-req-stat-label">Live Active Rooms</span>
-                        <span className="ce-req-stat-val">
-                          {ownedRooms.filter(r => liveRooms.some(lr => lr.roomId === r.roomId && (lr.activeUsersCount || 0) > 0)).length}
-                        </span>
-                        <span className="ce-req-stat-sub">Rooms currently active</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 3. TABS & SEARCH BAR */}
-                  <div className="ce-req-tabs-bar">
-                    <div className="ce-req-tab-buttons">
-                      <button
-                        className={`ce-req-tab-btn ${roomRequestsTab === "myrooms" ? "active" : ""}`}
-                        onClick={() => setRoomRequestsTab("myrooms")}
-                        type="button"
-                      >
-                        <FolderGit size={15} />
-                        My Created Rooms
-                        <span className="ce-req-tab-badge">{ownedRooms.length}</span>
-                      </button>
-                      <button
-                        className={`ce-req-tab-btn ${roomRequestsTab === "incoming" ? "active" : ""}`}
-                        onClick={() => setRoomRequestsTab("incoming")}
-                        type="button"
-                      >
-                        <ShieldAlert size={15} />
-                        Incoming Requests
-                        <span className={`ce-req-tab-badge ${joinRequests.length > 0 ? "highlight" : ""}`}>
-                          {joinRequests.length}
-                        </span>
-                      </button>
-                      <button
-                        className={`ce-req-tab-btn ${roomRequestsTab === "sent" ? "active" : ""}`}
-                        onClick={() => setRoomRequestsTab("sent")}
-                        type="button"
-                      >
-                        <Send size={15} />
-                        Sent Requests
-                        <span className="ce-req-tab-badge">{mySentRequests.length}</span>
-                      </button>
-                    </div>
-
-                    <div className="ce-req-controls-right">
-                      <div className="ce-req-search-box">
-                        <Search size={14} color="#64748b" />
-                        <input
-                          type="text"
-                          placeholder={
-                            roomRequestsTab === "myrooms"
-                              ? "Search my rooms..."
-                              : roomRequestsTab === "incoming"
-                              ? "Search incoming requests..."
-                              : "Search sent requests..."
-                          }
-                          value={roomRequestsTab === "incoming" ? manageRequestSearch : roomRequestsSearch}
-                          onChange={(e) => {
-                            if (roomRequestsTab === "incoming") {
-                              setManageRequestSearch(e.target.value);
-                              setManageRequestLimit(10);
-                            } else {
-                              setRoomRequestsSearch(e.target.value);
-                            }
-                          }}
-                          className="ce-req-search-input"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* TAB 1: MY CREATED ROOMS */}
-                  {roomRequestsTab === "myrooms" && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                      {/* Filter Chips */}
-                      <div className="ce-req-filter-chips-wrap">
-                        <span style={{ fontSize: "0.78rem", fontWeight: "700", color: "#94a3b8", marginRight: "4px" }}>Filter:</span>
-                        {[
-                          { id: "all", label: `All Rooms (${ownedRooms.length})` },
-                          { id: "pending", label: `Pending Requests (${joinRequests.length})` },
-                          { id: "private", label: "Private Only" },
-                          { id: "public", label: "Public Only" }
-                        ].map(f => (
-                          <button
-                            key={f.id}
-                            onClick={() => setRoomRequestsFilter(f.id)}
-                            className={`ce-req-filter-chip ${roomRequestsFilter === f.id ? "active" : ""}`}
-                            type="button"
-                          >
-                            {f.label}
-                          </button>
-                        ))}
-                      </div>
-
-                      {ownedRooms.length === 0 ? (
-                        <div className="ce-live-empty-card">
-                          <div className="ce-live-empty-graphic">
-                            <div className="ce-graphic-topbar">
-                              <span className="ce-graphic-dot" />
-                              <span className="ce-graphic-dot" />
-                              <span className="ce-graphic-dot" />
-                            </div>
-                            <span className="ce-graphic-code-brackets">&lt;/&gt;</span>
-                            <div className="ce-graphic-users-badge">
-                              <FolderGit size={14} />
-                            </div>
-                          </div>
-                          <h3 className="ce-live-empty-title">No Workspaces Created Yet</h3>
-                          <p className="ce-live-empty-desc">
-                            Create your first collaborative code room to start inviting developers and receiving join requests!
-                          </p>
-                          <button
-                            className="ce-req-create-btn"
-                            type="button"
-                            onClick={() => {
-                              setFormData({ title: "", language: "javascript", isPrivate: false });
-                              setShowQuickCreateModal(true);
-                            }}
-                          >
-                            <Plus size={16} /> Create Your First Workspace
-                          </button>
-                        </div>
-                      ) : filteredOwnedRooms.length === 0 ? (
-                        <div className="ce-live-empty-card" style={{ padding: "36px" }}>
-                          <Search size={28} color="#64748b" style={{ marginBottom: 10 }} />
-                          <p style={{ color: "#94a3b8", margin: 0, fontSize: "0.9rem" }}>No rooms match your filter or search criteria.</p>
-                        </div>
-                      ) : (
-                        <div className="ce-req-rooms-grid">
-                          {filteredOwnedRooms.map(room => {
-                            const roomPendingRequests = joinRequests.filter(req => req.roomId === room.roomId);
-                            const liveRoomObj = liveRooms.find(lr => lr.roomId === room.roomId);
-                            const isLive = liveRoomObj && (liveRoomObj.activeUsersCount || 0) > 0;
-                            const activeCount = liveRoomObj ? (liveRoomObj.activeUsersCount || 0) : 0;
-
-                            const lang = (room.language || "javascript").toLowerCase();
-                            const isJS = lang === "javascript" || lang === "js";
-                            const isPy = lang === "python";
-                            const isCpp = lang === "cpp" || lang === "c++";
-                            const isJava = lang === "java";
-                            const isHtml = lang === "html";
-
-                            const langColor = isJS ? "#f59e0b" : isPy ? "#3b82f6" : isCpp ? "#06b6d4" : isJava ? "#ef4444" : isHtml ? "#f97316" : "#a855f7";
-                            const langBg = isJS ? "rgba(245, 158, 11, 0.12)" : isPy ? "rgba(59, 130, 246, 0.12)" : isCpp ? "rgba(6, 182, 212, 0.12)" : isJava ? "rgba(239, 68, 68, 0.12)" : isHtml ? "rgba(249, 115, 22, 0.12)" : "rgba(168, 85, 247, 0.12)";
-                            const langBorder = isJS ? "rgba(245, 158, 11, 0.3)" : isPy ? "rgba(59, 130, 246, 0.3)" : isCpp ? "rgba(6, 182, 212, 0.3)" : isJava ? "rgba(239, 68, 68, 0.3)" : isHtml ? "rgba(249, 115, 22, 0.3)" : "rgba(168, 85, 247, 0.3)";
-
-                            return (
-                              <div
-                                key={room.roomId || room._id}
-                                className={`ce-req-room-card ${roomPendingRequests.length > 0 ? "has-pending" : ""}`}
-                              >
-                                {/* Card Header with Badges and Title */}
-                                <div className="ce-req-card-top">
-                                  <div className="ce-req-card-badges-row">
-                                    <span className="ce-req-lang-badge" style={{ background: langBg, color: langColor, borderColor: langBorder }}>
-                                      <span className="ce-req-lang-dot" style={{ background: langColor }} />
-                                      {room.language || "javascript"}
-                                    </span>
-                                    {room.isPrivate ? (
-                                      <span className="ce-req-visibility-badge private">
-                                        <Lock size={11} /> Private
-                                      </span>
-                                    ) : (
-                                      <span className="ce-req-visibility-badge public">
-                                        <Globe size={11} /> Public
-                                      </span>
-                                    )}
-                                    <span className={`ce-req-live-badge ${isLive ? "live" : "idle"}`}>
-                                      <span className={`ce-req-live-dot ${isLive ? "live-pulse" : ""}`} />
-                                      {isLive ? `${activeCount} Online` : "Idle"}
-                                    </span>
-                                  </div>
-                                  <h3 className="ce-req-card-title" title={room.title}>
-                                    {room.title}
-                                  </h3>
-                                </div>
-
-                                {/* Room Meta / ID Row */}
-                                <div className="ce-req-meta-row">
-                                  <div className="ce-req-id-pill">
-                                    <span className="ce-req-id-label">ID:</span>
-                                    <code className="ce-req-id-code">{room.roomId}</code>
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        navigator.clipboard.writeText(room.roomId);
-                                        addToast("Room ID copied to clipboard!", "success");
-                                      }}
-                                      className="ce-req-copy-btn"
-                                      title="Copy Room ID"
-                                      type="button"
-                                    >
-                                      <Copy size={12} />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                {/* Room Code Info for Private Rooms */}
-                                {room.isPrivate && room.joinCode && (
-                                  <div className="ce-req-code-box">
-                                    <div className="ce-req-code-left">
-                                      <Lock size={12} className="ce-req-code-lock-icon" />
-                                      <span className="ce-req-code-label">Access Code:</span>
-                                      <code className="ce-req-code-val">{room.joinCode}</code>
-                                    </div>
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        navigator.clipboard.writeText(room.joinCode);
-                                        addToast("Private code copied!", "success");
-                                      }}
-                                      className="ce-req-code-copy-btn"
-                                      title="Copy Join Code"
-                                      type="button"
-                                    >
-                                      <Copy size={12} />
-                                    </button>
-                                  </div>
-                                )}
-
-                                {/* Action Buttons Footer */}
-                                <div className="ce-req-card-actions">
-                                  <button
-                                    onClick={() => handleJoinRoomDirect(room)}
-                                    className="ce-req-btn-enter"
-                                    type="button"
-                                  >
-                                    <DoorOpen size={14} /> Enter Room
-                                  </button>
-                                  {room.isPrivate && (
-                                    <button
-                                      onClick={() => {
-                                        setManageRequestsRoomId(room.roomId);
-                                        setRoomRequestsTab("incoming");
-                                      }}
-                                      className={`ce-req-btn-badge ${roomPendingRequests.length > 0 ? "highlight" : ""}`}
-                                      type="button"
-                                      title="Manage Pending Access Requests"
-                                    >
-                                      <ShieldAlert size={14} />
-                                      <span>Requests</span>
-                                      {roomPendingRequests.length > 0 && (
-                                        <span className="ce-req-badge-counter">{roomPendingRequests.length}</span>
-                                      )}
-                                    </button>
-                                  )}
-                                  <button
-                                    onClick={() => setSelectedRoomDetails(room)}
-                                    className="ce-req-btn-secondary"
-                                    type="button"
-                                    title="View Members & Details"
-                                  >
-                                    <SettingsIcon size={14} /> Manage
-                                  </button>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* TAB 2: INCOMING REQUESTS */}
-                  {roomRequestsTab === "incoming" && (() => {
-                    const filteredRequests = joinRequests
-                      .filter(req => {
-                        if (manageRequestsRoomId && req.roomId !== manageRequestsRoomId) return false;
-                        const term = (manageRequestSearch || "").toLowerCase();
-                        const uname = (req.username || req.user?.username || "").toLowerCase();
-                        const rtitle = (req.roomTitle || "").toLowerCase();
-                        return uname.includes(term) || rtitle.includes(term);
-                      })
-                      .sort((a, b) => {
-                        const tA = new Date(a.createdAt || 0).getTime();
-                        const tB = new Date(b.createdAt || 0).getTime();
-                        return manageRequestSort === "newest" ? tB - tA : tA - tB;
-                      });
-
-                    const activeRequest = filteredRequests.find(r => r.requestId === selectedRequestId) || filteredRequests[0];
-
-                    const handleAcceptAll = async () => {
-                      if (filteredRequests.length === 0) return;
-                      addToast(`Approving ${filteredRequests.length} join requests...`, "info");
-                      for (const req of filteredRequests) {
-                        await handleRespondRequest(req.roomId, req.user?._id || req.user, "accept");
-                      }
-                      addToast(`Approved all requests!`, "success");
-                    };
-
-                    const handleRejectAll = async () => {
-                      if (filteredRequests.length === 0) return;
-                      addToast(`Declining ${filteredRequests.length} join requests...`, "info");
-                      for (const req of filteredRequests) {
-                        await handleRespondRequest(req.roomId, req.user?._id || req.user, "reject");
-                      }
-                      addToast(`Declined all requests.`, "success");
-                    };
-
-                    const getMockIP = (userId) => {
-                      if (!userId) return "192.168.1.12";
-                      let codeSum = 0;
-                      for (let i = 0; i < userId.length; i++) codeSum += userId.charCodeAt(i);
-                      return `192.168.1.${(codeSum % 250) + 2}`;
-                    };
-
-                    const getMockDevice = (userId) => {
-                      if (!userId) return "Windows • Chrome";
-                      const platforms = ["Windows • Chrome", "macOS • Safari", "Linux • Firefox", "iOS • Safari App", "Android • Chrome Mobile"];
-                      let codeSum = 0;
-                      for (let i = 0; i < userId.length; i++) codeSum += userId.charCodeAt(i);
-                      return platforms[codeSum % platforms.length];
-                    };
-
-                    const getMockMemberSince = (reqUser) => {
-                      const regDateStr = reqUser?.createdAt || reqUser?.user?.createdAt;
-                      if (regDateStr) {
-                        return new Date(regDateStr).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
-                      }
-                      return "May 10, 2025";
-                    };
-
-                    return (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                        {/* Go Back Link if viewing room requests for a specific room */}
-                        {manageRequestsRoomId && (
-                          <div style={{ display: "flex", justifyContent: "flex-start", marginBottom: "4px" }}>
-                            <button
-                              onClick={() => {
-                                setManageRequestsRoomId(null);
-                                setRoomRequestsTab("myrooms");
-                              }}
-                              className="ce-req-back-btn"
-                              type="button"
-                            >
-                              <ArrowLeft size={15} /> Back to My Workspaces
-                            </button>
-                          </div>
-                        )}
-
-                        {/* Banner Card Header */}
-                        <div className="ce-req-banner">
-                          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-                            <div className="ce-live-stat-icon-wrap yellow" style={{ width: 42, height: 42 }}>
-                              <ShieldAlert size={20} />
-                            </div>
-                            <div>
-                              <h3 style={{ fontSize: "1.1rem", fontWeight: "800", color: "var(--ce-text-h, #ffffff)", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
-                                Pending Access Requests
-                                <span style={{ fontSize: "0.76rem", fontWeight: "800", background: "#f59e0b", color: "#000000", padding: "2px 8px", borderRadius: "12px" }}>
-                                  {filteredRequests.length}
-                                </span>
-                              </h3>
-                              <p style={{ fontSize: "0.8rem", color: "#94a3b8", margin: "3px 0 0 0" }}>
-                                Manage and review developers requesting access to your private workspaces.
-                              </p>
-                            </div>
-                          </div>
-
-                          {filteredRequests.length > 0 && (
-                            <div style={{ display: "flex", gap: "8px" }}>
-                              <button
-                                onClick={handleRejectAll}
-                                className="ce-req-btn-danger-outline"
-                                type="button"
-                              >
-                                <X size={14} /> Decline All
-                              </button>
-                              <button
-                                onClick={handleAcceptAll}
-                                className="ce-req-btn-success"
-                                type="button"
-                              >
-                                <Check size={14} /> Approve All
-                              </button>
-                            </div>
-                          )}
-                        </div>
-
-                        {joinRequests.length === 0 ? (
-                          <div className="ce-live-empty-card">
-                            <Check size={36} color="#10b981" style={{ marginBottom: 12 }} />
-                            <h3 className="ce-live-empty-title">No Pending Join Requests</h3>
-                            <p className="ce-live-empty-desc">
-                              All access requests for your private rooms have been processed!
-                            </p>
-                          </div>
-                        ) : filteredRequests.length === 0 ? (
-                          <div className="ce-live-empty-card" style={{ padding: "36px" }}>
-                            <Search size={28} color="#64748b" style={{ marginBottom: 8 }} />
-                            <p style={{ color: "#94a3b8", margin: 0, fontSize: "0.9rem" }}>No pending requests match your search filter.</p>
-                          </div>
-                        ) : (
-                          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-                            {/* Search and Sort Toolbar */}
-                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
-                              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-                                <select
-                                  value={manageRequestSort}
-                                  onChange={(e) => setManageRequestSort(e.target.value)}
-                                  className="ce-req-select-sort"
-                                  aria-label="Sort join requests list"
-                                >
-                                  <option value="newest">Newest First</option>
-                                  <option value="oldest">Oldest First</option>
-                                </select>
-                              </div>
-
-                              <div style={{ fontSize: "0.82rem", color: "#94a3b8" }}>
-                                Showing 1-{Math.min(manageRequestLimit, filteredRequests.length)} of {filteredRequests.length} requests
-                              </div>
-                            </div>
-
-                            {/* Split Layout: Left List vs Right Detail Panel */}
-                            <div className="ce-req-split-layout">
-                              {/* Left Column: Requests Cards List */}
-                              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                                {filteredRequests.slice(0, manageRequestLimit).map(req => {
-                                  const isActive = activeRequest && String(req.requestId) === String(activeRequest.requestId);
-                                  return (
-                                    <div
-                                      key={req.requestId}
-                                      onClick={() => setSelectedRequestId(req.requestId)}
-                                      className={`ce-req-user-item ${isActive ? "active" : ""}`}
-                                    >
-                                      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                                        <div style={{ width: "40px", height: "40px", borderRadius: "50%", overflow: "hidden", background: req.user?.avatar ? "transparent" : getAvatarColor(req.username || req.user?.username || "D"), display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: "700", fontSize: "0.95rem" }}>
-                                          {req.user?.avatar ? (
-                                            <img src={req.user.avatar} alt={req.username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                                          ) : (
-                                            (req.username || req.user?.username || "D").charAt(0).toUpperCase()
-                                          )}
-                                        </div>
-                                        <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
-                                          <span style={{ fontSize: "0.9rem", fontWeight: "700", color: "var(--ce-text-h, #ffffff)" }}>
-                                            {req.username || req.user?.username}
-                                          </span>
-                                          <span style={{ fontSize: "0.8rem", color: "#94a3b8" }}>
-                                            Room: <strong style={{ color: "#cbd5e1" }}>{req.roomTitle}</strong>
-                                          </span>
-                                          <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                                            Requested {timeAgo(req.createdAt)}
-                                          </span>
-                                        </div>
-                                      </div>
-
-                                      <div style={{ display: "flex", gap: "6px" }} onClick={(e) => e.stopPropagation()}>
-                                        <button
-                                          onClick={() => handleRespondRequest(req.roomId, req.user?._id || req.user, "accept")}
-                                          className="ce-req-mini-btn-accept"
-                                          title="Accept Request"
-                                          type="button"
-                                        >
-                                          <Check size={14} />
-                                        </button>
-                                        <button
-                                          onClick={() => handleRespondRequest(req.roomId, req.user?._id || req.user, "reject")}
-                                          className="ce-req-mini-btn-reject"
-                                          title="Reject Request"
-                                          type="button"
-                                        >
-                                          <X size={14} />
-                                        </button>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-
-                                {filteredRequests.length > manageRequestLimit && (
-                                  <button
-                                    onClick={() => setManageRequestLimit(prev => prev + 10)}
-                                    className="ce-req-load-more-btn"
-                                    type="button"
-                                  >
-                                    Load More Requests ↓
-                                  </button>
-                                )}
-                              </div>
-
-                              {/* Right Column: Requester Detailed Info Inspector Card */}
-                              <div>
-                                {activeRequest ? (
-                                  <div className="ce-req-inspector">
-                                    {/* Big Header Avatar Stack */}
-                                    <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-                                      <div style={{ position: "relative" }}>
-                                        <div style={{ width: "60px", height: "60px", borderRadius: "50%", overflow: "hidden", background: activeRequest.user?.avatar ? "transparent" : getAvatarColor(activeRequest.username || activeRequest.user?.username || "D"), display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: "1.5rem", fontWeight: "700" }}>
-                                          {activeRequest.user?.avatar ? (
-                                            <img src={activeRequest.user.avatar} alt={activeRequest.username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                                          ) : (
-                                            (activeRequest.username || activeRequest.user?.username || "D").charAt(0).toUpperCase()
-                                          )}
-                                        </div>
-                                        <span style={{ width: "12px", height: "12px", borderRadius: "50%", background: "#10b981", border: "2px solid #0b0f19", position: "absolute", bottom: "2px", right: "2px" }} />
-                                      </div>
-                                      <div style={{ display: "flex", flexDirection: "column" }}>
-                                        <span style={{ fontSize: "1.15rem", fontWeight: "800", color: "var(--ce-text-h, #ffffff)" }}>
-                                          {activeRequest.username || activeRequest.user?.username}
-                                        </span>
-                                        <span style={{ fontSize: "0.82rem", color: "#94a3b8" }}>
-                                          {activeRequest.user?.email || `${activeRequest.username || "developer"}@codeexpo.com`}
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    {/* Detailed Properties Grid */}
-                                    <div className="ce-req-details-grid">
-                                      <div className="ce-req-detail-row">
-                                        <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
-                                          <Code size={14} color="#f59e0b" />
-                                          <span>Requested Room</span>
-                                        </div>
-                                        <span style={{ fontWeight: "700", color: "var(--ce-text-h, #ffffff)" }}>{activeRequest.roomTitle}</span>
-                                      </div>
-
-                                      <div className="ce-req-detail-row">
-                                        <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
-                                          <Clock size={14} color="#3b82f6" />
-                                          <span>Requested At</span>
-                                        </div>
-                                        <span style={{ fontWeight: "600", color: "var(--ce-text-h, #ffffff)" }}>
-                                          {timeAgo(activeRequest.createdAt)}
-                                        </span>
-                                      </div>
-
-                                      <div className="ce-req-detail-row">
-                                        <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
-                                          <Activity size={14} color="#10b981" />
-                                          <span>User Status</span>
-                                        </div>
-                                        <span style={{ fontSize: "0.72rem", fontWeight: "700", padding: "2px 8px", borderRadius: "10px", background: "rgba(16, 185, 129, 0.12)", color: "#10b981", textTransform: "uppercase" }}>Online</span>
-                                      </div>
-
-                                      <div className="ce-req-detail-row">
-                                        <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
-                                          <User size={14} color="#f59e0b" />
-                                          <span>User Role</span>
-                                        </div>
-                                        <span style={{ fontSize: "0.72rem", fontWeight: "700", padding: "2px 8px", borderRadius: "10px", background: "rgba(59, 130, 246, 0.12)", color: "#3b82f6", textTransform: "uppercase" }}>User</span>
-                                      </div>
-
-                                      <div className="ce-req-detail-row">
-                                        <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
-                                          <Globe size={14} color="#06b6d4" />
-                                          <span>IP Address</span>
-                                        </div>
-                                        <span style={{ fontWeight: "600", color: "var(--ce-text-h, #ffffff)" }}>{getMockIP(activeRequest.user?._id || activeRequest.user)}</span>
-                                      </div>
-
-                                      <div className="ce-req-detail-row">
-                                        <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
-                                          <Laptop size={14} color="#a855f7" />
-                                          <span>Device</span>
-                                        </div>
-                                        <span style={{ fontWeight: "600", color: "var(--ce-text-h, #ffffff)" }}>{getMockDevice(activeRequest.user?._id || activeRequest.user)}</span>
-                                      </div>
-
-                                      <div className="ce-req-detail-row">
-                                        <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
-                                          <Calendar size={14} color="#ec4899" />
-                                          <span>Member Since</span>
-                                        </div>
-                                        <span style={{ fontWeight: "600", color: "var(--ce-text-h, #ffffff)" }}>{getMockMemberSince(activeRequest.user)}</span>
-                                      </div>
-                                    </div>
-
-                                    {/* Additional Info Section */}
-                                    <div style={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", paddingTop: "12px" }}>
-                                      <span style={{ fontSize: "0.75rem", fontWeight: "700", color: "#94a3b8", textTransform: "uppercase" }}>Additional Info</span>
-                                      <p style={{ fontSize: "0.82rem", color: "#cbd5e1", margin: "4px 0 0 0", fontStyle: "italic" }}>
-                                        No additional information available for this user request.
-                                      </p>
-                                    </div>
-
-                                    {/* Action Buttons Footer inside inspector */}
-                                    <div style={{ display: "flex", gap: "10px", marginTop: "4px" }}>
-                                      <button
-                                        onClick={() => handleRespondRequest(activeRequest.roomId, activeRequest.user?._id || activeRequest.user, "accept")}
-                                        className="ce-req-btn-success"
-                                        style={{ flex: 1, padding: "11px 16px", borderRadius: "8px", fontSize: "0.84rem", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
-                                        type="button"
-                                      >
-                                        <Check size={15} /> Accept Request
-                                      </button>
-                                      <button
-                                        onClick={() => handleRespondRequest(activeRequest.roomId, activeRequest.user?._id || activeRequest.user, "reject")}
-                                        className="ce-req-btn-danger"
-                                        style={{ flex: 1, padding: "11px 16px", borderRadius: "8px", fontSize: "0.84rem", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
-                                        type="button"
-                                      >
-                                        <X size={15} /> Reject Request
-                                      </button>
-                                    </div>
-                                  </div>
-                                ) : (
-                                  <div className="ce-live-empty-card" style={{ padding: "32px", height: "240px" }}>
-                                    <ShieldAlert size={28} color="#64748b" style={{ marginBottom: "8px" }} />
-                                    <p style={{ margin: 0, fontSize: "0.82rem", color: "#94a3b8", textAlign: "center" }}>Select an incoming request to view detailed profile metadata</p>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {/* TAB 3: SENT REQUESTS */}
-                  {roomRequestsTab === "sent" && (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                      {mySentRequests.length === 0 ? (
-                        <div className="ce-live-empty-card">
-                          <Send size={36} color="#f59e0b" style={{ marginBottom: 12 }} />
-                          <h3 className="ce-live-empty-title">No Sent Access Requests</h3>
-                          <p className="ce-live-empty-desc">
-                            You haven't submitted join requests to any private workspaces recently.
-                          </p>
-                        </div>
-                      ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                          {mySentRequests.map(req => (
-                            <div
-                              key={req.roomId}
-                              className="ce-req-sent-card"
-                            >
-                              <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                  <span style={{ fontSize: "0.95rem", fontWeight: "700", color: "var(--ce-text-h, #ffffff)" }}>{req.title}</span>
-                                  <span style={{ fontSize: "0.68rem", padding: "2px 6px", borderRadius: "4px", background: "rgba(245, 158, 11, 0.12)", color: "#f59e0b", fontWeight: "700", textTransform: "uppercase" }}>{req.language}</span>
-                                </div>
-                                <span style={{ fontSize: "0.8rem", color: "#94a3b8" }}>
-                                  Room Owner: <strong style={{ color: "#cbd5e1" }}>{req.createdBy?.username || "Owner"}</strong> {req.createdBy?.email && `(${req.createdBy.email})`}
-                                </span>
-                              </div>
-
-                              <div>
-                                {req.status === "pending" && (
-                                  <span style={{ fontSize: "0.78rem", fontWeight: "700", padding: "6px 14px", background: "rgba(245, 158, 11, 0.12)", color: "#f59e0b", border: "1px solid rgba(245, 158, 11, 0.3)", borderRadius: "16px" }}>
-                                    ⏳ Pending Approval
-                                  </span>
-                                )}
-                                {req.status === "rejected" && (
-                                  <span style={{ fontSize: "0.78rem", fontWeight: "700", padding: "6px 14px", background: "rgba(239, 68, 68, 0.12)", color: "#ef4444", border: "1px solid rgba(239, 68, 68, 0.3)", borderRadius: "16px" }}>
-                                    ❌ Request Declined
-                                  </span>
-                                )}
-                                {req.status === "accepted" && (
-                                  <button
-                                    onClick={() => handleJoinRoomDirect(req.roomId)}
-                                    className="ce-req-btn-success"
-                                    style={{ padding: "6px 16px", borderRadius: "8px", fontSize: "0.8rem" }}
-                                    type="button"
-                                  >
-                                    Enter Approved Room
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                </div>
-              </motion.div>
-            );
-          })()}
-
-          {/* LIVE ROOMS SECTION */}
-          {activeSection === "liverooms" && (
-            <motion.div
-              key="liverooms"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="liverooms-section-container">
-                <div className="mobile-rooms-detail-header">
-                  <button
-                    type="button"
-                    className="mobile-rooms-back-btn"
-                    onClick={() => {
-                      setMobileRoomsDetailOpen(false);
-                      setMobileRoomsNavDir("back");
-                      navigate("/dashboard/rooms");
-                    }}
-                  >
-                    <ArrowLeft size={16} />
-                    <span>Back</span>
-                  </button>
-                  <span className="mobile-rooms-detail-title">Live Rooms</span>
-                </div>
-
-                {/* 1. TOP HEADER SECTION */}
-                <div className="ce-live-header-section">
-                  <div className="ce-live-header-left">
-                    <h2 className="ce-live-title">Live Workspace</h2>
-                    <p className="ce-live-subtitle">Join an active coding room or launch your own to collaborate in real-time.</p>
-                  </div>
-                  <div className="ce-live-header-right">
-                    <button
-                      className="ce-how-it-works-btn"
-                      onClick={() => setShowLiveHowItWorks(true)}
-                      type="button"
-                    >
-                      <HelpCircle size={15} />
-                      <span>How it works?</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 2. STATS CARDS GRID (3 HORIZONTAL CARDS) */}
-                <div className="ce-live-stats-grid">
-                  {/* Card 1: Active Rooms */}
-                  <div className="ce-live-stat-card">
-                    <div className="ce-live-stat-icon-wrap green">
-                      <Users size={20} />
-                    </div>
-                    <div className="ce-live-stat-content">
-                      <span className="ce-live-stat-label">Active Rooms</span>
-                      <span className="ce-live-stat-val">{liveRooms.length}</span>
-                      <span className="ce-live-stat-sub">Rooms currently live</span>
-                    </div>
-                  </div>
-
-                  {/* Card 2: Active Developers */}
-                  <div className="ce-live-stat-card">
-                    <div className="ce-live-stat-icon-wrap yellow">
-                      <Users size={20} />
-                    </div>
-                    <div className="ce-live-stat-content">
-                      <span className="ce-live-stat-label">Active Developers</span>
-                      <span className="ce-live-stat-val">
-                        {liveRooms.reduce((acc, r) => acc + (r.activeUsersCount || (Array.isArray(r.activeUsers) ? r.activeUsers.length : 0) || 0), 0)}
-                      </span>
-                      <span className="ce-live-stat-sub">Developers online right now</span>
-                    </div>
-                  </div>
-
-                  {/* Card 3: Total Rooms Created */}
-                  <div className="ce-live-stat-card">
-                    <div className="ce-live-stat-icon-wrap gold">
-                      <FolderGit size={20} />
-                    </div>
-                    <div className="ce-live-stat-content">
-                      <span className="ce-live-stat-label">Total Rooms Created</span>
-                      <span className="ce-live-stat-val">
-                        {historyRooms.length || publicRooms.length || 0}
-                      </span>
-                      <span className="ce-live-stat-sub">Rooms created on CodeExpo</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. TABS & CONTROLS BAR */}
-                <div className="ce-live-tabs-bar">
-                  <div className="ce-live-tab-buttons">
-                    <button
-                      className={`ce-live-tab-btn ${liveSubTab === "live" ? "active" : ""}`}
-                      onClick={() => setLiveSubTab("live")}
-                      type="button"
-                    >
-                      Live Workspace
-                    </button>
-                    <button
-                      className={`ce-live-tab-btn ${liveSubTab === "ended" ? "active" : ""}`}
-                      onClick={() => setLiveSubTab("ended")}
-                      type="button"
-                    >
-                      Recently Ended
-                    </button>
-                  </div>
-
-                  <div className="ce-live-controls-right">
-                    <div className="ce-live-search-box">
-                      <Search size={14} color="#64748b" />
-                      <input
-                        type="text"
-                        placeholder="Search live rooms..."
-                        value={liveRoomsSearch}
-                        onChange={(e) => setLiveRoomsSearch(e.target.value)}
-                        className="ce-live-search-input"
-                      />
-                    </div>
-                    <button
-                      className="ce-live-filter-btn"
-                      title="Filter Rooms"
-                      type="button"
-                    >
-                      <SlidersHorizontal size={15} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* 4. CONTENT (EMPTY STATE OR ROOMS GRID) */}
-                {(() => {
-                  const targetList = liveSubTab === "live"
-                    ? (liveRooms || [])
-                    : (historyRooms || []).slice(0, 12);
-
-                  const filteredList = targetList.filter(room => {
-                    if (!room) return false;
-                    const term = (liveRoomsSearch || "").toLowerCase().trim();
-                    if (!term) return true;
-                    const title = (room.title || "").toLowerCase();
-                    const roomId = (room.roomId || "").toLowerCase();
-                    const lang = (room.language || "").toLowerCase();
-                    return title.includes(term) || roomId.includes(term) || lang.includes(term);
-                  });
-
-                  if (filteredList.length === 0) {
-                    if (liveRoomsSearch.trim() && targetList.length > 0) {
-                      return (
-                        <div className="ce-live-empty-card">
-                          <Search size={28} color="#f59e0b" style={{ marginBottom: "12px" }} />
-                          <h3 className="ce-live-empty-title">No Rooms Found</h3>
-                          <p className="ce-live-empty-desc">No workspaces match your search term "{liveRoomsSearch}".</p>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <div className="ce-live-empty-card">
-                        <div className="ce-live-empty-graphic">
-                          <div className="ce-graphic-topbar">
-                            <span className="ce-graphic-dot" />
-                            <span className="ce-graphic-dot" />
-                            <span className="ce-graphic-dot" />
-                          </div>
-                          <span className="ce-graphic-code-brackets">&lt;/&gt;</span>
-                          <div className="ce-graphic-users-badge">
-                            <Users size={14} />
-                          </div>
-                        </div>
-
-                        <h3 className="ce-live-empty-title">
-                          {liveSubTab === "live" ? "No Active Workspaces Found" : "No Recently Ended Rooms"}
-                        </h3>
-                        <p className="ce-live-empty-desc" style={{ whiteSpace: "pre-line" }}>
-                          {liveSubTab === "live"
-                            ? "There are no live coding rooms at the moment.\nBe the first to start a room and invite others to collaborate!"
-                            : "You haven't participated in any rooms recently.\nLaunch a room or join a live session to get started!"}
-                        </p>
-
-                        <button
-                          className="ce-live-launch-btn"
-                          type="button"
-                          onClick={() => {
-                            setFormData({ title: "", language: "javascript", isPrivate: false });
-                            setShowQuickCreateModal(true);
-                          }}
-                        >
-                          <Plus size={16} />
-                          <span>Launch Your Room</span>
-                        </button>
-
-                        <div className="ce-live-empty-footer-subtext">
-                          <div className="ce-live-subtext-line" />
-                          <span className="ce-live-subtext-label">Real-time coding &bull; Share ideas &bull; Build together</span>
-                          <div className="ce-live-subtext-line" />
-                        </div>
-                      </div>
-                    );
-                  }
-
-                  return (
-                    <div className="rooms-grid-explore">
-                      {filteredList.map(room => renderRoomCard(room))}
-                    </div>
-                  );
-                })()}
-
-                {/* 5. "HOW IT WORKS" MODAL */}
-                {showLiveHowItWorks && createPortal(
-                  <div className="ce-hiw-modal-overlay" onClick={() => setShowLiveHowItWorks(false)}>
-                    <div className="ce-hiw-dialog" onClick={(e) => e.stopPropagation()}>
-                      <div className="ce-hiw-header">
-                        <h3 className="ce-hiw-title">
-                          <HelpCircle size={18} color="#f59e0b" />
-                          <span>How Live Workspaces Work</span>
-                        </h3>
-                        <button className="ce-hiw-close-btn" onClick={() => setShowLiveHowItWorks(false)} type="button">
-                          <X size={16} />
-                        </button>
-                      </div>
-
-                      <div className="ce-hiw-steps">
-                        <div className="ce-hiw-step-item">
-                          <div className="ce-hiw-step-num">1</div>
-                          <div className="ce-hiw-step-body">
-                            <h4>Create or Join a Room</h4>
-                            <p>Launch a public or private room in your preferred language (JS, Python, C++, Rust, etc.) with a single click.</p>
-                          </div>
-                        </div>
-
-                        <div className="ce-hiw-step-item">
-                          <div className="ce-hiw-step-num">2</div>
-                          <div className="ce-hiw-step-body">
-                            <h4>Real-Time Collaborative Coding</h4>
-                            <p>Code simultaneously with live multiplayer cursors, synchronized typing, and instant Monaco code execution.</p>
-                          </div>
-                        </div>
-
-                        <div className="ce-hiw-step-item">
-                          <div className="ce-hiw-step-num">3</div>
-                          <div className="ce-hiw-step-body">
-                            <h4>Built-In Video, Voice & Chat</h4>
-                            <p>Communicate seamlessly with peers using integrated high-performance WebRTC video/voice calls and live chat.</p>
-                          </div>
-                        </div>
-
-                        <div className="ce-hiw-step-item">
-                          <div className="ce-hiw-step-num">4</div>
-                          <div className="ce-hiw-step-body">
-                            <h4>Auto-Synced History & Social Feed</h4>
-                            <p>Your rooms, task boards, and code changes are automatically synced and can be shared to your developer portfolio.</p>
-                          </div>
-                        </div>
-                      </div>
-
-                      <button
-                        className="ce-hiw-cta-btn"
-                        type="button"
-                        onClick={() => {
-                          setShowLiveHowItWorks(false);
-                          setFormData({ title: "", language: "javascript", isPrivate: false });
-                          setShowQuickCreateModal(true);
-                        }}
-                      >
-                        + Launch Your Room Now
-                      </button>
-                    </div>
-                  </div>,
-                  document.body
-                )}
-              </div>
-            </motion.div>
-          )}
-
-          {/* BOOKMARKS SECTION */}
-          {activeSection === "bookmarks" && (
-            <motion.div
-              key="bookmarks"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="bookmarks-section-container">
-                {/* Stats Cards Grid for Bookmarks */}
-                <div className="ce-stats-grid" style={{ marginBottom: "24px" }}>
-                  <div className="compact-stat-card">
-                    <div className="stat-card-icon-wrapper blue-theme-wrapper">
-                      <Bookmark size={18} />
-                    </div>
-                    <div className="stat-card-info">
-                      <span className="stat-card-label">Total Bookmarked</span>
-                      <span className="stat-card-val">{savedRooms.length}</span>
-                    </div>
-                  </div>
-                  <div className="compact-stat-card">
-                    <div className="stat-card-icon-wrapper green-theme-wrapper">
-                      <Activity size={18} />
-                    </div>
-                    <div className="stat-card-info">
-                      <span className="stat-card-label">Active Now</span>
-                      <span className="stat-card-val">
-                        {savedRooms.filter(r => liveRooms.some(lr => lr.roomId === r.roomId && (lr.activeUsersCount || 0) > 0)).length}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="compact-stat-card">
-                    <div className="stat-card-icon-wrapper purple-theme-wrapper">
-                      <Globe size={18} />
-                    </div>
-                    <div className="stat-card-info">
-                      <span className="stat-card-label">Public Access</span>
-                      <span className="stat-card-val">{savedRooms.filter(r => !r.isPrivate).length}</span>
-                    </div>
-                  </div>
-                  <div className="compact-stat-card">
-                    <div className="stat-card-icon-wrapper rank-icon-wrapper rank-junior">
-                      <Lock size={18} />
-                    </div>
-                    <div className="stat-card-info">
-                      <span className="stat-card-label">Private Rooms</span>
-                      <span className="stat-card-val">{savedRooms.filter(r => r.isPrivate).length}</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="section-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "12px", flexWrap: "wrap", marginBottom: "20px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <Bookmark size={18} className="brand-logo" style={{ color: "var(--ce-accent)" }} />
-                    <h3 className="section-title">My Bookmarked Rooms</h3>
-                  </div>
-                  <div className="section-search-container">
-                    <Search size={13} className="section-search-icon" />
-                    <input
-                      type="text"
-                      placeholder="Search bookmarks..."
-                      value={bookmarkSearch}
-                      onChange={(e) => setBookmarkSearch(e.target.value)}
-                      className="section-search-input"
-                    />
-                  </div>
-                </div>
-
-                {savedRooms.length === 0 ? (
-                  <div className="empty-state-card" style={{ padding: "48px 24px" }}>
-                    <Bookmark size={32} className="empty-state-icon" style={{ color: "var(--ce-accent)", marginBottom: "16px" }} />
-                    <h3 style={{ margin: "0 0 8px 0", color: "var(--ce-text-h)" }}>No bookmarks found</h3>
-                    <p style={{ margin: "0 0 16px 0", color: "var(--ce-text-muted)", fontSize: "0.82rem" }}>You haven't bookmarked any spaces yet. Explore public rooms to save them here!</p>
-                    <button
-                      className="room-enter-btn-action"
-                      style={{ margin: "0 auto" }}
-                      onClick={() => navigate("/dashboard/rooms?subtab=explore")}
-                    >
-                      <Globe size={14} /> Explore Rooms
-                    </button>
-                  </div>
-                ) : (() => {
-                  const filteredBookmarks = (savedRooms || []).filter(room => {
-                    if (!room) return false;
-                    const term = (bookmarkSearch || "").toLowerCase();
-                    const title = (room.title || "").toLowerCase();
-                    const roomId = (room.roomId || "").toLowerCase();
-                    return title.includes(term) || roomId.includes(term);
-                  });
-
-                  if (filteredBookmarks.length === 0) {
-                    return (
-                      <div className="empty-state-card" style={{ padding: "32px" }}>
-                        <Search size={24} className="empty-state-icon" />
-                        <p>No bookmarked rooms match search term "{bookmarkSearch}".</p>
-                      </div>
-                    );
-                  }
-
-                  // Split into Active and Offline
-                  const activeBookmarksList = filteredBookmarks.filter(room => {
-                    const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
-                    return roomFromLive && (roomFromLive.activeUsersCount || 0) > 0;
-                  });
-
-                  const offlineBookmarksList = filteredBookmarks.filter(room => {
-                    const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
-                    return !roomFromLive || (roomFromLive.activeUsersCount || 0) === 0;
-                  });
-
-                  return (
-                    <div className="dashboard-split-layout">
-                      <div className="split-column">
-                        <h4 className="split-column-title">
-                          <span className="live-indicator-dot" />
-                          Active Rooms ({activeBookmarksList.length})
-                        </h4>
-                        {activeBookmarksList.length === 0 ? (
-                          <div className="empty-state-card compact">
-                            <p>No active bookmarked rooms.</p>
-                          </div>
-                        ) : (
-                          <div className="split-column-cards-list">
-                            {activeBookmarksList.map(room => {
-                              const liveRoomObj = liveRooms.find(lr => lr.roomId === room.roomId);
-                              return renderRoomCard(liveRoomObj || room);
-                            })}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="split-column">
-                        <h4 className="split-column-title">
-                          <span className="offline-indicator-dot" />
-                          Offline Rooms ({offlineBookmarksList.length})
-                        </h4>
-                        {offlineBookmarksList.length === 0 ? (
-                          <div className="empty-state-card compact">
-                            <p>No offline bookmarked rooms.</p>
-                          </div>
-                        ) : (
-                          <div className="split-column-cards-list">
-                            {offlineBookmarksList.map(room => renderRoomCard(room))}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-            </motion.div>
-          )}
-
-          {/* NETWORK FEED SECTION */}
-          {activeSection === "feed" && (
-            <motion.div
-              key="feed"
-              {...pageMotionProps}
-              className="feed-section-container"
-              style={{ width: "100%" }}
-            >
-              <DeveloperFeed
-                user={user}
-                addToast={addToast}
-                followingList={followingList}
-                handleFollowToggle={handleFollowToggle}
-                onViewProfile={handleViewUserProfile}
-                suggestions={suggestions}
-                onOpenPost={handleOpenPostModal}
-                onlineUsers={onlineFollows}
-              />
-            </motion.div>
-          )}
-
-          {/* FOLLOWING SECTION */}
-          {activeSection === "following" && (
-            <motion.div
-              key="following"
-              {...pageMotionProps}
-              className="following-section-container"
-            >
-              {/* V2 Sub-navigation tabs */}
-              <div className="social-v2-tabs-nav">
-                <button
-                  onClick={() => setSocialSubTab("explore")}
-                  className={`social-v2-tab-btn ${socialSubTab === "explore" ? "active" : ""}`}
-                >
-                  Explore Developers
-                </button>
-                <button
-                  onClick={() => setSocialSubTab("analytics")}
-                  className={`social-v2-tab-btn ${socialSubTab === "analytics" ? "active" : ""}`}
-                >
-                  Analytics
-                </button>
-              </div>
-
-              <AnimatePresence mode="wait">
-
-                {socialSubTab === "analytics" && (
-                  <motion.div
-                    key="analytics"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    transition={{ duration: 0.18 }}
-                    style={{ width: "100%" }}
-                  >
-                    <NetworkAnalytics addToast={addToast} user={user} />
-                  </motion.div>
-                )}
-
-                {socialSubTab === "explore" && (
-                  <motion.div
-                    key="explore"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    transition={{ duration: 0.18 }}
-                    style={{ width: "100%" }}
-                  >
-                    <div className="network-split-layout" style={{ display: "flex", gap: "24px", width: "100%", alignItems: "flex-start" }}>
-
-                      {/* 70% Left Column */}
-                      <div className="network-left-column" style={{ flex: "0 0 70%", minWidth: 0 }}>
-
-                        {/* Stats row on top of left column */}
-                        <div className="network-quick-stats-grid">
-                          <div className="network-quick-stat">
-                            <div className="network-stat-icon-box">
-                              <UserCheck size={15} />
-                            </div>
-                            <div className="network-stat-meta">
-                              <span className="network-stat-label">Following</span>
-                              <span className="network-stat-val">{followingList.length}</span>
-                            </div>
-                          </div>
-                          <div className="network-quick-stat">
-                            <div className="network-stat-icon-box">
-                              <Users size={15} />
-                            </div>
-                            <div className="network-stat-meta">
-                              <span className="network-stat-label">Followers</span>
-                              <span className="network-stat-val">{followersList.length}</span>
-                            </div>
-                          </div>
-                          <div className="network-quick-stat">
-                            <div className="network-stat-icon-box">
-                              <span className="network-online-dot" />
-                            </div>
-                            <div className="network-stat-meta">
-                              <span className="network-stat-label">Online</span>
-                              <span className="network-stat-val">
-                                {followingList.filter(f => f.isOnline === true || f.isOnline === "true").length}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="section-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "12px", flexWrap: "wrap", marginBottom: "20px" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                            <UserCheck size={18} className="brand-logo" style={{ color: "var(--ce-primary)" }} />
-                            <h3 className="section-title">Developer Network</h3>
-                            {isFollowingLoading && (
-                              <span className="btn-spinner" style={{ marginLeft: "4px" }} />
-                            )}
-                            <AnimatePresence>
-                              {followingSearch && (
-                                <motion.span
-                                  initial={{ opacity: 0, scale: 0.8 }}
-                                  animate={{ opacity: 1, scale: 1 }}
-                                  exit={{ opacity: 0, scale: 0.8 }}
-                                  className="network-search-count-badge"
-                                >
-                                  {filteredFollowing.length} match{filteredFollowing.length !== 1 ? 'es' : ''}
-                                </motion.span>
-                              )}
-                            </AnimatePresence>
-                          </div>
-                          <div className="network-search-group">
-                            <div className="network-search-input-wrapper">
-                              <Search size={14} className="network-search-icon" />
-                              <input
-                                ref={followingSearchInputRef}
-                                type="text"
-                                placeholder="Search developers by name or bio..."
-                                value={followingSearch}
-                                onChange={(e) => {
-                                  setFollowingSearch(e.target.value);
-                                  setVisibleFollowingCount(6);
-                                }}
-                                className="network-search-input"
-                              />
-                              <AnimatePresence>
-                                {followingSearch && (
-                                  <motion.button
-                                    initial={{ opacity: 0, scale: 0.8 }}
-                                    animate={{ opacity: 1, scale: 1 }}
-                                    exit={{ opacity: 0, scale: 0.8 }}
-                                    type="button"
-                                    className="network-clear-btn"
-                                    onClick={() => {
-                                      setFollowingSearch("");
-                                      setVisibleFollowingCount(6);
-                                      followingSearchInputRef.current?.focus();
-                                    }}
-                                    aria-label="Clear search"
-                                  >
-                                    <X size={14} />
-                                  </motion.button>
-                                )}
-                              </AnimatePresence>
-                            </div>
-                          </div>
-                        </div>
-
-                        {followingList.length === 0 ? (
-                          <div className="empty-state-card" style={{ padding: "40px 24px", marginBottom: "32px" }}>
-                            <Users size={32} className="empty-state-icon" style={{ color: "var(--ce-text-muted)", marginBottom: "16px" }} />
-                            <h3 style={{ margin: "0 0 8px 0", color: "var(--ce-text-h)" }}>Not following anyone yet</h3>
-                            <p style={{ margin: "0 0 16px 0", color: "var(--ce-text-muted)", fontSize: "0.82rem" }}>Start building your network! Follow developers from suggestions on the sidebar or the Global Leaderboard.</p>
-                          </div>
-                        ) : (() => {
-                          if (filteredFollowing.length === 0) {
-                            return (
-                              <motion.div
-                                initial={{ opacity: 0, y: 10 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: -10 }}
-                                className="empty-state-card search-empty-state"
-                                style={{ padding: "40px 24px", marginBottom: "32px", textAlign: "center" }}
-                              >
-                                <div className="search-empty-icon-wrapper">
-                                  <Search size={28} className="empty-state-icon-glow" />
-                                </div>
-                                <h4 style={{ margin: "16px 0 8px 0", color: "var(--ce-text-h)", fontSize: "1rem" }}>No results found</h4>
-                                <p style={{ margin: "0 0 16px 0", color: "var(--ce-text-muted)", fontSize: "0.82rem" }}>
-                                  We couldn't find any followed developers matching "<strong>{followingSearch}</strong>".
-                                </p>
-                                <button
-                                  type="button"
-                                  className="network-clear-search-btn"
-                                  onClick={() => {
-                                    setFollowingSearch("");
-                                    setVisibleFollowingCount(6);
-                                    followingSearchInputRef.current?.focus();
-                                  }}
-                                >
-                                  Clear Search
-                                </button>
-                              </motion.div>
-                            );
-                          }
-
-                          return (
-                            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%" }}>
-                              <motion.div
-                                layout
-                                className="following-developers-grid"
-                                style={{ width: "100%", marginBottom: "24px", position: "relative" }}
-                              >
-                                <AnimatePresence mode="popLayout">
-                                  {filteredFollowing.slice(0, visibleFollowingCount).map(dev => {
-                                    const isOnline = dev.isOnline === true || dev.isOnline === "true";
-                                    const followsYou = followersList.some(f => String(f._id || f) === String(dev._id || dev.id));
-                                    return (
-                                      <motion.div
-                                        layout
-                                        initial={{ opacity: 0, scale: 0.9 }}
-                                        animate={{ opacity: 1, scale: 1 }}
-                                        exit={{ opacity: 0, scale: 0.9, y: 15 }}
-                                        transition={{ type: "spring", stiffness: 220, damping: 26 }}
-                                        key={String(dev._id || dev.id || dev)}
-                                        className="developer-card-premium"
-                                      >
-                                        <div className="dev-card-banner" style={{ background: dev.coverBanner ? `url(${dev.coverBanner}) center/cover no-repeat` : getBannerGradient(dev.username) }} />
-                                        <div className="dev-card-avatar-wrapper">
-                                          {dev.avatar ? (
-                                            <img
-                                              src={dev.avatar}
-                                              alt={dev.username}
-                                              className="dev-card-avatar"
-                                              style={{ cursor: "pointer" }}
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                if (window.handleGlobalProfileNav) {
-                                                  window.handleGlobalProfileNav(dev._id || dev.id, dev.username);
-                                                } else {
-                                                  handleViewUserProfile(dev._id || dev.id);
-                                                }
-                                              }}
-                                              title={`View @${dev.username}'s profile`}
-                                            />
-                                          ) : (
-                                            <div
-                                              className="dev-card-avatar-fallback"
-                                              style={{ backgroundColor: getAvatarColor(dev.username), cursor: "pointer" }}
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                if (window.handleGlobalProfileNav) {
-                                                  window.handleGlobalProfileNav(dev._id || dev.id, dev.username);
-                                                } else {
-                                                  handleViewUserProfile(dev._id || dev.id);
-                                                }
-                                              }}
-                                              title={`View @${dev.username}'s profile`}
-                                            >
-                                              {(dev.username || "D").charAt(0).toUpperCase()}
-                                            </div>
-                                          )}
-                                          <span className={`dev-online-status-badge ${isOnline ? "online" : "offline"}`} />
-                                        </div>
-
-                                        <div className="dev-card-body">
-                                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
-                                            <h4 className="dev-card-username">@{dev.username}</h4>
-                                            {followsYou && (
-                                              <span className="dev-follows-you-pill">Follows You</span>
-                                            )}
-                                          </div>
-                                          <span className="dev-card-title">{dev.title || "Developer"}</span>
-                                          <p className="dev-card-bio">{dev.bio || "No bio description set yet."}</p>
-
-                                          {dev.programmingLanguages && dev.programmingLanguages.length > 0 && (
-                                            <div className="dev-card-langs">
-                                              {dev.programmingLanguages.slice(0, 3).map((lang, i) => (
-                                                <span key={i} className="dev-lang-tag">{lang}</span>
-                                              ))}
-                                              {dev.programmingLanguages.length > 3 && (
-                                                <span className="dev-lang-tag-more">+{dev.programmingLanguages.length - 3}</span>
-                                              )}
-                                            </div>
-                                          )}
-
-                                          <div className="dev-card-stats-row">
-                                            <div className="dev-card-stat">
-                                              <strong>{dev.followersCount || 0}</strong>
-                                              <span>Followers</span>
-                                            </div>
-                                            <div className="dev-card-stat">
-                                              <strong>{dev.followingCount || 0}</strong>
-                                              <span>Following</span>
-                                            </div>
-                                          </div>
-                                        </div>
-
-                                        <div className="dev-card-actions">
-                                          <button
-                                            onClick={() => {
-                                              setPreselectedChatPartner(dev);
-                                              navigate("/dashboard/messages");
-                                            }}
-                                            className="dev-btn-message"
-                                          >
-                                            <MessageSquare size={13} /> Message
-                                          </button>
-                                          <div className="dev-card-secondary-actions">
-                                            <button
-                                              onClick={() => handleViewUserProfile(dev._id || dev.id)}
-                                              className="dev-btn-view-profile"
-                                            >
-                                              Profile
-                                            </button>
-                                            <button
-                                              onClick={() => handleFollowToggle(dev._id || dev.id)}
-                                              className="dev-btn-unfollow"
-                                            >
-                                              Unfollow
-                                            </button>
-                                          </div>
-                                        </div>
-                                      </motion.div>
-                                    );
-                                  })}
-                                </AnimatePresence>
-                              </motion.div>
-
-                              {filteredFollowing.length > visibleFollowingCount && (
-                                <button
-                                  onClick={() => setVisibleFollowingCount(prev => prev + 6)}
-                                  className="network-load-more-btn"
-                                >
-                                  Load More Developers
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })()}
-                      </div>
-
-                      {/* 30% Right Column */}
-                      <div className="network-right-column">
-
-                        {/* WIDGET 1: Network Overview & Profile Invite Link */}
-                        <div className="network-overview-card">
-                          <div className="network-overview-header">
-                            <Sparkles size={15} className="network-overview-icon" />
-                            <h4 className="network-overview-title">Network Overview</h4>
-                          </div>
-
-                          <div className="network-overview-stats">
-                            <div className="network-overview-stat-box">
-                              <span className="network-overview-stat-label">Followers</span>
-                              <strong className="network-overview-stat-val">{followersList.length}</strong>
-                            </div>
-                            <div className="network-overview-stat-box">
-                              <span className="network-overview-stat-label">Following</span>
-                              <strong className="network-overview-stat-val">{followingList.length}</strong>
-                            </div>
-                          </div>
-
-                          <div className="network-invite-container">
-                            <span className="network-invite-label">Share Profile Invite Link</span>
-                            <div className="network-invite-row">
-                              <input
-                                type="text"
-                                readOnly
-                                value={`${window.location.origin}/user/${user?.id || user?._id}`}
-                                className="network-invite-input"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(`${window.location.origin}/user/${user?.id || user?._id}`);
-                                  addToast("Profile invite link copied!", "success");
-                                }}
-                                className="network-invite-copy-btn"
-                              >
-                                Copy
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* SUGGESTED DEVELOPERS IN FOLLOWING TAB */}
-                        {suggestions.length > 0 && (
-                          <div className="suggested-developers-section">
-                            <div className="suggested-section-header">
-                              <Compass size={15} className="suggested-section-icon" />
-                              <h3 className="suggested-section-title">Suggested Developers</h3>
-                            </div>
-                            <div className="suggested-devs-list">
-                              {suggestions.slice(0, 5).map(dev => {
-                                const devId = dev._id || dev.id;
-                                const isFollowingDev = Boolean(dev.isFollowing) || followingList.some(f => String(f._id || f.id || f) === String(devId));
-                                return (
-                                <div key={devId} className="suggested-dev-card-compact">
-                                  <div className="suggested-dev-info-row">
-                                    <div className="suggested-avatar-wrapper">
-                                      {dev.avatar ? (
-                                        <img src={dev.avatar} alt={dev.username || "Developer"} className="suggested-avatar" />
-                                      ) : (
-                                        <div className="suggested-avatar-fallback" style={{ backgroundColor: getAvatarColor(dev.username || "D") }}>
-                                          {(dev.username || "D").charAt(0).toUpperCase()}
-                                        </div>
-                                      )}
-                                      <span className={`dev-online-status-badge mini ${dev.isOnline === true || dev.isOnline === "true" ? "online" : "offline"}`} />
-                                    </div>
-                                    <div className="suggested-meta">
-                                      <span className="suggested-username">@{dev.username || "developer"}</span>
-                                      <span className="suggested-bio">
-                                        {dev.bio || "Full stack developer"}
-                                      </span>
-                                    </div>
-                                  </div>
-                                  <div className="suggested-actions">
-                                    <button
-                                      onClick={() => handleViewUserProfile(devId)}
-                                      className="suggested-btn-profile"
-                                    >
-                                      Profile
-                                    </button>
-                                    <button
-                                      onClick={() => handleFollowToggle(devId)}
-                                      className={`suggested-btn-follow ${isFollowingDev ? "following" : ""}`}
-                                    >
-                                      {isFollowingDev ? "Following" : "+ Follow"}
-                                    </button>
-                                  </div>
-                                </div>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-
-            </motion.div>
-          )}
-
-          {/* LEADERBOARD SECTION */}
-          {activeSection === "leaderboard" && (
-            <motion.div
-              key="leaderboard"
-              {...pageMotionProps}
-              className="leaderboard-section-container mobile-subpage-slide"
-            >
-              <div className="mobile-subpage-back-header">
-                <button
-                  type="button"
-                  className="mobile-rooms-back-btn"
-                  onClick={() => navigate("/dashboard/profile")}
-                >
-                  <ArrowLeft size={16} />
-                  <span>Back</span>
-                </button>
-                <span className="mobile-rooms-detail-title">Leaderboard</span>
-              </div>
-              {/* Leaderboard Stats Cards */}
-              <div className="ce-lamp-hanger-container" style={{ position: "relative", width: "100%", padding: "6px 0 30px 0", marginBottom: "24px", display: "flex", justifyContent: "center", gap: "50px", flexWrap: "wrap", zIndex: 10 }}>
-                {/* The horizontal wooden/metallic stick support */}
-                <div className="ce-lamp-support-stick" style={{
-                  position: "absolute",
-                  top: "0px",
-                  left: "0%",
-                  width: "100%",
-                  height: "6px",
-                  background: "linear-gradient(to right, #2d3748, #4a5568, #718096, #4a5568, #2d3748)",
-                  borderRadius: "0px",
-                  boxShadow: "none",
-                  zIndex: 1
-                }} />
-
-                {/* Lamp 1: Platform Developers */}
-                <div className="ce-hanging-lamp-card-wrapper">
-                  {/* The rope */}
-                  <div className="ce-lamp-rope" style={{
-                    width: "3px",
-                    height: "40px",
-                    background: "linear-gradient(to bottom, #4a5568, #1a202c, #718096)",
-                    boxShadow: "none"
-                  }} />
-                  {/* The metal fixture/cap at the top of the lamp */}
-                  <div className="ce-lamp-cap" style={{
-                    width: "20px",
-                    height: "8px",
-                    background: "#4a5568",
-                    borderRadius: "4px 4px 0 0",
-                    border: "1px solid rgba(255,255,255,0.1)",
-                    boxShadow: "none",
-                    marginBottom: "-1px"
-                  }} />
-                  {/* The card body (lamp itself) */}
-                  <div className="ce-hanging-lamp-card green-lamp">
-                    <div className="stat-card-icon-wrapper green-theme-wrapper" style={{ marginBottom: "12px", zIndex: 1 }}>
-                      <Users size={18} />
-                    </div>
-                    <span className="stat-card-label" style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "1px", color: "var(--ce-text-muted)", zIndex: 1 }}>Platform Developers</span>
-                    <span className="stat-card-val" style={{ fontSize: "1.8rem", fontWeight: "800", color: "#34d399", marginTop: "4px", zIndex: 1 }}>{leaderboardData.length}</span>
-                  </div>
-                </div>
-
-                {/* Lamp 2: Your Global Rank */}
-                <div className="ce-hanging-lamp-card-wrapper">
-                  {/* The rope */}
-                  <div className="ce-lamp-rope" style={{
-                    width: "3px",
-                    height: "40px",
-                    background: "linear-gradient(to bottom, #4a5568, #1a202c, #718096)",
-                    boxShadow: "none"
-                  }} />
-                  {/* The metal fixture/cap at the top of the lamp */}
-                  <div className="ce-lamp-cap" style={{
-                    width: "20px",
-                    height: "8px",
-                    background: "#4a5568",
-                    borderRadius: "4px 4px 0 0",
-                    border: "1px solid rgba(255,255,255,0.1)",
-                    boxShadow: "none",
-                    marginBottom: "-1px"
-                  }} />
-                  {/* The card body (lamp itself) */}
-                  <div className="ce-hanging-lamp-card yellow-lamp">
-                    <div className="stat-card-icon-wrapper amber-theme-wrapper" style={{ marginBottom: "12px", zIndex: 1 }}>
-                      <Trophy size={18} />
-                    </div>
-                    <span className="stat-card-label" style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "1px", color: "var(--ce-text-muted)", zIndex: 1 }}>Your Global Rank</span>
-                    <span className="stat-card-val" style={{ fontSize: "1.8rem", fontWeight: "800", color: "#fbbf24", marginTop: "4px", zIndex: 1 }}>
-                      {(() => {
-                        const myIndex = leaderboardData.findIndex(item => String(item.userId) === String(user?.id || user?._id));
-                        return myIndex !== -1 ? `#${myIndex + 1}` : "N/A";
-                      })()}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Lamp 3: Highest Score */}
-                <div className="ce-hanging-lamp-card-wrapper">
-                  {/* The rope */}
-                  <div className="ce-lamp-rope" style={{
-                    width: "3px",
-                    height: "40px",
-                    background: "linear-gradient(to bottom, #4a5568, #1a202c, #718096)",
-                    boxShadow: "none"
-                  }} />
-                  {/* The metal fixture/cap at the top of the lamp */}
-                  <div className="ce-lamp-cap" style={{
-                    width: "20px",
-                    height: "8px",
-                    background: "#4a5568",
-                    borderRadius: "4px 4px 0 0",
-                    border: "1px solid rgba(255,255,255,0.1)",
-                    boxShadow: "none",
-                    marginBottom: "-1px"
-                  }} />
-                  {/* The card body (lamp itself) */}
-                  <div className="ce-hanging-lamp-card purple-lamp">
-                    <div className="stat-card-icon-wrapper purple-theme-wrapper" style={{ marginBottom: "12px", zIndex: 1 }}>
-                      <Flame size={18} style={{ color: "#ff7b00" }} />
-                    </div>
-                    <span className="stat-card-label" style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "1px", color: "var(--ce-text-muted)", zIndex: 1 }}>Highest Score</span>
-                    <span className="stat-card-val" style={{ fontSize: "1.8rem", fontWeight: "800", color: "#a78bfa", marginTop: "4px", zIndex: 1 }}>
-                      {leaderboardData[0] ? `${leaderboardData[0].xp} XP` : "0 XP"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Podium for top 3 */}
-              {leaderboardData.length > 0 && !leaderboardSearch && leaderboardTab === "global" && (
-                <div className="leaderboard-podium">
-                  {/* 2nd Place */}
-                  {leaderboardData[1] && (
-                    <div className="podium-item rank-silver" onClick={() => handleViewUserProfile(leaderboardData[1].userId)}>
-                      <div className="podium-avatar-wrapper">
-                        {leaderboardData[1].avatar ? (
-                          <img src={leaderboardData[1].avatar} alt={leaderboardData[1].username} className="podium-avatar" />
-                        ) : (
-                          <div className="podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[1].username) }}>
-                            {(leaderboardData[1].username || "D").charAt(0).toUpperCase()}
-                          </div>
-                        )}
-                        <div className="podium-badge">2</div>
-                      </div>
-                      <span className="podium-username">@{leaderboardData[1].username}</span>
-                      <span className="podium-title-badge">{leaderboardData[1].title || "Senior Coder"}</span>
-                      <div className="rank-podium height-silver">
-                        <span className="podium-xp">{leaderboardData[1].xp} XP</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 1st Place */}
-                  {leaderboardData[0] && (
-                    <div className="podium-item rank-gold" onClick={() => handleViewUserProfile(leaderboardData[0].userId)}>
-                      <div className="podium-avatar-wrapper">
-                        {leaderboardData[0].avatar ? (
-                          <img src={leaderboardData[0].avatar} alt={leaderboardData[0].username} className="podium-avatar" />
-                        ) : (
-                          <div className="podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[0].username) }}>
-                            {(leaderboardData[0].username || "D").charAt(0).toUpperCase()}
-                          </div>
-                        )}
-                        <div className="podium-badge"><Trophy size={14} fill="#ffd700" /></div>
-                      </div>
-                      <span className="podium-username">@{leaderboardData[0].username}</span>
-                      <span className="podium-title-badge primary">{leaderboardData[0].title || "Antigravity Architect"}</span>
-                      <div className="rank-podium height-gold">
-                        <span className="podium-xp">{leaderboardData[0].xp} XP</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* 3rd Place */}
-                  {leaderboardData[2] && (
-                    <div className="podium-item rank-bronze" onClick={() => handleViewUserProfile(leaderboardData[2].userId)}>
-                      <div className="podium-avatar-wrapper">
-                        {leaderboardData[2].avatar ? (
-                          <img src={leaderboardData[2].avatar} alt={leaderboardData[2].username} className="podium-avatar" />
-                        ) : (
-                          <div className="podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[2].username) }}>
-                            {(leaderboardData[2].username || "D").charAt(0).toUpperCase()}
-                          </div>
-                        )}
-                        <div className="podium-badge">3</div>
-                      </div>
-                      <span className="podium-username">@{leaderboardData[2].username}</span>
-                      <span className="podium-title-badge">{leaderboardData[2].title || "Code Artisan"}</span>
-                      <div className="rank-podium height-bronze">
-                        <span className="podium-xp">{leaderboardData[2].xp} XP</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                  <CPDashboard user={user} />
+                </motion.div>
               )}
 
-              {/* Leaderboard Controls (Tabs and Search) */}
-              <div className="leaderboard-table-controls-row" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "16px", flexWrap: "wrap", marginBottom: "16px" }}>
-                {/* Filter Tabs */}
-                <div className="leaderboard-filter-tabs">
-                  <button
-                    onClick={() => setLeaderboardTab("global")}
-                    className={`leaderboard-filter-tab-btn ${leaderboardTab === "global" ? "active" : ""}`}
-                  >
-                    Global Leaders
-                  </button>
-                  <button
-                    onClick={() => setLeaderboardTab("network")}
-                    className={`leaderboard-filter-tab-btn ${leaderboardTab === "network" ? "active" : ""}`}
-                  >
-                    My Network
-                  </button>
-                  <button
-                    onClick={() => setLeaderboardTab("top10")}
-                    className={`leaderboard-filter-tab-btn ${leaderboardTab === "top10" ? "active" : ""}`}
-                  >
-                    Top 10 Elite
-                  </button>
-                </div>
-
-                {/* Search input */}
-                <div className="section-search-container" style={{ margin: 0 }}>
-                  <Search size={13} className="section-search-icon" />
-                  <input
-                    type="text"
-                    placeholder="Search developers..."
-                    value={leaderboardSearch}
-                    onChange={(e) => setLeaderboardSearch(e.target.value)}
-                    className="section-search-input"
-                  />
-                </div>
-              </div>
-
-              {/* Global Rankings List */}
-              <div className="history-table-wrapper">
-                {isLoadingLeaderboard ? (
-                  <div style={{ textAlign: "center", padding: "48px", color: "var(--ce-text-muted)" }}>
-                    <div className="btn-spinner" style={{ margin: "0 auto 12px auto", width: "24px", height: "24px" }}></div>
-                    Synchronizing Leaderboard Rankings...
-                  </div>
-                ) : (
-                  (() => {
-                    let filteredList = leaderboardData.filter(item =>
-                      item && String(item.username || "").toLowerCase().includes(String(leaderboardSearch || "").toLowerCase())
-                    );
-
-                    // Apply tab filters
-                    if (leaderboardTab === "network") {
-                      filteredList = filteredList.filter(item =>
-                        followingList.some(f => String(f._id || f) === String(item.userId)) ||
-                        String(item.userId) === String(user?.id || user?._id)
-                      );
-                    } else if (leaderboardTab === "top10") {
-                      filteredList = filteredList.slice(0, 10);
-                    }
-
-                    if (filteredList.length === 0) {
-                      return (
-                        <div style={{ textAlign: "center", padding: "48px", color: "var(--ce-text-muted)" }}>
-                          No developers found.
-                        </div>
-                      );
-                    }
-
-                    // If search is active or using custom tabs, show everyone in order. Otherwise (global, no search), slice out the podium top 3
-                    const displayList = (leaderboardSearch || leaderboardTab !== "global") ? filteredList : filteredList.slice(3);
-
-                    const getDeveloperTier = (xp) => {
-                      if (xp >= 1000) return { name: "Legendary Arch-Coder", className: "tier-badge legendary" };
-                      if (xp >= 500) return { name: "Elite Architect", className: "tier-badge elite" };
-                      if (xp >= 250) return { name: "Master Engineer", className: "tier-badge master" };
-                      if (xp >= 100) return { name: "Senior Developer", className: "tier-badge senior" };
-                      return { name: "Junior Coder", className: "tier-badge junior" };
-                    };
-
-                    return (
-                      <table className="history-data-table leaderboard-table">
-                        <thead>
-                          <tr>
-                            <th>Rank</th>
-                            <th>Developer</th>
-                            <th>Developer Tier</th>
-                            <th>Coding XP</th>
-                            <th className="text-right">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {displayList.map((item) => {
-                            const isCurrentUser = String(item.userId) === String(user?.id || user?._id);
-                            const isFollowingUser = followingList.some(f => String(f._id || f) === String(item.userId));
-                            const tier = getDeveloperTier(item.xp);
-
-                            let rankDisplay = `#${item.rank}`;
-                            let rankClass = "";
-                            if (item.rank === 1) {
-                              rankDisplay = "🥇";
-                              rankClass = "rank-medal-1";
-                            } else if (item.rank === 2) {
-                              rankDisplay = "🥈";
-                              rankClass = "rank-medal-2";
-                            } else if (item.rank === 3) {
-                              rankDisplay = "🥉";
-                              rankClass = "rank-medal-3";
-                            }
-
-                            return (
-                              <tr key={item.userId} className={isCurrentUser ? "current-user-row-highlight" : ""}>
-                                <td>
-                                  <span className={`leaderboard-rank-number ${rankClass}`}>
-                                    {rankDisplay}
-                                  </span>
-                                </td>
-                                <td style={{ cursor: "pointer" }} onClick={() => handleViewUserProfile(item.userId)}>
-                                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                                    {item.avatar ? (
-                                      <img src={item.avatar} alt={item.username} className="user-avatar-small" style={{ width: "28px", height: "28px", borderRadius: "50%", objectFit: "cover" }} />
-                                    ) : (
-                                      <div className="user-avatar-small" style={{ width: "28px", height: "28px", borderRadius: "50%", backgroundColor: getAvatarColor(item.username), display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.78rem", fontWeight: "600", color: "#fff" }}>
-                                        {(item.username || "D").charAt(0).toUpperCase()}
-                                      </div>
-                                    )}
-                                    <div style={{ display: "flex", flexDirection: "column" }}>
-                                      <span style={{ fontWeight: "700", color: "var(--ce-text-h)" }}>{item.username} {isCurrentUser ? "(you)" : ""}</span>
-                                      <span style={{ fontSize: "0.7rem", color: "var(--ce-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title || "Developer"}</span>
-                                    </div>
-                                  </div>
-                                </td>
-                                <td>
-                                  <span className={tier.className}>
-                                    {tier.name}
-                                  </span>
-                                </td>
-                                <td>
-                                  <strong style={{ color: "var(--ce-primary)" }}>{item.xp} XP</strong>
-                                </td>
-                                <td className="text-right">
-                                  {isCurrentUser ? (
-                                    <span style={{ fontSize: "0.75rem", color: "var(--ce-primary)", fontWeight: "600" }}>Your Rank</span>
-                                  ) : (
-                                    <button
-                                      onClick={() => handleFollowToggle(item.userId)}
-                                      className={`history-resume-btn ${isFollowingUser ? "unfollow" : "follow"}`}
-                                      style={{
-                                        fontSize: "0.72rem",
-                                        padding: "4px 10px",
-                                        background: isFollowingUser ? "var(--ce-surface-card)" : "var(--ce-primary-glow)",
-                                        color: isFollowingUser ? "var(--ce-text-muted)" : "var(--ce-primary)",
-                                        border: "1px solid var(--ce-border)"
-                                      }}
-                                    >
-                                      {isFollowingUser ? "Following" : "+ Follow"}
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    );
-                  })()
-                )}
-              </div>
-            </motion.div>
-          )}
-
-          {/* ACHIEVEMENTS SECTION */}
-          {activeSection === "achievements" && (() => {
-            const achievementsList = [
-              {
-                id: "creator_pro",
-                title: "Creator Pro",
-                description: "Create 5 or more rooms",
-                rarity: "COMMON",
-                icon: FolderGit,
-                color: "#f59e0b",
-                condition: (stats.totalCreated || 0) >= 5,
-                current: stats.totalCreated || 0,
-                target: 5,
-                unit: "Rooms",
-                category: "Development",
-                xpReward: 150,
-                tip: "To complete this achievement, use the 'Create Workspace Room' form in the Rooms tab and initialize 5 separate workspaces."
-              },
-              {
-                id: "team_player",
-                title: "Team Player",
-                description: "Join and collaborate in 3 or more rooms",
-                rarity: "RARE",
-                icon: Users,
-                color: "#fbbf24",
-                condition: (stats.totalJoined || 0) >= 3,
-                current: stats.totalJoined || 0,
-                target: 3,
-                unit: "Rooms",
-                category: "Collaboration",
-                xpReward: 120,
-                tip: "Browse through active Live Rooms and join at least 3 distinct workspaces hosted by other developers."
-              },
-              {
-                id: "script_master",
-                title: "Script Master",
-                description: "Execute compilation script 10 or more times",
-                rarity: "COMMON",
-                icon: TerminalSquare,
-                color: "#f59e0b",
-                condition: (stats.executions || 0) >= 10,
-                current: stats.executions || 0,
-                target: 10,
-                unit: "Runs",
-                category: "Activity",
-                xpReward: 80,
-                tip: "Open the code editor in any of your workspaces and press the compile/run button 10 times to test your scripts."
-              },
-              {
-                id: "marathoner",
-                title: "Code Marathoner",
-                description: "Log 5 hours of active development time",
-                rarity: "EPIC",
-                icon: Clock,
-                color: "#f59e0b",
-                condition: (stats.codingHours || 0) >= 5,
-                current: stats.codingHours || 0,
-                target: 5,
-                unit: "Hours",
-                category: "Milestones",
-                xpReward: 200,
-                tip: "Spend a cumulative total of 5 hours active in the workspace code editor collaborating or compiling programs."
-              },
-              {
-                id: "social_coder",
-                title: "Social Coder",
-                description: "Like or Bookmark 5 or more workspaces",
-                rarity: "COMMON",
-                icon: Heart,
-                color: "#fbbf24",
-                condition: (likedRooms.length + savedRooms.length) >= 5,
-                current: likedRooms.length + savedRooms.length,
-                target: 5,
-                unit: "Spaces",
-                category: "Social",
-                xpReward: 50,
-                tip: "Go to Live Rooms or other developers' shared spaces and like/bookmark at least 5 different workspaces."
-              },
-              {
-                id: "polyglot",
-                title: "Polyglot Developer",
-                description: "Create workspaces in 3 different languages",
-                rarity: "RARE",
-                icon: Code,
-                color: "#f59e0b",
-                condition: new Set(historyRooms.filter(r => r && r.language).map(r => String(r.language).toLowerCase())).size >= 3,
-                current: new Set(historyRooms.filter(r => r && r.language).map(r => String(r.language).toLowerCase())).size,
-                target: 3,
-                unit: "Languages",
-                category: "Development",
-                xpReward: 150,
-                tip: "Launch workspaces choosing 3 different languages (e.g. JavaScript, Python, C++) when configuring room creation settings."
-              },
-              {
-                id: "rising_star",
-                title: "Rising Star",
-                description: "Earn 100 or more developer points",
-                rarity: "EPIC",
-                icon: Sparkles,
-                color: "#fbbf24",
-                condition: (stats.totalPoints || 0) >= 100,
-                current: stats.totalPoints || 0,
-                target: 100,
-                unit: "XP",
-                category: "Milestones",
-                xpReward: 100,
-                tip: "Collect 100 XP points. Points are earned by coding, hosting collaborative sessions, and getting followers."
-              },
-              {
-                id: "elite_architect",
-                title: "Elite Architect",
-                description: "Reach Antigravity Architect tier (400+ points)",
-                rarity: "LEGENDARY",
-                icon: Trophy,
-                color: "#ffd700",
-                condition: (stats.totalPoints || 0) >= 400,
-                current: stats.totalPoints || 0,
-                target: 400,
-                unit: "XP",
-                category: "Milestones",
-                xpReward: 300,
-                tip: "Gather 400 XP points to earn the most prestigious badge on CodeExpo, proving you are an elite engineering generalist."
-              }
-            ];
-
-            const unlockedCount = achievementsList.filter(a => a.condition).length;
-            const totalCount = achievementsList.length;
-            const radius = 28;
-            const circumference = 2 * Math.PI * radius;
-            const strokeDashoffset = circumference * (1 - (unlockedCount / totalCount));
-
-            const filteredAchievements = achievementsList.filter(ach => {
-              if (achievementFilter === "unlocked") return ach.condition;
-              if (achievementFilter === "locked") return !ach.condition;
-              return true;
-            });
-
-            const containerVariants = {
-              hidden: { opacity: 0 },
-              show: {
-                opacity: 1,
-                transition: {
-                  staggerChildren: 0.05
-                }
-              }
-            };
-
-            const itemVariants = {
-              hidden: { opacity: 0, y: 15, scale: 0.96 },
-              show: { opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 260, damping: 22 } }
-            };
-
-            return (
-              <motion.div
-                key="achievements"
-                {...pageMotionProps}
-                className="achievements-section-container mobile-subpage-slide"
-              >
-                <div className="mobile-subpage-back-header">
-                  <button
-                    type="button"
-                    className="mobile-rooms-back-btn"
-                    onClick={() => navigate("/dashboard/profile")}
-                  >
-                    <ArrowLeft size={16} />
-                    <span>Back</span>
-                  </button>
-                  <span className="mobile-rooms-detail-title">Badges &amp; Achievements</span>
-                </div>
-                {/* Upgraded Level & Career Dashboard Banner with Ranking Crest */}
-                <div className="achievements-dashboard-header">
-                  <div className="achievements-dashboard-left">
-                    <RankingCrest
-                      points={stats.totalPoints || 0}
-                      tierName={rank.title}
-                      size={72}
-                    />
-                    <div className="rank-dashboard-details">
-                      <span className="rank-sub-title">Current Development Standing</span>
-                      <h2 className="rank-main-title">
-                        {rank.title}
-                      </h2>
-                      <div className="rank-progress-bar-container">
-                        <div className="rank-progress-bar-track">
-                          <div className="rank-progress-bar-fill" style={{ width: `${progressPercent}%` }} />
-                        </div>
-                        <div className="rank-progress-labels">
-                          <span><strong>{stats.totalPoints || 0}</strong> XP Total</span>
-                          <span>{rank.nextLimit === Infinity ? "Highest Tier Unlocked" : `${rank.nextLimit - (stats.totalPoints || 0)} XP to next level`}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="achievements-dashboard-right">
-                    <div className="achievements-circle-widget">
-                      <svg className="progress-ring" width="72" height="72">
-                        <circle className="progress-ring-circle-bg" stroke="var(--ce-border)" strokeWidth="3.5" fill="transparent" r={radius} cx="36" cy="36" />
-                        <circle
-                          className="progress-ring-circle"
-                          stroke="#f59e0b"
-                          strokeWidth="3.5"
-                          strokeDasharray={`${circumference}`}
-                          strokeDashoffset={`${strokeDashoffset}`}
-                          fill="transparent"
-                          r={radius}
-                          cx="36"
-                          cy="36"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                      <div className="circle-widget-text">
-                        <span className="unlocked-count"><strong>{unlockedCount}</strong></span>
-                        <span className="total-count">/ {totalCount}</span>
-                      </div>
-                    </div>
-                    <div className="achievements-widget-info">
-                      <h4>Badges Unlocked</h4>
-                      <p>{Math.round((unlockedCount / totalCount) * 100)}% completion of platform goals</p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Achievements Filter Tabs & Category Legend */}
-                <div className="achievements-filter-row">
-                  <div className="achievements-filter-tabs">
-                    <button
-                      className={`ach-filter-tab ${achievementFilter === "all" ? "active" : ""}`}
-                      onClick={() => setAchievementFilter("all")}
-                    >
-                      <span>All Badges</span>
-                      <span className="ach-filter-count">{achievementsList.length}</span>
-                    </button>
-                    <button
-                      className={`ach-filter-tab ${achievementFilter === "unlocked" ? "active" : ""}`}
-                      onClick={() => setAchievementFilter("unlocked")}
-                    >
-                      <span>Unlocked</span>
-                      <span className="ach-filter-count">{achievementsList.filter(a => a.condition).length}</span>
-                    </button>
-                    <button
-                      className={`ach-filter-tab ${achievementFilter === "locked" ? "active" : ""}`}
-                      onClick={() => setAchievementFilter("locked")}
-                    >
-                      <span>In Progress</span>
-                      <span className="ach-filter-count">{achievementsList.filter(a => !a.condition).length}</span>
-                    </button>
-                  </div>
-                  <div className="ach-category-legend">
-                    <span className="legend-item"><span className="legend-dot milestones" /> Milestones</span>
-                    <span className="legend-item"><span className="legend-dot development" /> Development</span>
-                    <span className="legend-item"><span className="legend-dot collaboration" /> Collaboration</span>
-                    <span className="legend-item"><span className="legend-dot social" /> Social</span>
-                    <span className="legend-item"><span className="legend-dot activity" /> Activity</span>
-                  </div>
-                </div>
-
-                {/* Achievements Staggered Grid List */}
+              {activeSection === "dashboard" && (
                 <motion.div
-                  variants={containerVariants}
-                  initial="hidden"
-                  animate="show"
-                  className="achievements-grid"
+                  key="dashboard"
+                  {...pageMotionProps}
+                  className="mobile-subpage-slide"
+                  style={{ width: "100%", height: "100%" }}
                 >
-                  {filteredAchievements.map((ach) => {
-                    const progressVal = Math.min(100, Math.max(0, (ach.current / ach.target) * 100));
-                    const isExpanded = expandedAchievementId === ach.id;
-                    const categoryClass = ach && ach.category ? String(ach.category).toLowerCase() : "general";
-
-                    return (
-                      <motion.div
-                        variants={itemVariants}
-                        key={ach.id}
-                        onClick={() => setInspectingBadge({
-                          id: ach.id,
-                          title: ach.title,
-                          desc: ach.description,
-                          rarity: ach.rarity,
-                          condition: ach.condition,
-                          points: ach.xpReward,
-                          category: ach.category,
-                          progress: {
-                            current: ach.current,
-                            target: ach.target,
-                            unit: ach.unit
-                          }
-                        })}
-                        className={`achievement-card-detailed ${ach.condition ? "unlocked" : "locked"} rarity-${(ach.rarity || "common").toLowerCase()} cat-${categoryClass} ${isExpanded ? "expanded" : ""}`}
-                      >
-                        {/* Floating XP badge */}
-                        <div className="achievement-xp-badge">
-                          +{ach.xpReward} XP
-                        </div>
-
-                        <div className="achievement-card-main">
-                          {/* High-fidelity Vector Insignia Badge */}
-                          <div className="achievement-insignia-container">
-                            <BadgeInsignia
-                              id={ach.id}
-                              rarity={ach.rarity}
-                              isUnlocked={ach.condition}
-                              size={56}
-                            />
-                          </div>
-
-                          <div className="achievement-details-col">
-                            <div className="achievement-name-row">
-                              <div className="achievement-title-group">
-                                <div className="achievement-tags-row">
-                                  <span className={`achievement-category-pill ${categoryClass}`}>{ach.category}</span>
-                                  <span className={`badge-rarity-pill ${(ach.rarity || "common").toLowerCase()}`}>{ach.rarity}</span>
-                                </div>
-                                <h4 className="achievement-title">{ach.title}</h4>
-                              </div>
-                              {ach.condition ? (
-                                <span className="status-pill unlocked">Unlocked</span>
-                              ) : (
-                                <span className="status-pill locked">Locked</span>
-                              )}
-                            </div>
-                            <p className="achievement-desc">{ach.description}</p>
-
-                            <div className="achievement-progress-row">
-                              <div className="achievement-progress-bar-track">
-                                <div className="achievement-progress-bar-fill" style={{ width: `${progressVal}%` }} />
-                              </div>
-                              <span className="achievement-progress-text">
-                                {ach.current} / {ach.target}
-                              </span>
-                            </div>
-
-                            <div className="achievement-card-actions-row">
-                              <button
-                                type="button"
-                                className="achievement-inspect-btn"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setInspectingBadge({
-                                    id: ach.id,
-                                    title: ach.title,
-                                    desc: ach.description,
-                                    rarity: ach.rarity,
-                                    condition: ach.condition,
-                                    points: ach.xpReward,
-                                    category: ach.category,
-                                    progress: {
-                                      current: ach.current,
-                                      target: ach.target,
-                                      unit: ach.unit
-                                    }
-                                  });
-                                }}
-                              >
-                                Inspect Badge
-                              </button>
-                              <button
-                                type="button"
-                                className="achievement-tip-toggle-btn"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setExpandedAchievementId(isExpanded ? null : ach.id);
-                                }}
-                              >
-                                {isExpanded ? "Hide Guide" : "How to Unlock"}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Expandable guide/tips */}
-                        <AnimatePresence>
-                          {isExpanded && (
-                            <motion.div
-                              initial={{ height: 0, opacity: 0 }}
-                              animate={{ height: "auto", opacity: 1 }}
-                              exit={{ height: 0, opacity: 0 }}
-                              transition={{ duration: 0.22, ease: "easeInOut" }}
-                              className="achievement-expanded-guide"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <div className="guide-divider" />
-                              <div className="guide-content">
-                                <span className="guide-label">How to Unlock:</span>
-                                <p className="guide-text">{ach.tip}</p>
-                              </div>
-                            </motion.div>
-                          )}
-                        </AnimatePresence>
-                      </motion.div>
-                    );
-                  })}
-                </motion.div>
-
-                {/* Inspect Modal Dialog */}
-                <BadgeInspectModal
-                  badge={inspectingBadge}
-                  isOpen={!!inspectingBadge}
-                  onClose={() => setInspectingBadge(null)}
-                />
-              </motion.div>
-            );
-          })()}
-
-          {/* ROOMS & ACTIONS SECTION */}
-          {activeSection === "rooms" && (
-            <motion.div
-              key="rooms"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className={`rooms-section-container ${mobileRoomsDetailOpen ? "mobile-detail-open" : ""} ${mobileRoomsNavDir ? `mobile-nav-${mobileRoomsNavDir}` : ""}`}>
-                {/* Mobile Action Buttons (Visible only on Mobile < 768px) */}
-                <div className="mobile-explore-actions-bar">
-                  <button
-                    type="button"
-                    className="mobile-action-trigger-btn create-btn"
-                    onClick={() => setShowMobileCreateModal(true)}
-                  >
-                    <Plus size={16} /> Create Room
-                  </button>
-                  <button
-                    type="button"
-                    className="mobile-action-trigger-btn join-btn"
-                    onClick={() => setShowMobileJoinModal(true)}
-                  >
-                    <LogIn size={16} /> Join Room
-                  </button>
-                </div>
-
-                {/* Mobile-only Full-Width Dashboard Button */}
-                <button
-                  type="button"
-                  className="mobile-rooms-dashboard-banner"
-                  onClick={() => navigate("/dashboard/progress")}
-                >
-                  <svg
-                    className="mobile-rooms-dashboard-wave"
-                    viewBox="0 0 320 90"
-                    preserveAspectRatio="none"
-                    aria-hidden="true"
-                  >
-                    <path
-                      d="M150,90 C185,55 215,65 245,32 C270,5 295,18 320,0 L320,90 Z"
-                      fill="url(#mobileDashWaveGrad)"
-                    />
-                    <defs>
-                      <linearGradient id="mobileDashWaveGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-                        <stop offset="0%" stopColor="rgba(245, 158, 11, 0.04)" />
-                        <stop offset="60%" stopColor="rgba(245, 158, 11, 0.14)" />
-                        <stop offset="100%" stopColor="rgba(245, 158, 11, 0.28)" />
-                      </linearGradient>
-                    </defs>
-                  </svg>
-                  <span className="mobile-rooms-dashboard-left">
-                    <span className="mobile-rooms-dashboard-icon">
-                      <LayoutDashboard size={19} />
-                    </span>
-                    <span className="mobile-rooms-dashboard-text">
-                      <span className="mobile-rooms-dashboard-title">Dashboard</span>
-                      <span className="mobile-rooms-dashboard-sub">Overview, stats &amp; activity</span>
-                    </span>
-                  </span>
-                  <ChevronRight size={18} className="mobile-rooms-dashboard-chevron" />
-                </button>
-
-                <div className="rooms-split-layout">
-                  {/* Left Side: Actions (Desktop Inline Forms) */}
-                  <div className="rooms-actions-sidebar">
-                    {/* CREATE WORKSPACE */}
-                    <div className="action-form-card">
-                      <div className="form-card-header">
-                        <Plus size={18} className="form-icon" />
-                        <h3>Create Workspace Room</h3>
-                      </div>
-                      <form onSubmit={handleCreateRoom} className="compact-form">
-                        <div className="form-field">
-                          <label htmlFor="create-room-title-1">Workspace Title</label>
-                          <input
-                            id="create-room-title-1"
-                            type="text"
-                            placeholder="e.g. DSA Practice Prep"
-                            value={formData.title}
-                            onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                            required
-                            disabled={isCreatingRoom}
-                          />
-                        </div>
-
-                        <div className="form-field">
-                          <label htmlFor="create-room-lang-1">Language</label>
-                          <select
-                            id="create-room-lang-1"
-                            value={formData.language}
-                            onChange={(e) => setFormData({ ...formData, language: e.target.value })}
-                            disabled={isCreatingRoom}
-                          >
-                            <option value="javascript">JavaScript</option>
-                            <option value="python">Python</option>
-                            <option value="cpp">C++</option>
-                            <option value="java">Java</option>
-                            <option value="html">HTML, CSS & JavaScript</option>
-                          </select>
-                        </div>
-
-                        <div className="form-field">
-                          <label htmlFor="create-room-privacy-1">Privacy Type</label>
-                          <select
-                            id="create-room-privacy-1"
-                            value={formData.isPrivate}
-                            onChange={(e) => setFormData({ ...formData, isPrivate: e.target.value === "true" })}
-                            disabled={isCreatingRoom}
-                          >
-                            <option value="false">Public</option>
-                            <option value="true">Private (Requires Approval)</option>
-                          </select>
-                        </div>
-
-                        <button type="submit" className="form-submit-btn" style={{ marginTop: "6px" }} disabled={isCreatingRoom}>
-                          {isCreatingRoom && <span className="btn-spinner"></span>}
-                          {isCreatingRoom ? "Creating Workspace..." : "Create Room Workspace"}
-                        </button>
-                      </form>
-                    </div>
-
-                    {/* JOIN WORKSPACE */}
-                    <div className="action-form-card">
-                      <div className="form-card-header">
-                        <LogIn size={18} className="form-icon" />
-                        <h3>Join Room Workspace</h3>
-                      </div>
-                      <form onSubmit={handleJoinRoom} className="compact-form">
-                        <div className="form-field">
-                          <label>Workspace Room ID Code</label>
-                          <input
-                            type="text"
-                            placeholder="Enter room hash token"
-                            value={roomId}
-                            onChange={(e) => setRoomId(e.target.value)}
-                            required
-                          />
-                        </div>
-
-                        {recentJoinedCodes && recentJoinedCodes.length > 0 && (
-                          <div className="recent-rooms-history-container">
-                            <span className="recent-history-label">Recent Room IDs</span>
-                            <div className="recent-history-chips">
-                              {recentJoinedCodes.map((code) => (
-                                <button
-                                  key={code}
-                                  type="button"
-                                  className="recent-history-chip"
-                                  onClick={() => setRoomId(code)}
-                                  title={`Use recent ID: ${code}`}
-                                >
-                                  {code}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        <button type="submit" className="form-submit-btn secondary" style={{ marginTop: "6px" }}>
-                          Join Workspace Session
-                        </button>
-                      </form>
-                    </div>
-                  </div>
-
-                  {/* MOBILE CREATE ROOM POPUP MODAL */}
-                  {showMobileCreateModal && createPortal(
-                    <div className="mobile-popup-overlay" onClick={() => setShowMobileCreateModal(false)}>
-                      <div className="mobile-popup-card glass-panel" onClick={(e) => e.stopPropagation()}>
-                        <div className="mobile-popup-header">
-                          <div className="mobile-popup-title-group">
-                            <span className="mobile-popup-icon-badge create">
-                              <Plus size={16} />
-                            </span>
-                            <div>
-                              <h3 style={{ margin: 0, fontSize: "0.98rem", color: "var(--ce-text-h)" }}>Create Workspace Room</h3>
-                              <p className="mobile-popup-subtitle">Start a live collaborative session</p>
-                            </div>
-                          </div>
-                          <button type="button" className="mobile-popup-close" onClick={() => setShowMobileCreateModal(false)} aria-label="Close modal">
-                            <X size={16} />
-                          </button>
-                        </div>
-
-                        <form onSubmit={(e) => { handleCreateRoom(e); setShowMobileCreateModal(false); }} className="compact-form" style={{ marginTop: "14px" }}>
-                          <div className="form-field">
-                            <label htmlFor="create-room-title-2">Workspace Title</label>
-                            <input
-                              id="create-room-title-2"
-                              type="text"
-                              placeholder="e.g. DSA Practice Prep"
-                              value={formData.title}
-                              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                              required
-                              disabled={isCreatingRoom}
-                            />
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="create-room-lang-2">Language</label>
-                            <select
-                              id="create-room-lang-2"
-                              value={formData.language}
-                              onChange={(e) => setFormData({ ...formData, language: e.target.value })}
-                              disabled={isCreatingRoom}
-                            >
-                              <option value="javascript">JavaScript</option>
-                              <option value="python">Python</option>
-                              <option value="cpp">C++</option>
-                              <option value="java">Java</option>
-                              <option value="html">HTML, CSS & JavaScript</option>
-                            </select>
-                          </div>
-
-                          <div className="form-field">
-                            <label htmlFor="create-room-privacy-2">Privacy Type</label>
-                            <select
-                              id="create-room-privacy-2"
-                              value={formData.isPrivate}
-                              onChange={(e) => setFormData({ ...formData, isPrivate: e.target.value === "true" })}
-                              disabled={isCreatingRoom}
-                            >
-                              <option value="false">Public</option>
-                              <option value="true">Private (Requires Approval)</option>
-                            </select>
-                          </div>
-
-                          <button type="submit" className="form-submit-btn" style={{ marginTop: "6px", width: "100%" }} disabled={isCreatingRoom}>
-                            {isCreatingRoom && <span className="btn-spinner"></span>}
-                            {isCreatingRoom ? "Creating Workspace..." : "Create Room Workspace"}
-                          </button>
-                        </form>
-                      </div>
-                    </div>,
-                    document.body
-                  )}
-
-                  {/* MOBILE JOIN ROOM POPUP MODAL */}
-                  {showMobileJoinModal && createPortal(
-                    <div className="mobile-popup-overlay" onClick={() => setShowMobileJoinModal(false)}>
-                      <div className="mobile-popup-card glass-panel" onClick={(e) => e.stopPropagation()}>
-                        <div className="mobile-popup-header">
-                          <div className="mobile-popup-title-group">
-                            <span className="mobile-popup-icon-badge join">
-                              <LogIn size={16} />
-                            </span>
-                            <div>
-                              <h3 style={{ margin: 0, fontSize: "0.98rem", color: "var(--ce-text-h)" }}>Join Room Workspace</h3>
-                              <p className="mobile-popup-subtitle">Enter an existing room ID code</p>
-                            </div>
-                          </div>
-                          <button type="button" className="mobile-popup-close" onClick={() => setShowMobileJoinModal(false)} aria-label="Close modal">
-                            <X size={16} />
-                          </button>
-                        </div>
-
-                        <form onSubmit={(e) => { handleJoinRoom(e); setShowMobileJoinModal(false); }} className="compact-form" style={{ marginTop: "14px" }}>
-                          <div className="form-field">
-                            <label>Workspace Room ID Code</label>
-                            <input
-                              type="text"
-                              placeholder="Enter room hash token"
-                              value={roomId}
-                              onChange={(e) => setRoomId(e.target.value)}
-                              required
-                            />
-                          </div>
-
-                          <button type="submit" className="form-submit-btn secondary" style={{ marginTop: "6px", width: "100%" }}>
-                            Join Workspace Session
-                          </button>
-                        </form>
-                      </div>
-                    </div>,
-                    document.body
-                  )}
-
-                  {/* Right Side: Explorer tabs */}
-                  <div className={`rooms-explorer-content ${mobileRoomsDetailOpen ? "mobile-detail-open" : ""}`}>
-                    {/* Mobile-only Back Header when viewing a category */}
-                    <div className="mobile-rooms-detail-header">
+                  <div className="dashboard-home-section">
+                    <div className="mobile-subpage-back-header">
                       <button
                         type="button"
                         className="mobile-rooms-back-btn"
-                        onClick={() => {
-                          setMobileRoomsNavDir("back");
-                          setMobileRoomsDetailOpen(false);
-                        }}
+                        onClick={() => handleMobileBack("/dashboard/rooms")}
                       >
                         <ArrowLeft size={16} />
                         <span>Back</span>
                       </button>
-                      <span className="mobile-rooms-detail-title">
-                        {roomsTab === "public"
-                          ? `Explore Public (${publicRooms.length})`
-                          : roomsTab === "myrooms"
-                          ? `My Rooms (${historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length})`
-                          : roomsTab === "requests"
-                          ? `My Requests (${mySentRequests.length})`
-                          : `Room History (${historyRooms.length})`}
-                      </span>
+                      <span className="mobile-rooms-detail-title">Dashboard</span>
                     </div>
-
-                    {/* Segmented Pill Switcher with Round Sliding Background & Tab Actions */}
-                    <div className="ce-pill-switcher-container" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "16px", flexWrap: "wrap", marginBottom: "20px" }}>
-                      <div className="ce-pill-switcher" style={{ maxWidth: "780px", flexShrink: 0 }}>
-                        <div
-                          className="ce-pill-bg-slide"
-                          style={{
-                            width: "calc(25% - 2px)",
-                            transform: `translateX(${(roomsTab === "public" ? 0 : roomsTab === "myrooms" ? 1 : roomsTab === "requests" ? 2 : 3) * 100}%)`
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className={`ce-pill-btn ${roomsTab === "public" ? "active" : ""}`}
-                          onClick={() => {
-                            setRoomsTab("public");
-                            setMobileRoomsNavDir("forward");
-                            setMobileRoomsDetailOpen(true);
-                          }}
-                        >
-                          <Code size={20} className="mobile-room-tile-icon" />
-                          <span className="mobile-room-tile-label">
-                            Explore Public <span className="mobile-room-tile-count">({publicRooms.length})</span>
-                          </span>
-                          <ChevronRight size={16} className="mobile-room-tile-chevron" />
-                        </button>
-                        <button
-                          type="button"
-                          className={`ce-pill-btn ${roomsTab === "myrooms" ? "active" : ""}`}
-                          onClick={() => {
-                            setRoomsTab("myrooms");
-                            setMobileRoomsNavDir("forward");
-                            setMobileRoomsDetailOpen(true);
-                          }}
-                        >
-                          <Users size={20} className="mobile-room-tile-icon" />
-                          <span className="mobile-room-tile-label">
-                            My Rooms <span className="mobile-room-tile-count">({historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length})</span>
-                          </span>
-                          <ChevronRight size={16} className="mobile-room-tile-chevron" />
-                        </button>
-                        <button
-                          type="button"
-                          className={`ce-pill-btn ${roomsTab === "requests" ? "active" : ""}`}
-                          onClick={() => {
-                            setRoomsTab("requests");
-                            setMobileRoomsNavDir("forward");
-                            setMobileRoomsDetailOpen(true);
-                          }}
-                        >
-                          <UserPlus size={20} className="mobile-room-tile-icon" />
-                          <span className="mobile-room-tile-label">
-                            My Requests <span className="mobile-room-tile-count">({mySentRequests.length})</span>
-                          </span>
-                          <ChevronRight size={16} className="mobile-room-tile-chevron" />
-                        </button>
-                        <button
-                          type="button"
-                          className={`ce-pill-btn ${roomsTab === "history" ? "active" : ""}`}
-                          onClick={() => {
-                            setRoomsTab("history");
-                            setMobileRoomsNavDir("forward");
-                            setMobileRoomsDetailOpen(true);
-                          }}
-                        >
-                          <HistoryIcon size={20} className="mobile-room-tile-icon" />
-                          <span className="mobile-room-tile-label">
-                            Room History <span className="mobile-room-tile-count">({historyRooms.length})</span>
-                          </span>
-                          <ChevronRight size={16} className="mobile-room-tile-chevron" />
-                        </button>
-                      </div>
-
-                      {/* Mobile-only Live Rooms & Requests Quick Row */}
-                      <div className="mobile-rooms-bottom-quick-row">
-                        <button
-                          type="button"
-                          className="mobile-quick-tile-btn live-btn"
-                          onClick={() => navigate("/dashboard/live-rooms")}
-                        >
-                          <Radio size={18} className="mobile-quick-tile-icon" />
-                          <span className="mobile-quick-tile-label">Live Rooms</span>
-                          <ChevronRight size={16} className="mobile-quick-tile-chevron" />
-                        </button>
-                        <button
-                          type="button"
-                          className="mobile-quick-tile-btn requests-btn"
-                          onClick={() => navigate("/dashboard/room-requests")}
-                        >
-                          <GitPullRequest size={18} className="mobile-quick-tile-icon" />
-                          <span className="mobile-quick-tile-label">Requests</span>
-                          <ChevronRight size={16} className="mobile-quick-tile-chevron" />
-                        </button>
-                      </div>
-
-                      {/* Mobile-only Task Planner & MyVerse Dual Row */}
-                      <div className="mobile-rooms-bottom-dual-row">
-                        <button
-                          type="button"
-                          className="mobile-rooms-planner-banner"
-                          onClick={() => navigate("/dashboard/planner")}
-                        >
-                          <svg
-                            className="mobile-rooms-planner-bg-art"
-                            viewBox="0 0 120 90"
-                            fill="none"
-                            aria-hidden="true"
-                          >
-                            <rect x="18" y="10" width="54" height="70" rx="6" stroke="currentColor" strokeWidth="2.5" />
-                            <line x1="28" y1="10" x2="28" y2="80" stroke="currentColor" strokeWidth="2" />
-                            <line x1="35" y1="26" x2="62" y2="26" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                            <line x1="35" y1="38" x2="62" y2="38" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                            <line x1="35" y1="50" x2="56" y2="50" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                            <line x1="35" y1="62" x2="52" y2="62" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                            <path d="M88 18 L102 32 L68 66 L52 68 L54 52 Z" stroke="#f59e0b" strokeWidth="2.5" strokeLinejoin="round" fill="rgba(245, 158, 11, 0.18)" />
-                            <line x1="81" y1="25" x2="95" y2="39" stroke="#f59e0b" strokeWidth="2" />
-                          </svg>
-                          <span className="mobile-rooms-dual-top">
-                            <span className="mobile-rooms-planner-icon">
-                              <NotebookPen size={22} />
-                            </span>
-                            <ChevronRight size={20} className="mobile-rooms-planner-chevron" />
-                          </span>
-                          <span className="mobile-rooms-planner-text">
-                            <span className="mobile-rooms-planner-title">Task Planner</span>
-                            <span className="mobile-rooms-planner-sub">Notes &amp; daily tasks</span>
-                          </span>
-                        </button>
-
-                        <button
-                          type="button"
-                          className="mobile-rooms-myverse-banner"
-                          onClick={() => navigate("/dashboard/cp")}
-                        >
-                          <svg
-                            className="mobile-rooms-myverse-bg-art"
-                            viewBox="0 0 120 90"
-                            fill="none"
-                            aria-hidden="true"
-                          >
-                            <path d="M44 24 L22 45 L44 66" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-                            <path d="M76 24 L98 45 L76 66" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-                            <line x1="66" y1="18" x2="54" y2="72" stroke="#818cf8" strokeWidth="3" strokeLinecap="round" />
-                          </svg>
-                          <span className="mobile-rooms-dual-top">
-                            <span className="mobile-rooms-myverse-icon">
-                              <SquareCode size={22} />
-                            </span>
-                            <ChevronRight size={20} className="mobile-rooms-myverse-chevron" />
-                          </span>
-                          <span className="mobile-rooms-myverse-text">
-                            <span className="mobile-rooms-myverse-title">MyVerse</span>
-                            <span className="mobile-rooms-myverse-sub">CP &amp; Workspace</span>
-                          </span>
-                        </button>
-                      </div>
-
-                      {/* Dynamic Tab Controls (Search / Filters) aligned on the right */}
-                      <div className="tab-level-controls" style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                        {roomsTab === "public" && publicRooms.length > 0 && (
-                          <div className="section-search-container" style={{ margin: 0 }}>
-                            <Search size={13} className="section-search-icon" />
-                            <input
-                              type="text"
-                              placeholder="Search public rooms..."
-                              value={publicRoomsSearch}
-                              onChange={(e) => setPublicRoomsSearch(e.target.value)}
-                              className="section-search-input"
-                              style={{ outline: "none", boxShadow: "none" }}
-                            />
-                          </div>
-                        )}
-
-                        {roomsTab === "myrooms" && historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length > 0 && (
-                          <div className="section-search-container" style={{ margin: 0 }}>
-                            <Search size={13} className="section-search-icon" />
-                            <input
-                              type="text"
-                              placeholder="Search your workspaces..."
-                              value={myRoomsTabSearch}
-                              onChange={(e) => setMyRoomsTabSearch(e.target.value)}
-                              className="section-search-input"
-                              style={{ outline: "none", boxShadow: "none" }}
-                            />
-                          </div>
-                        )}
-
-                        {roomsTab === "history" && historyRooms.length > 0 && (
-                          <div className="history-table-controls" style={{ margin: 0, background: "none", border: "none", padding: 0, display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
-                            <div className="search-bar-container" style={{ margin: 0 }}>
-                              <Search size={14} className="control-search-icon" />
-                              <input
-                                type="text"
-                                placeholder="Search room name or ID..."
-                                value={historySearch}
-                                onChange={(e) => setHistorySearch(e.target.value)}
-                                aria-label="Search history room name or ID"
-                              />
-                            </div>
-
-                            <select
-                              value={historyFilterLang}
-                              onChange={(e) => setHistoryFilterLang(e.target.value)}
-                              style={{ background: activeTheme === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.05)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", padding: "6px 12px", borderRadius: "6px", fontSize: "0.8rem", cursor: "pointer", height: "36px" }}
-                              aria-label="Filter history list by language"
-                            >
-                              <option value="all">All Languages</option>
-                              <option value="javascript">JavaScript</option>
-                              <option value="python">Python</option>
-                              <option value="cpp">C++</option>
-                              <option value="java">Java</option>
-                              <option value="html">HTML/CSS/JS</option>
-                            </select>
-
-                            <select
-                              value={historySortBy}
-                              onChange={(e) => setHistorySortBy(e.target.value)}
-                              style={{ background: activeTheme === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.05)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", padding: "6px 12px", borderRadius: "6px", fontSize: "0.8rem", cursor: "pointer", height: "36px" }}
-                              aria-label="Sort history items"
-                            >
-                              <option value="recent">Sort by: Recent</option>
-                              <option value="name">Sort by: Name</option>
-                              <option value="created">Sort by: Date Created</option>
-                            </select>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {roomsTab === "public" && (
-                      <div className="rooms-explorer-tab-content-wrapper" style={{ marginTop: "8px" }}>
-
-                        {isFetchingData ? (
-                          <div className="modal-loader-container" style={{ minHeight: "200px" }}>
-                            <div className="modal-roller-spinner">
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                            </div>
-                            <p style={{ color: "var(--ce-text-muted)", fontSize: "0.88rem" }}>Loading public workspaces...</p>
-                          </div>
-                        ) : publicRooms.length === 0 ? (
-                          <div className="empty-state-card">
-                            <Globe size={18} className="empty-state-icon" />
-                            <p>No public workspaces found. Be the first to create one!</p>
-                          </div>
-                        ) : (() => {
-                          const filteredPublic = publicRooms.filter(room => {
-                            const term = String(publicRoomsSearch || "").toLowerCase();
-                            return (room?.title || "").toLowerCase().includes(term) || (room?.roomId || "").toLowerCase().includes(term);
-                          });
-
-                          if (filteredPublic.length === 0) {
-                            return (
-                              <div className="empty-state-card">
-                                <Search size={18} className="empty-state-icon" />
-                                <p>No public rooms match "{publicRoomsSearch}".</p>
-                              </div>
-                            );
-                          }
-
-                          return (
-                            <div className="public-rooms-scroll-wrapper">
-                              <div className="rooms-grid-explore">
-                                {filteredPublic
-                                  .slice(0, showAllPublicRooms ? undefined : 6)
-                                  .map(room => renderRoomCard(room))}
-                              </div>
-                              {filteredPublic.length > 6 && (
-                                <div style={{ display: "flex", justifyContent: "center", width: "100%", marginTop: "16px" }}>
-                                  <button
-                                    onClick={() => setShowAllPublicRooms(!showAllPublicRooms)}
-                                    className="split-column-toggle-btn"
-                                    style={{ margin: "0 auto" }}
-                                  >
-                                    <span>{showAllPublicRooms ? "Show Less" : "Show All"}</span>
-                                    <ChevronDown size={14} style={{ transform: showAllPublicRooms ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
-                                  </button>
+                    {/* SYSTEM ANNOUNCEMENTS BROADCAST FEED */}
+                    {activeAnnouncements.filter(ann => !dismissedAnnouncements.includes(ann._id)).length > 0 && (
+                      <div className="ce-announcements-banner-wrapper">
+                        {activeAnnouncements
+                          .filter(ann => !dismissedAnnouncements.includes(ann._id))
+                          .map((ann) => (
+                            <div key={ann._id} className={`ce-announcement-card severity-${String(ann.severity || "info").toLowerCase()}`}>
+                              <div className="announcement-content-row">
+                                <div className="announcement-icon-box">
+                                  {ann.severity === "WARNING" && <Wrench size={16} />}
+                                  {ann.severity === "CRITICAL" && <ShieldAlert size={16} />}
+                                  {ann.severity === "SUCCESS" && <Sparkles size={16} />}
+                                  {ann.severity === "INFO" && <Megaphone size={16} />}
                                 </div>
-                              )}
+                                <div className="announcement-text-box">
+                                  <h5 className="announcement-title">
+                                    <span className="announcement-badge-type">{ann.type}</span>
+                                    {ann.title}
+                                  </h5>
+                                  <p className="announcement-body">{ann.content}</p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDismissAnnouncement(ann._id)}
+                                  className="btn-announcement-dismiss"
+                                  aria-label="Dismiss Announcement"
+                                >
+                                  <X size={14} />
+                                </button>
+                              </div>
                             </div>
-                          );
-                        })()}
+                          ))}
                       </div>
                     )}
 
-                    {roomsTab === "myrooms" && (
-                      <div className="rooms-explorer-tab-content-wrapper" style={{ marginTop: "8px" }}>
+                    <div className="dashboard-grid-layout">
 
-                        {isFetchingData ? (
-                          <div className="modal-loader-container" style={{ minHeight: "200px" }}>
-                            <div className="modal-roller-spinner">
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
+                      {/* STATS SUMMARY GRID */}
+                      {isLoadingDashboard && stats.totalCreated === 0 && stats.totalJoined === 0 ? (
+                        <StatsSkeleton />
+                      ) : (
+                        <div className="ce-stats-grid">
+
+                          {/* Card 1: Developer Rank Gamification */}
+                          <div className="compact-stat-card gamification-card">
+                            <div className={`stat-card-icon-wrapper rank-icon-wrapper ${rank.badgeClass}`}>
+                              <Trophy size={17} />
                             </div>
-                            <p style={{ color: "var(--ce-text-muted)", fontSize: "0.88rem" }}>Loading owned workspaces...</p>
-                          </div>
-                        ) : (() => {
-                          const ownedRooms = historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id);
+                            <div className="stat-card-info gamification-info">
+                              <span className="stat-card-label">Developer Tier</span>
+                              <span className="stat-card-val rank-title-text" style={{ color: rank.color }}>
+                                {rank.title}
+                              </span>
 
-                          if (ownedRooms.length === 0) {
-                            return (
-                              <div className="empty-state-card">
-                                <FolderGit size={18} className="empty-state-icon" />
-                                <p>No owned workspaces found. Create a room on the left to begin!</p>
-                              </div>
-                            );
-                          }
-
-                          const filteredOwned = ownedRooms.filter(room => {
-                            const term = String(myRoomsTabSearch || "").toLowerCase();
-                            return (room?.title || "").toLowerCase().includes(term) || (room?.roomId || "").toLowerCase().includes(term);
-                          });
-
-                          if (filteredOwned.length === 0) {
-                            return (
-                              <div className="empty-state-card">
-                                <Search size={18} className="empty-state-icon" />
-                                <p>No owned rooms match "{myRoomsTabSearch}".</p>
-                              </div>
-                            );
-                          }
-
-                          // Split into Active and Offline owned rooms
-                          const activeOwnedTab = filteredOwned.filter(room => {
-                            const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
-                            return roomFromLive && (roomFromLive.activeUsersCount || 0) > 0;
-                          });
-
-                          const offlineOwnedTab = filteredOwned.filter(room => {
-                            const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
-                            return !roomFromLive || (roomFromLive.activeUsersCount || 0) === 0;
-                          });
-
-                          return (
-                            <div className="dashboard-split-layout">
-                              {/* ACTIVE OWNED ROOMS COLUMN */}
-                              <div className="split-column">
-                                <h4 className="split-column-title">
-                                  <span className="live-indicator-dot" />
-                                  Active Rooms ({activeOwnedTab.length})
-                                </h4>
-                                {activeOwnedTab.length === 0 ? (
-                                  <div className="empty-state-card compact">
-                                    <p>No active rooms match your search.</p>
-                                  </div>
-                                ) : (
-                                  <div className="split-column-cards-list">
-                                    {activeOwnedTab
-                                      .slice(0, showAllActiveMyRoomsTab ? undefined : 3)
-                                      .map(room => {
-                                        // Match current dynamic count/users from liveRooms if online
-                                        const liveRoomObj = liveRooms.find(lr => lr.roomId === room.roomId);
-                                        return renderRoomCard(liveRoomObj || room);
-                                      })}
-                                  </div>
-                                )}
-                                {activeOwnedTab.length > 3 && (
-                                  <button
-                                    onClick={() => setShowAllActiveMyRoomsTab(!showAllActiveMyRoomsTab)}
-                                    className="split-column-toggle-btn"
-                                    style={{ marginTop: "12px" }}
-                                  >
-                                    <span>{showAllActiveMyRoomsTab ? "Show Less" : "Show All"}</span>
-                                    <ChevronDown size={14} style={{ transform: showAllActiveMyRoomsTab ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
-                                  </button>
-                                )}
-                              </div>
-
-                              {/* OFFLINE OWNED ROOMS COLUMN */}
-                              <div className="split-column">
-                                <h4 className="split-column-title">
-                                  <span className="offline-indicator-dot" />
-                                  Offline Rooms ({offlineOwnedTab.length})
-                                </h4>
-                                {offlineOwnedTab.length === 0 ? (
-                                  <div className="empty-state-card compact">
-                                    <p>No offline rooms match your search.</p>
-                                  </div>
-                                ) : (
-                                  <div className="split-column-cards-list">
-                                    {offlineOwnedTab
-                                      .slice(0, showAllOfflineMyRoomsTab ? undefined : 3)
-                                      .map(room => renderRoomCard(room))}
-                                  </div>
-                                )}
-                                {offlineOwnedTab.length > 3 && (
-                                  <button
-                                    onClick={() => setShowAllOfflineMyRoomsTab(!showAllOfflineMyRoomsTab)}
-                                    className="split-column-toggle-btn"
-                                    style={{ marginTop: "12px" }}
-                                  >
-                                    <span>{showAllOfflineMyRoomsTab ? "Show Less" : "Show All"}</span>
-                                    <ChevronDown size={14} style={{ transform: showAllOfflineMyRoomsTab ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    )}
-
-                    {roomsTab === "requests" && (
-                      <div className="rooms-explorer-tab-content-wrapper" style={{ marginTop: "8px" }}>
-
-                        {isFetchingData ? (
-                          <div className="modal-loader-container" style={{ minHeight: "200px" }}>
-                            <div className="modal-roller-spinner">
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                            </div>
-                            <p style={{ color: "var(--ce-text-muted)", fontSize: "0.88rem" }}>Loading requests...</p>
-                          </div>
-                        ) : mySentRequests.length === 0 ? (
-                          <div className="empty-state-card">
-                            <TerminalSquare size={18} className="empty-state-icon" />
-                            <p>You haven't requested to join any private rooms yet.</p>
-                          </div>
-                        ) : (
-                          <div className="rooms-requests-list-container" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                            {mySentRequests.map((req) => (
-                              <div
-                                key={req.roomId}
-                                className="social-activity-card"
-                                style={{
-                                  padding: "16px",
-                                  background: activeTheme === "light" ? "var(--ce-surface-card)" : "rgba(255, 255, 255, 0.02)",
-                                  border: "1px solid var(--ce-border)",
-                                  borderRadius: "8px",
-                                  display: "flex",
-                                  justifyContent: "space-between",
-                                  alignItems: "center",
-                                  flexWrap: "wrap",
-                                  gap: "16px"
-                                }}
-                              >
-                                <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                                    <span className="room-title-text" style={{ fontSize: "0.95rem", fontWeight: "700", color: "var(--ce-text)" }}>
-                                      {req.title}
-                                    </span>
-                                    <span className="lang-badge" style={{ fontSize: "0.65rem", padding: "2px 6px", background: activeTheme === "light" ? "rgba(0, 0, 0, 0.05)" : "rgba(255, 255, 255, 0.05)", borderRadius: "4px", textTransform: "uppercase", color: "var(--ce-text-muted)" }}>
-                                      {req.language}
-                                    </span>
-                                  </div>
-                                  <span style={{ fontSize: "0.78rem", color: "var(--ce-text-muted)" }}>
-                                    Created by <strong>{req.createdBy?.username || "Owner"}</strong> ({req.createdBy?.email})
-                                  </span>
-                                  <span style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)" }}>
-                                    Requested on {new Date(req.updatedAt || req.createdAt).toLocaleDateString()}
-                                  </span>
+                              <div className="tier-progress-container">
+                                <div className="tier-progress-track">
+                                  <div className="tier-progress-bar" style={{ width: `${progressPercent}%`, backgroundColor: rank.color }} />
                                 </div>
+                                <span className="tier-progress-label">
+                                  {stats.totalPoints || 0} XP • {rank.nextLimit === Infinity ? "Max Level" : `${rank.nextLimit - (stats.totalPoints || 0)} XP to next`}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
 
-                                <div style={{ display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap" }}>
-                                  {req.status === "pending" && (
-                                    <span style={{ fontSize: "0.75rem", fontWeight: "600", padding: "4px 10px", background: "rgba(245, 158, 11, 0.1)", color: "#f59e0b", border: "1px solid rgba(245, 158, 11, 0.2)", borderRadius: "12px" }}>
-                                      Pending Approval
-                                    </span>
-                                  )}
-                                  {req.status === "rejected" && (
-                                    <span style={{ fontSize: "0.75rem", fontWeight: "600", padding: "4px 10px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", border: "1px solid rgba(239, 68, 68, 0.2)", borderRadius: "12px" }}>
-                                      Request Rejected
-                                    </span>
-                                  )}
-                                  {req.status === "accepted" && (
-                                    <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                                      <span style={{ fontSize: "0.75rem", fontWeight: "600", padding: "4px 10px", background: "rgba(16, 185, 129, 0.1)", color: "#10b981", border: "1px solid rgba(16, 185, 129, 0.2)", borderRadius: "12px" }}>
-                                        Request Accepted
-                                      </span>
-                                      <button
-                                        onClick={() => handleJoinRoomDirect(req.roomId)}
-                                        className="ce-btn-primary"
-                                        style={{
-                                          padding: "6px 16px",
-                                          fontSize: "0.78rem",
-                                          fontWeight: "700",
-                                          background: "var(--ce-primary)",
-                                          color: "#000000",
-                                          border: "none",
-                                          borderRadius: "6px",
-                                          cursor: "pointer",
-                                          boxShadow: "0 2px 8px rgba(245, 158, 11, 0.35)"
-                                        }}
-                                      >
-                                        Join Workspace
-                                      </button>
+                          {/* Card 2: Rooms Created Breakdown */}
+                          <div className="compact-stat-card created-rooms-card">
+                            <div className="stat-card-icon-wrapper blue-theme-wrapper">
+                              <FolderGit size={17} />
+                            </div>
+                            <div className="stat-card-info">
+                              <span className="stat-card-label">Rooms Created</span>
+                              <span className="stat-card-val">{stats.totalCreated}</span>
+                              <div className="sub-breakdown-row">
+                                <span className="sub-badge public-badge">
+                                  <Globe size={9} /> {stats.publicCreatedCount} Public
+                                </span>
+                                <span className="sub-badge private-badge">
+                                  <Lock size={9} /> {stats.privateCreatedCount} Private
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Card 3: Joined Workspaces */}
+                          <div className="compact-stat-card joined-rooms-card">
+                            <div className="stat-card-icon-wrapper green-theme-wrapper">
+                              <Users size={17} />
+                            </div>
+                            <div className="stat-card-info">
+                              <span className="stat-card-label">Rooms Joined</span>
+                              <span className="stat-card-val">{stats.totalJoined}</span>
+                              <span className="stat-card-subtitle">From starting</span>
+                            </div>
+                          </div>
+
+                          {/* Card 4: Compiler Executions */}
+                          <div className="compact-stat-card executions-card">
+                            <div className="stat-card-icon-wrapper purple-theme-wrapper">
+                              <Activity size={17} />
+                            </div>
+                            <div className="stat-card-info">
+                              <span className="stat-card-label">Code Runs</span>
+                              <span className="stat-card-val">{stats.executions.toLocaleString()}</span>
+                              <span className="stat-card-subtitle">
+                                <Clock size={11} style={{ opacity: 0.7 }} /> {formatCodingTime(stats.codingHours, stats.codingMinutes)}
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Card 5: MyVerse Points */}
+                          <div className="compact-stat-card myverse-points-card">
+                            <div className="stat-card-icon-wrapper amber-theme-wrapper">
+                              <Flame size={17} />
+                            </div>
+                            <div className="stat-card-info">
+                              <span className="stat-card-label">MyVerse Points</span>
+                              <span className="stat-card-val" style={{ color: "#f59e0b" }}>
+                                {(stats.totalPoints || 0).toLocaleString()} <span style={{ fontSize: "0.72rem", fontWeight: "600" }}>XP</span>
+                              </span>
+                              <span className="stat-card-subtitle">{rank.title} Rank</span>
+                            </div>
+                          </div>
+
+                        </div>
+                      )}
+
+                      {/* TWO COLUMN GRID */}
+                      <div className="ce-dashboard-columns">
+
+                        {/* LEFT COLUMN */}
+                        <div className="ce-column-left">
+
+                          {/* QUICK ACTIONS */}
+                          <div className="quick-actions-cards-container">
+
+                            {/* Create Room Card */}
+                            <div
+                              className="quick-action-card create-room-card"
+                              onClick={() => setShowQuickCreateModal(true)}
+                            >
+                              <div className="quick-action-icon-wrapper purple-bg">
+                                <Plus size={18} className="quick-action-icon" />
+                              </div>
+                              <div className="quick-action-details">
+                                <h4 className="quick-action-title">Create Room</h4>
+                                <p className="quick-action-description">Start a new coding session</p>
+                                <p className="quick-action-sub-description">Choose language, privacy and more</p>
+                              </div>
+                              <ChevronRight size={16} className="quick-action-arrow" />
+                            </div>
+
+                            {/* Join Room Card */}
+                            <div
+                              className="quick-action-card join-room-card"
+                              onClick={() => setShowQuickJoinModal(true)}
+                            >
+                              <div className="quick-action-icon-wrapper blue-bg">
+                                <LogIn size={18} className="quick-action-icon" />
+                              </div>
+                              <div className="quick-action-details">
+                                <h4 className="quick-action-title">Join Room</h4>
+                                <p className="quick-action-description">Join with room ID or invite link</p>
+                                <p className="quick-action-sub-description">Quickly enter an active room</p>
+                              </div>
+                              <ChevronRight size={16} className="quick-action-arrow" />
+                            </div>
+
+                            {/* Feed Quick Action Card */}
+                            <div
+                              className="quick-action-card feed-action-card majestic-feed-card"
+                              onClick={() => setActiveSection("feed")}
+                            >
+                              {/* Majestic Cosmic Nebula & Constellation Background */}
+                              <div className="majestic-bg-wrapper" aria-hidden="true">
+                                <div className="majestic-nebula-glow" />
+                                <svg className="majestic-constellation-svg" viewBox="0 0 240 90" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                  <path d="M130 18 L165 32 L195 20 L220 48 L185 68 L145 52 Z" stroke="rgba(34, 211, 238, 0.35)" strokeWidth="0.8" strokeDasharray="3 3" />
+                                  <path d="M165 32 L185 68" stroke="rgba(99, 102, 241, 0.3)" strokeWidth="0.6" />
+                                  <path d="M130 18 L185 68" stroke="rgba(56, 189, 248, 0.2)" strokeWidth="0.5" strokeDasharray="2 2" />
+                                  <circle cx="130" cy="18" r="1.8" fill="#22d3ee" />
+                                  <circle cx="165" cy="32" r="2.2" fill="#38bdf8" />
+                                  <circle cx="195" cy="20" r="1.8" fill="#818cf8" />
+                                  <circle cx="220" cy="48" r="2.2" fill="#a5b4fc" />
+                                  <circle cx="185" cy="68" r="2" fill="#22d3ee" />
+                                  <circle cx="145" cy="52" r="1.5" fill="#67e8f9" />
+                                  {/* Stellar dust nodes */}
+                                  <circle cx="115" cy="42" r="0.9" fill="#ffffff" opacity="0.45" />
+                                  <circle cx="180" cy="12" r="1" fill="#ffffff" opacity="0.6" />
+                                  <circle cx="208" cy="72" r="0.8" fill="#ffffff" opacity="0.4" />
+                                  <circle cx="152" cy="78" r="1" fill="#ffffff" opacity="0.5" />
+                                </svg>
+                              </div>
+
+                              <div className="quick-action-icon-wrapper cyan-bg">
+                                <Compass size={18} className="quick-action-icon" />
+                              </div>
+                              <div className="quick-action-details">
+                                <h4 className="quick-action-title">Feed</h4>
+                                <p className="quick-action-description">Community stream</p>
+                                <p className="quick-action-sub-description">Explore posts & snippets</p>
+                              </div>
+                              <ChevronRight size={16} className="quick-action-arrow" />
+                            </div>
+
+                          </div>
+
+                          {/* SPLIT FEED AND RECENT JOINED ROOMS GRID */}
+                          <div className="ce-dashboard-split-grid">
+
+                            {/* COLUMN 1: ACTIVE ROOMS */}
+                            <section className="ce-dashboard-section active-rooms-section" style={{ marginBottom: 0 }}>
+                              <div className="section-header">
+                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                  <Radio size={16} className="brand-logo ce-pulse-active" style={{ color: "var(--ce-primary)" }} />
+                                  <h3 className="section-title">Active Rooms</h3>
+                                </div>
+                              </div>
+
+                              {isLoadingDashboard && liveRooms.length === 0 ? (
+                                <ActivityFeedSkeleton count={3} />
+                              ) : (() => {
+                                const activeLive = liveRooms || [];
+
+                                if (activeLive.length === 0) {
+                                  return (
+                                    <div className="empty-state-card" style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                                      <Radio size={18} className="empty-state-icon" style={{ color: "var(--ce-text-muted)" }} />
+                                      <p>No active rooms right now. Host a room to start a live session!</p>
                                     </div>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                                  );
+                                }
 
-                    {roomsTab === "history" && (
-                      <div className="rooms-explorer-tab-content-wrapper" style={{ marginTop: "8px" }}>
+                                return (
+                                  <div className="recent-joined-list">
+                                    {activeLive.map(room => {
+                                      const activeCount = room.activeUsersCount || 0;
+                                      const isOwner = room.createdBy?._id === user?.id || room.createdBy === user?.id;
+                                      const maxParticipants = Math.max(room.participants?.length || 6, activeCount <= 1 ? 6 : activeCount + (activeCount % 3 === 0 ? 3 : 2));
+                                      const isFull = activeCount >= maxParticipants;
 
-                        {isFetchingData ? (
-                          <div className="modal-loader-container" style={{ minHeight: "200px" }}>
-                            <div className="modal-roller-spinner">
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                              <div></div>
-                            </div>
-                            <p style={{ color: "var(--ce-text-muted)", fontSize: "0.88rem" }}>Loading workspace history...</p>
-                          </div>
-                        ) : (
-                          <div className="history-table-wrapper" style={{ overflowX: "auto", background: activeTheme === "light" ? "var(--ce-surface-card)" : "rgba(255,255,255,0.01)", border: "1px solid var(--ce-border)", borderRadius: "12px" }}>
-                            <table className="history-data-table" style={{ width: "100%", borderCollapse: "collapse" }}>
-                              <thead>
-                                <tr style={{ borderBottom: "1px solid var(--ce-border)", background: "rgba(255,255,255,0.02)" }}>
-                                  <th style={{ padding: "14px 16px", textAlign: "left", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Room Workspace</th>
-                                  <th style={{ padding: "14px 16px", textAlign: "left", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Language</th>
-                                  <th style={{ padding: "14px 16px", textAlign: "left", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Participants</th>
-                                  <th style={{ padding: "14px 16px", textAlign: "left", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Owner</th>
-                                  <th style={{ padding: "14px 16px", textAlign: "left", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Last Activity</th>
-                                  <th style={{ padding: "14px 16px", textAlign: "right", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Action</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {filteredHistory.length === 0 ? (
-                                  <tr>
-                                    <td colSpan="6" style={{ padding: "32px", textAlign: "center", color: "var(--ce-text-muted)", fontSize: "0.85rem" }}>No rooms match your filter.</td>
-                                  </tr>
-                                ) : (
-                                  filteredHistory.map(room => {
-                                    const isOwner = room.createdBy?._id === user?.id || room.createdBy === user?.id || room.createdBy?._id === user?._id || room.createdBy === user?._id;
-                                    return (
-                                      <tr key={room.roomId} style={{ borderBottom: "1px solid var(--ce-border)", transition: "background 0.2s" }} className="table-row-hover">
-                                        <td style={{ padding: "14px 16px" }}>
-                                          <div className="room-table-item">
-                                            <div className="room-table-icon-badge" title="Workspace Room">
-                                              <TerminalSquare size={14} strokeWidth={2} />
+                                      return (
+                                        <div
+                                          key={room._id}
+                                          className="recent-joined-card"
+                                          onMouseEnter={prefetchEditor}
+                                        >
+                                          <div className="joined-card-top-content">
+                                            <div className="joined-card-logo-area">
+                                              {renderLanguageLogo(room.language, room.title)}
                                             </div>
-                                            <div className="room-table-info">
-                                              <div className="table-room-title">{room.title}</div>
-                                              <div className="table-room-id">{room.roomId}</div>
+                                            <div className="joined-card-info-area">
+                                              <h4 className="joined-room-title" title={room.title}>{room.title}</h4>
+                                              <span className="joined-room-owner">
+                                                @{room.createdBy?.username || "developer"}
+                                              </span>
+                                            </div>
+                                            <div className="joined-card-top-right-meta">
+                                              <span className={`room-visibility-badge-flat ${room.isPrivate ? "private" : "public"}`}>
+                                                {room.isPrivate ? "Private" : "Public"}
+                                              </span>
+                                              <span className="joined-status-online-text">
+                                                {activeCount} / {maxParticipants} Active
+                                              </span>
                                             </div>
                                           </div>
-                                        </td>
-                                        <td style={{ padding: "14px 16px" }}>
-                                          <span style={{ fontSize: "0.7rem", padding: "2px 6px", background: "rgba(255,255,255,0.05)", borderRadius: "4px", textTransform: "uppercase", fontWeight: "600", color: "var(--ce-text-muted)" }}>{room.language?.toUpperCase()}</span>
-                                        </td>
-                                        <td style={{ padding: "14px 16px" }}>
-                                          <span style={{ fontSize: "0.8rem", color: "var(--ce-text)" }}>{room.participants?.length || 1} online</span>
-                                        </td>
-                                        <td style={{ padding: "14px 16px" }}>
-                                          <span style={{ fontSize: "0.8rem", color: "var(--ce-text)" }}>{isOwner ? "You" : room.createdBy?.username || "Collaborator"}</span>
-                                        </td>
-                                        <td style={{ padding: "14px 16px" }}>
-                                          <span style={{ fontSize: "0.78rem", color: "var(--ce-text-muted)" }}>{new Date(room.updatedAt).toLocaleDateString()}</span>
-                                        </td>
-                                        <td style={{ padding: "14px 16px", textAlign: "right" }}>
-                                          <div className="history-card-actions">
+
+                                          <hr className="joined-card-divider" />
+
+                                          <div className="joined-card-footer-layout">
                                             <button
+                                              className="joined-detail-btn-new"
                                               onClick={(e) => {
                                                 e.stopPropagation();
                                                 setSelectedRoomDetails(room);
                                               }}
-                                              className="details-btn-new"
                                             >
                                               Details
                                             </button>
-                                            <button
-                                              onClick={() => handleJoinRoomDirect(room.roomId)}
-                                              className="ce-btn-primary"
-                                              style={{
-                                                padding: "6px 16px",
-                                                fontSize: "0.78rem",
-                                                fontWeight: "700",
-                                                background: "var(--ce-primary)",
-                                                color: "#000000",
-                                                border: "none",
-                                                borderRadius: "6px",
-                                                cursor: "pointer",
-                                                boxShadow: "0 2px 8px rgba(245, 158, 11, 0.35)"
-                                              }}
-                                            >
-                                              Resume
-                                            </button>
-                                          </div>
-                                        </td>
-                                      </tr>
-                                    );
-                                  })
-                                )}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* ROOM HISTORY SECTION */}
-          {activeSection === "history" && (
-            <motion.div
-              key="history"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="history-section-container">
-                <div className="history-table-controls">
-                  <div className="search-bar-container">
-                    <Search size={14} className="control-search-icon" />
-                    <input
-                      type="text"
-                      placeholder="Search rooms..."
-                      value={historySearch}
-                      onChange={(e) => setHistorySearch(e.target.value)}
-                      aria-label="Search workspace rooms history"
-                    />
-                  </div>
-
-                  <div className="filter-controls">
-                    <SlidersHorizontal size={14} />
-                    <select value={historyFilterLang} onChange={(e) => setHistoryFilterLang(e.target.value)} aria-label="Filter history list by language">
-                      <option value="all">All Languages</option>
-                      <option value="javascript">JavaScript</option>
-                      <option value="python">Python</option>
-                      <option value="cpp">C++</option>
-                      <option value="java">Java</option>
-                      <option value="html">HTML/CSS/JS</option>
-                    </select>
-
-                    <select value={historySortBy} onChange={(e) => setHistorySortBy(e.target.value)} aria-label="Sort history list items">
-                      <option value="recent">Sort by: Recent</option>
-                      <option value="name">Sort by: Name</option>
-                      <option value="created">Sort by: Date Created</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="history-table-wrapper">
-                  <table className="history-data-table">
-                    <thead>
-                      <tr>
-                        <th>Room Workspace</th>
-                        <th>Language</th>
-                        <th>Participants</th>
-                        <th>Owner</th>
-                        <th>Last Activity</th>
-                        <th className="text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredHistory.length === 0 ? (
-                        <tr>
-                          <td colSpan="6" style={{ textAlign: "center", color: "var(--ce-text-muted)" }}>No rooms match your filter.</td>
-                        </tr>
-                      ) : (
-                        filteredHistory.map(room => {
-                          const isOwner = room.createdBy?._id === user?.id || room.createdBy === user?.id;
-                          return (
-                            <tr key={room.roomId}>
-                              <td>
-                                <div className="room-table-item">
-                                  <div className="room-table-icon-badge" title="Workspace Room">
-                                    <TerminalSquare size={14} strokeWidth={2} />
-                                  </div>
-                                  <div className="room-table-info">
-                                    <div className="table-room-title">{room.title}</div>
-                                    <div className="table-room-id">{room.roomId}</div>
-                                  </div>
-                                </div>
-                              </td>
-                              <td>
-                                <span className="lang-badge-small">{room.language?.toUpperCase()}</span>
-                              </td>
-                              <td>
-                                <span className="participants-count">{room.participants?.length || 1} online</span>
-                              </td>
-                              <td>
-                                <span className="participants-count">{isOwner ? "You" : room.createdBy?.username || "Collaborator"}</span>
-                              </td>
-                              <td>
-                                {new Date(room.updatedAt).toLocaleDateString()}
-                              </td>
-                              <td className="text-right">
-                                <div className="history-card-actions">
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setSelectedRoomDetails(room);
-                                    }}
-                                    className="details-btn-new"
-                                  >
-                                    Details
-                                  </button>
-                                  <button
-                                    onClick={() => handleJoinRoomDirect(room.roomId)}
-                                    className="history-resume-btn"
-                                  >
-                                    Resume
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* WHITEBOARDS TAB SECTION */}
-          {activeSection === "whiteboards" && (
-            <motion.div
-              key="whiteboards"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="history-section-container">
-                <div className="section-header" style={{ marginBottom: "16px" }}>
-                  <Palette size={16} className="brand-logo" />
-                  <h3 className="section-title">Collaborative Whiteboards</h3>
-                </div>
-                <p style={{ fontSize: "0.78rem", color: "var(--ce-text-muted)", marginBottom: "16px" }}>
-                  Click any workspace below to open directly into collaborative whiteboard canvas mode.
-                </p>
-                <div className="whiteboards-list">
-                  {historyRooms.length === 0 ? (
-                    <div className="empty-state-card">
-                      <p>No active workspaces found. Create a room first to access the whiteboard canvas.</p>
-                    </div>
-                  ) : (
-                    historyRooms.map(room => (
-                      <div key={room.roomId} className="whiteboard-item">
-                        <div className="whiteboard-item-left">
-                          <Palette size={16} style={{ color: "var(--ce-primary)" }} />
-                          <div>
-                            <div className="wb-title">{room.title} Whiteboard Canvas</div>
-                            <div className="wb-desc">Associated Room ID: {room.roomId} • {room.language}</div>
-                          </div>
-                        </div>
-                        <button
-                          onClick={() => triggerGateAndNavigate(room.roomId)}
-                          onMouseEnter={prefetchEditor}
-                          className="history-resume-btn"
-                        >
-                          Open Canvas
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* DIRECT MESSAGES SECTION */}
-          {activeSection === "messages" && (
-            <motion.div
-              key="messages"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <DirectMessages
-                preselectedUser={preselectedChatPartner}
-                onChatLoaded={() => setPreselectedChatPartner(null)}
-                onViewProfile={handleViewUserProfile}
-                addToast={addToast}
-              />
-            </motion.div>
-          )}
-
-          {/* NOTIFICATIONS FEED SECTION */}
-          {activeSection === "notifications" && (
-            <motion.div
-              key="notifications"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="history-section-container">
-                <div className="section-header" style={{ marginBottom: "16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                    <Bell size={16} style={{ color: "var(--ce-primary)" }} />
-                    <h3 className="section-title">System & Social Notifications</h3>
-                  </div>
-                  {unreadNotificationsCount > 0 && (
-                    <button onClick={handleMarkAllNotificationsRead} className="history-resume-btn" style={{ fontSize: "0.75rem", padding: "4px 12px", background: "rgba(245, 158, 11, 0.12)", color: "var(--ce-primary)", border: "1px solid rgba(245, 158, 11, 0.3)", borderRadius: "6px", cursor: "pointer" }}>
-                      Mark all as read
-                    </button>
-                  )}
-                </div>
-
-                {/* Premium Category Filter Tabs */}
-                <div className="notif-filter-tabs-container" style={{ marginBottom: "20px" }}>
-                  <div className="achievements-filter-tabs">
-                    <button
-                      className={`ach-filter-tab ${notifFilter === "all" ? "active" : ""}`}
-                      onClick={() => setNotifFilter("all")}
-                    >
-                      <span>All</span>
-                      <span className="ach-filter-count">{notificationsList.length}</span>
-                    </button>
-                    <button
-                      className={`ach-filter-tab ${notifFilter === "unread" ? "active" : ""}`}
-                      onClick={() => setNotifFilter("unread")}
-                    >
-                      <span>Unread</span>
-                      <span className="ach-filter-count">{unreadNotificationsCount}</span>
-                    </button>
-                    <button
-                      className={`ach-filter-tab ${notifFilter === "workspaces" ? "active" : ""}`}
-                      onClick={() => setNotifFilter("workspaces")}
-                    >
-                      <span>Workspaces</span>
-                      <span className="ach-filter-count">
-                        {notificationsList.filter(n => ["LIKE", "BOOKMARK", "JOIN"].includes(n.type)).length}
-                      </span>
-                    </button>
-                    <button
-                      className={`ach-filter-tab ${notifFilter === "social" ? "active" : ""}`}
-                      onClick={() => setNotifFilter("social")}
-                    >
-                      <span>Social</span>
-                      <span className="ach-filter-count">
-                        {notificationsList.filter(n => n.type === "FOLLOW").length}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                <div className="notifications-list">
-                  {/* Render Action Required / Pending Join Requests at the top if All or Workspaces is selected */}
-                  {(notifFilter === "all" || notifFilter === "workspaces") && joinRequests.length > 0 && joinRequests.map(req => (
-                    <div key={req.requestId} className="notification-item join-request-pending notif-type-join-pending" style={{ borderColor: "rgba(245, 158, 11, 0.4)", borderLeft: "4px solid var(--ce-primary)" }}>
-                      <div className="notif-left-content">
-                        <div className="notif-category-icon-container">
-                          <ShieldAlert size={16} style={{ color: "var(--ce-primary)" }} />
-                        </div>
-                        <div className="notif-main-info">
-                          <div className="notif-text-message">
-                            <strong>Join Request Approval Pending</strong>
-                          </div>
-                          <div className="notif-desc" style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)" }}>
-                            <strong>{req.username}</strong> requested to access private room <strong>{req.roomTitle}</strong>.
-                          </div>
-                        </div>
-                      </div>
-                      <div className="notif-right-content" style={{ display: "flex", gap: "8px" }}>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRespondRequest(req.roomId, req.user?._id || req.user, "accept");
-                          }}
-                          className="history-resume-btn notif-action-btn accept"
-                          style={{
-                            fontSize: "0.72rem",
-                            padding: "4px 10px",
-                            background: "rgba(16, 185, 129, 0.12)",
-                            color: "#10b981",
-                            border: "1px solid rgba(16, 185, 129, 0.3)",
-                            borderRadius: "8px",
-                            cursor: "pointer"
-                          }}
-                        >
-                          Accept
-                        </button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRespondRequest(req.roomId, req.user?._id || req.user, "reject");
-                          }}
-                          className="history-resume-btn notif-action-btn reject"
-                          style={{
-                            fontSize: "0.72rem",
-                            padding: "4px 10px",
-                            background: "rgba(239, 68, 68, 0.12)",
-                            color: "#ef4444",
-                            border: "1px solid rgba(239, 68, 68, 0.3)",
-                            borderRadius: "8px",
-                            cursor: "pointer"
-                          }}
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-
-                  {(() => {
-                    const filteredNotifs = notificationsList.filter(notif => {
-                      if (notifFilter === "unread") return !notif.isRead;
-                      if (notifFilter === "social") return notif.category === "SOCIAL" || notif.type === "FOLLOW";
-                      if (notifFilter === "workspaces") return notif.category === "ROOMS" || notif.category === "COLLABORATION" || ["LIKE", "BOOKMARK", "JOIN", "INVITE"].includes(notif.type);
-                      return true;
-                    });
-
-                    if (filteredNotifs.length === 0) {
-                      return (
-                        <div className="empty-state-card" style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "32px", textAlign: "center" }}>
-                          <Bell size={28} style={{ color: "var(--ce-text-muted)", marginBottom: "12px" }} />
-                          <h4 style={{ color: "var(--ce-text-h)", margin: "0 0 4px 0", fontSize: "0.95rem" }}>No notifications found</h4>
-                          <p style={{ color: "var(--ce-text-muted)", fontSize: "0.82rem", margin: 0 }}>
-                            {notifFilter === "all"
-                              ? "You have no notifications yet."
-                              : `No ${notifFilter} notifications were found matching your criteria.`}
-                          </p>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <>
-                        {filteredNotifs.map(notif => {
-                          const isRead = notif.isRead;
-                          const senderName = notif.sender?.username || "Someone";
-                          const senderAvatar = notif.sender?.avatar;
-                          const roomTitle = notif.targetRoom?.title || "workspace";
-                          const roomLink = notif.targetRoom?.roomId;
-
-                          let notifIcon = <Bell size={14} style={{ color: "var(--ce-primary)" }} />;
-                          let actionText = "";
-                          let typeClass = "notif-type-general";
-
-                          if (notif.type === "FOLLOW") {
-                            notifIcon = <Users size={14} style={{ color: "var(--ce-primary)" }} />;
-                            actionText = "followed you";
-                            typeClass = "notif-type-follow";
-                          } else if (notif.type === "LIKE") {
-                            if (notif.targetPost) {
-                              notifIcon = <Heart size={14} style={{ color: "var(--ce-primary)" }} />;
-                              actionText = `liked your post "${getPostSnippet(notif.targetPost)}"`;
-                              typeClass = "notif-type-like";
-                            } else {
-                              notifIcon = <Heart size={14} style={{ color: "var(--ce-primary)" }} />;
-                              actionText = `liked your room "${roomTitle}"`;
-                              typeClass = "notif-type-room-like";
-                            }
-                          } else if (notif.type === "COMMENT") {
-                            notifIcon = <MessageSquare size={14} style={{ color: "var(--ce-primary)" }} />;
-                            actionText = `commented on your post "${getPostSnippet(notif.targetPost)}"`;
-                            typeClass = "notif-type-comment";
-                          } else if (notif.type === "BOOKMARK") {
-                            notifIcon = <Bookmark size={14} style={{ color: "var(--ce-primary)" }} />;
-                            actionText = `bookmarked your room "${roomTitle}"`;
-                            typeClass = "notif-type-bookmark";
-                          } else if (notif.type === "JOIN") {
-                            notifIcon = <ShieldAlert size={14} style={{ color: "var(--ce-primary)" }} />;
-                            actionText = `wants to join "${roomTitle}"`;
-                            typeClass = "notif-type-join";
-                          } else if (notif.type === "INVITE") {
-                            notifIcon = <Mail size={14} style={{ color: "var(--ce-primary)" }} />;
-                            actionText = `invited you to join workspace "${roomTitle}"`;
-                            typeClass = "notif-type-invite";
-                          } else if (notif.type === "JOIN_APPROVED") {
-                            notifIcon = <ShieldCheck size={14} style={{ color: "var(--ce-primary)" }} />;
-                            actionText = `approved your join request to "${roomTitle}"`;
-                            typeClass = "notif-type-invite";
-                          } else if (notif.type === "MODERATION_ACTION") {
-                            notifIcon = <ShieldAlert size={14} style={{ color: "#ef4444" }} />;
-                            actionText = notif.message || "sent you a moderation alert";
-                            typeClass = "notif-type-moderation";
-                          }
-
-                          // Follow status mapping for social notifications
-                          const isFollowingSender = followingList.some(f => String(f._id || f) === String(notif.sender?._id || notif.sender));
-
-                          // Access request lookup
-                          const pendingReq = joinRequests.find(req =>
-                            String(req.roomId) === String(notif.targetRoom?.roomId || notif.targetRoom?._id) &&
-                            String(req.user?._id || req.user) === String(notif.sender?._id)
-                          );
-
-                          return (
-                            <div
-                              key={notif._id}
-                              className={`notification-item ${isRead ? "read" : "unread"} ${typeClass}`}
-                              onClick={() => !isRead && handleMarkOneNotificationRead(notif._id)}
-                            >
-                              <div className="notif-left-content">
-                                <div className="notif-category-icon-container">
-                                  {notifIcon}
-                                </div>
-                                <div
-                                  className="notif-sender-avatar-container"
-                                  style={{ backgroundColor: senderAvatar ? "transparent" : getAvatarColor(senderName), cursor: "pointer" }}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    const senderId = notif.sender?._id || notif.sender?.id;
-                                    if (senderId) handleViewUserProfile(senderId);
-                                  }}
-                                >
-                                  {senderAvatar ? (
-                                    <img src={senderAvatar} alt={senderName} className="notif-sender-img" />
-                                  ) : (
-                                    <span className="notif-sender-initial">{(senderName || "D").charAt(0).toUpperCase()}</span>
-                                  )}
-                                </div>
-                                <div className="notif-main-info">
-                                  <div className="notif-text-message">
-                                    {notif.type === "MODERATION_ACTION" ? (
-                                      <span>{notif.message}</span>
-                                    ) : (
-                                      <>
-                                        <strong
-                                          className="notif-sender-name-link"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            const senderId = notif.sender?._id || notif.sender?.id;
-                                            if (senderId) handleViewUserProfile(senderId);
-                                          }}
-                                        >
-                                          {senderName}
-                                        </strong> {actionText}
-                                      </>
-                                    )}
-                                  </div>
-
-                                  {/* Context-aware inline actions inside the details block */}
-                                  {notif.type === "FOLLOW" && (
-                                    <div style={{ marginTop: "4px" }}>
-                                      {isFollowingSender ? (
-                                        <span className="notif-action-status-label" style={{ fontSize: "0.68rem", color: "var(--ce-primary)", display: "inline-flex", alignItems: "center", gap: "3px", fontWeight: "600" }}>
-                                          <Check size={11} /> Following
-                                        </span>
-                                      ) : (
-                                        <button
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleFollowToggle(notif.sender?._id || notif.sender);
-                                          }}
-                                          className="history-resume-btn notif-action-btn follow-back"
-                                          style={{
-                                            fontSize: "0.68rem",
-                                            padding: "3px 8px",
-                                            borderRadius: "6px",
-                                            background: "rgba(245, 158, 11, 0.12)",
-                                            color: "var(--ce-primary)",
-                                            border: "1px solid rgba(245, 158, 11, 0.3)",
-                                            cursor: "pointer",
-                                            display: "inline-flex",
-                                            alignItems: "center",
-                                            gap: "3px"
-                                          }}
-                                        >
-                                          <UserPlus size={10} /> Follow Back
-                                        </button>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {notif.type === "JOIN" && (
-                                    <div style={{ marginTop: "4px" }}>
-                                      {pendingReq ? (
-                                        <div style={{ display: "flex", gap: "8px" }}>
-                                          <button
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleRespondRequest(pendingReq.roomId, pendingReq.user?._id || pendingReq.user, "accept");
-                                            }}
-                                            className="history-resume-btn notif-action-btn accept"
-                                            style={{
-                                              fontSize: "0.68rem",
-                                              padding: "3px 8px",
-                                              borderRadius: "6px",
-                                              background: "rgba(16, 185, 129, 0.12)",
-                                              color: "#10b981",
-                                              border: "1px solid rgba(16, 185, 129, 0.25)",
-                                              cursor: "pointer"
-                                            }}
-                                          >
-                                            Accept
-                                          </button>
-                                          <button
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleRespondRequest(pendingReq.roomId, pendingReq.user?._id || pendingReq.user, "reject");
-                                            }}
-                                            className="history-resume-btn notif-action-btn reject"
-                                            style={{
-                                              fontSize: "0.68rem",
-                                              padding: "3px 8px",
-                                              borderRadius: "6px",
-                                              background: "rgba(239, 68, 68, 0.12)",
-                                              color: "#ef4444",
-                                              border: "1px solid rgba(239, 68, 68, 0.25)",
-                                              cursor: "pointer"
-                                            }}
-                                          >
-                                            Reject
-                                          </button>
-                                        </div>
-                                      ) : (
-                                        <span className="notif-action-status-label" style={{ fontSize: "0.68rem", color: "var(--ce-text-muted)" }}>
-                                          Request processed
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {notif.type === "INVITE" && (
-                                    <div style={{ marginTop: "4px" }}>
-                                      {!notif.isUsed ? (
-                                        <div style={{ display: "flex", gap: "8px" }}>
-                                          <button
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleAcceptInvite(roomLink, notif._id);
-                                            }}
-                                            className="history-resume-btn notif-action-btn accept"
-                                            style={{
-                                              fontSize: "0.68rem",
-                                              padding: "3px 8px",
-                                              borderRadius: "6px",
-                                              background: "rgba(16, 185, 129, 0.12)",
-                                              color: "#10b981",
-                                              border: "1px solid rgba(16, 185, 129, 0.25)",
-                                              cursor: "pointer"
-                                            }}
-                                          >
-                                            Join Workspace
-                                          </button>
-                                          <button
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              handleIgnoreInvite(notif._id);
-                                            }}
-                                            className="history-resume-btn notif-action-btn reject"
-                                            style={{
-                                              fontSize: "0.68rem",
-                                              padding: "3px 8px",
-                                              borderRadius: "6px",
-                                              background: "rgba(239, 68, 68, 0.12)",
-                                              color: "#ef4444",
-                                              border: "1px solid rgba(239, 68, 68, 0.25)",
-                                              cursor: "pointer"
-                                            }}
-                                          >
-                                            Ignore
-                                          </button>
-                                        </div>
-                                      ) : (
-                                        <span className="notif-action-status-label" style={{ fontSize: "0.68rem", color: "var(--ce-text-muted)" }}>
-                                          Invite processed
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {notif.type === "JOIN_APPROVED" && (
-                                    <div style={{ marginTop: "4px" }}>
-                                      {!notif.isUsed ? (
-                                        <div style={{ display: "flex", gap: "8px" }}>
-                                          <button
-                                            onClick={async (e) => {
-                                              e.stopPropagation();
-                                              try {
-                                                await proceedJoinRoom(roomLink);
-                                                // Mark locally as used/read
-                                                setNotificationsList(prev => prev.map(n => n._id === notif._id ? { ...n, isRead: true, isUsed: true } : n));
-                                              } catch (err) {
-                                                console.error(err);
-                                              }
-                                            }}
-                                            className="history-resume-btn notif-action-btn accept"
-                                            style={{
-                                              fontSize: "0.68rem",
-                                              padding: "3px 8px",
-                                              borderRadius: "6px",
-                                              background: "rgba(16, 185, 129, 0.12)",
-                                              color: "#10b981",
-                                              border: "1px solid rgba(16, 185, 129, 0.25)",
-                                              cursor: "pointer"
-                                            }}
-                                          >
-                                            Join Workspace
-                                          </button>
-                                        </div>
-                                      ) : (
-                                        <span className="notif-action-status-label" style={{ fontSize: "0.68rem", color: "var(--ce-text-muted)" }}>
-                                          Request processed
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  <div className="notif-meta-tags" style={{ marginTop: "2px" }}>
-                                    <span className="notif-tag-badge">{notif.category}</span>
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="notif-right-content">
-                                <span className="notif-time-badge">{formatLastActive(notif.createdAt)}</span>
-                                {roomLink && notif.type !== "JOIN" && !notif.isUsed && (
-                                  <button
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      triggerGateAndNavigate(roomLink);
-                                    }}
-                                    className="history-resume-btn notif-view-btn"
-                                  >
-                                    View Room
-                                  </button>
-                                )}
-                                {!isRead && <span className="notif-unread-dot" />}
-                              </div>
-                            </div>
-                          );
-                        })}
-
-                        {notifPage < notifTotalPages && (
-                          <div className="notif-load-more-container" style={{ display: "flex", justifyContent: "center", marginTop: "20px" }}>
-                            <button
-                              onClick={handleLoadMoreNotifications}
-                              disabled={notifLoading}
-                              className="notif-load-more-btn"
-                            >
-                              {notifLoading ? "Loading..." : "Load More Notifications"}
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    );
-                  })()}
-                </div>
-              </div>
-            </motion.div>
-          )}
-
-          {/* PROFILE SECTION */}
-          {activeSection === "profile" && (
-            <motion.div
-              key="profile"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className={`profile-section-container ${mobileProfileDetail ? "mobile-detail-open" : ""} ${mobileProfileDetail === "heatmap" ? "mobile-heatmap-open" : ""} ${mobileProfileNavDir ? `mobile-nav-${mobileProfileNavDir}` : ""}`}>
-                {isPublicProfileLoading ? (
-                  <div className="profile-loader-container" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "400px", gap: "16px" }}>
-                    <div className="modal-roller-spinner">
-                      <div></div><div></div><div></div><div></div>
-                      <div></div><div></div><div></div><div></div>
-                    </div>
-                    <h4 style={{ color: "var(--ce-text)", fontWeight: "500", letterSpacing: "0.5px" }}>Loading Developer Profile...</h4>
-                    <p style={{ color: "var(--ce-text-muted)", fontSize: "0.8rem", marginTop: "-8px" }}>Fetching portfolios, stats, and workspaces</p>
-                  </div>
-                ) : (
-                  <div className="github-profile-layout">
-
-                    {/* Profile Card Header / Sidebar */}
-                    <div className="profile-sidebar-card" style={{ padding: 0, overflow: "hidden" }}>
-
-                      {/* Cover Banner */}
-                      <div
-                        className="profile-cover-banner"
-                        style={{
-                          background: (viewingUserProfile ? viewingUserProfile.coverBanner : user?.coverBanner)
-                            ? `url(${optimizeCloudinaryUrl(viewingUserProfile ? viewingUserProfile.coverBanner : user.coverBanner, { quality: "best", width: 1200 })}) center/cover no-repeat`
-                            : "linear-gradient(135deg, rgba(139, 92, 246, 0.4) 0%, rgba(6, 182, 212, 0.4) 100%)",
-                          height: "100px",
-                          width: "100%",
-                          position: "relative",
-                          cursor: !viewingUserProfile ? "pointer" : "default"
-                        }}
-                        onClick={() => {
-                          if (!viewingUserProfile) {
-                            document.getElementById("banner-upload-input").click();
-                          }
-                        }}
-                      >
-                        {viewingUserProfile ? (
-                          <button
-                            onClick={handleReturnToMyProfile}
-                            style={{
-                              position: "absolute",
-                              top: "10px",
-                              right: "10px",
-                              background: "rgba(15, 23, 42, 0.88)",
-                              backdropFilter: "blur(8px)",
-                              color: "#ffffff",
-                              border: "1px solid rgba(255, 255, 255, 0.25)",
-                              borderRadius: "20px",
-                              padding: "6px 14px",
-                              fontSize: "0.75rem",
-                              fontWeight: "600",
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "6px",
-                              cursor: "pointer",
-                              zIndex: 10,
-                              boxShadow: "0 4px 12px rgba(0,0,0,0.3)"
-                            }}
-                          >
-                            <User size={13} />
-                            <span>Return to My Profile</span>
-                          </button>
-                        ) : (
-                          <>
-                            <div className="banner-edit-overlay" style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center", opacity: 0, transition: "opacity 0.2s ease", color: "#fff", fontSize: "0.7rem", fontWeight: "600" }}>
-                              Change Banner
-                            </div>
-                            {user?.coverBanner && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleCoverBannerDelete();
-                                }}
-                                style={{
-                                  position: "absolute",
-                                  top: "10px",
-                                  right: "10px",
-                                  background: "rgba(239, 68, 68, 0.9)",
-                                  color: "#ffffff",
-                                  border: "none",
-                                  borderRadius: "50%",
-                                  width: "28px",
-                                  height: "28px",
-                                  display: "flex",
-                                  alignItems: "center",
-                                  justifyContent: "center",
-                                  cursor: "pointer",
-                                  zIndex: 11,
-                                  boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
-                                  transition: "all 0.2s ease"
-                                }}
-                                title="Delete cover banner"
-                                onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.1)"}
-                                onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1.0)"}
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            )}
-                          </>
-                        )}
-                        <style>{`
-                    .profile-cover-banner:hover .banner-edit-overlay {
-                      opacity: 1 !important;
-                    }
-                  `}</style>
-                      </div>
-
-                      {!viewingUserProfile && (
-                        <input
-                          type="file"
-                          id="banner-upload-input"
-                          accept="image/*"
-                          style={{ display: "none" }}
-                          onChange={handleCoverBannerUpload}
-                        />
-                      )}
-
-                      {/* Main Card Content Wrapper (with padding) */}
-                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", padding: "0 24px 24px 24px" }}>
-
-                        {/* Avatar overlapped over the banner */}
-                        <div style={{ marginTop: "-40px", zIndex: 2, position: "relative" }}>
-                          {viewingUserProfile ? (
-                            <div
-                              onClick={() => {
-                                if (window.showAvatarPreview) {
-                                  window.showAvatarPreview(viewingUserProfile.avatar || "", viewingUserProfile.username);
-                                }
-                              }}
-                              title={`View @${viewingUserProfile.username}'s profile`}
-                              style={{ width: "80px", height: "80px", borderRadius: "50%", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: viewingUserProfile.avatar ? "transparent" : getAvatarColor(viewingUserProfile.username), fontSize: "1.8rem", color: "#fff", fontWeight: "600", border: "4px solid var(--ce-surface-card)", cursor: "pointer" }}
-                            >
-                              {viewingUserProfile.avatar ? (
-                                <img src={optimizeCloudinaryUrl(viewingUserProfile.avatar, { quality: "best", width: 160, height: 160, crop: "fill" })} alt={viewingUserProfile.username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                              ) : (
-                                (viewingUserProfile.username || "D").charAt(0).toUpperCase()
-                              )}
-                            </div>
-                          ) : (
-                            <div>
-                              <ProfileAvatar />
-                            </div>
-                          )}
-                        </div>
-
-                        <h2 style={{ display: "inline-flex", alignItems: "center" }}>
-                          {viewingUserProfile ? viewingUserProfile.username : user?.username}
-                          {renderSubscriptionBadge(viewingUserProfile || user)}
-                        </h2>
-                        <span className="profile-email">{!viewingUserProfile ? user?.email : ""}</span>
-                        {(viewingUserProfile ? viewingUserProfile.location : user?.location) && (
-                          <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "0.75rem", color: "var(--ce-text-muted)", marginTop: "4px", marginBottom: "4px" }}>
-                            <MapPin size={12} style={{ color: "var(--ce-accent)" }} />
-                            <span>{viewingUserProfile ? viewingUserProfile.location : user?.location}</span>
-                          </div>
-                        )}
-                        <span
-                          className="profile-badge"
-                          style={getBadgeStyle(viewingUserProfile ? viewingUserProfile.title : user?.title)}
-                        >
-                          {viewingUserProfile ? viewingUserProfile.title : user?.title || "Developer"}
-                        </span>
-
-                        {/* Followers & Following Statistics Count */}
-                        <div className="profile-stats-bar">
-                          <div className="profile-stat-item" onClick={() => { setLoadingModalData(true); setShowFollowersModal(true); }}>
-                            <strong>{viewingUserProfile ? viewingUserProfile.followersCount : user?.followersCount || 0}</strong>
-                            <span>Followers</span>
-                          </div>
-                          <div className="profile-stat-item" onClick={() => { setLoadingModalData(true); setShowFollowingModal(true); }}>
-                            <strong>{viewingUserProfile ? viewingUserProfile.followingCount : user?.followingCount || 0}</strong>
-                            <span>Following</span>
-                          </div>
-                        </div>
-
-                        {/* Profile Bio Details & Update Form */}
-                        {isEditingProfile && !viewingUserProfile ? (
-                          <div className="profile-edit-form-card" style={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", marginTop: "12px" }}>
-                            <div className="form-field" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                              <label style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)", fontWeight: "600" }}>Bio</label>
-                              <textarea
-                                value={bioInput}
-                                onChange={(e) => setBioInput(e.target.value)}
-                                placeholder="Write a bio..."
-                                className="profile-edit-textarea"
-                                style={{ width: "100%", minHeight: "60px", background: "var(--ce-surface-card)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", borderRadius: "4px", padding: "8px", fontSize: "0.8rem", resize: "none" }}
-                              />
-                            </div>
-                            <div className="form-field" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                              <label style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)", fontWeight: "600" }}>Professional Title</label>
-                              <input
-                                type="text"
-                                value={titleInput}
-                                onChange={(e) => setTitleInput(e.target.value)}
-                                placeholder="e.g. Full Stack Developer, UI Designer"
-                                className="profile-edit-input"
-                                style={{ width: "100%", background: "var(--ce-surface-card)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", borderRadius: "4px", padding: "8px", fontSize: "0.8rem" }}
-                              />
-                            </div>
-                            <div className="form-field" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                              <label style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)", fontWeight: "600" }}>Languages</label>
-                              <input
-                                type="text"
-                                value={langsInput}
-                                onChange={(e) => setLangsInput(e.target.value)}
-                                placeholder="e.g. JavaScript, Python"
-                                className="profile-edit-input"
-                                style={{ width: "100%", background: "var(--ce-surface-card)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", borderRadius: "4px", padding: "8px", fontSize: "0.8rem" }}
-                              />
-                            </div>
-                            <div className="form-field" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                              <label style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)", fontWeight: "600" }}>Location</label>
-                              <div style={{ display: "flex", gap: "8px" }}>
-                                <input
-                                  type="text"
-                                  value={locationInput}
-                                  onChange={(e) => setLocationInput(e.target.value)}
-                                  placeholder="e.g. Bengaluru, Karnataka"
-                                  className="profile-edit-input"
-                                  style={{ flex: 1, minWidth: 0, background: "var(--ce-surface-card)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", borderRadius: "4px", padding: "8px", fontSize: "0.8rem" }}
-                                />
-                                <button
-                                  type="button"
-                                  onClick={handleAutoLocate}
-                                  style={{
-                                    padding: "8px 12px",
-                                    background: "var(--ce-accent)",
-                                    color: "#fff",
-                                    border: "none",
-                                    borderRadius: "4px",
-                                    cursor: "pointer",
-                                    fontSize: "0.72rem",
-                                    fontWeight: "600",
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: "4px",
-                                    flexShrink: 0
-                                  }}
-                                >
-                                  <MapPin size={12} /> Locate
-                                </button>
-                              </div>
-                              {/* Interactive SVG India Picker Map with State Borders and names */}
-                              <div style={{ position: "relative", width: "100%", height: "180px", background: activeTheme === "light" ? "rgba(0,0,0,0.01)" : "rgba(255,255,255,0.01)", border: "1px solid var(--ce-border)", borderRadius: "4px", overflow: "hidden", marginTop: "4px" }}>
-                                <span style={{ position: "absolute", top: "4px", left: "6px", fontSize: "0.55rem", fontWeight: "750", color: "var(--ce-text-muted)" }}>
-                                  CLICK A HUB ON INDIA MAP
-                                </span>
-                                <svg viewBox="120 10 220 200" style={{ width: "100%", height: "100%" }}>
-                                  {/* Indian States with Borders */}
-                                  {INDIA_STATES.map((state) => (
-                                    <path
-                                      key={state.name}
-                                      d={state.d}
-                                      fill={activeTheme === "light" ? "rgba(15, 23, 42, 0.04)" : "rgba(255, 255, 255, 0.02)"}
-                                      stroke={activeTheme === "light" ? "rgba(15, 23, 42, 0.15)" : "rgba(255, 255, 255, 0.12)"}
-                                      strokeWidth="0.8"
-                                    />
-                                  ))}
-                                  {/* Indian States Labels */}
-                                  {INDIA_STATES.map((state) => (
-                                    <text
-                                      key={state.name}
-                                      x={state.labelX}
-                                      y={state.labelY}
-                                      fill={activeTheme === "light" ? "rgba(15, 23, 42, 0.35)" : "rgba(255, 255, 255, 0.25)"}
-                                      fontSize="5"
-                                      fontWeight="650"
-                                      textAnchor="middle"
-                                      pointerEvents="none"
-                                    >
-                                      {state.name}
-                                    </text>
-                                  ))}
-                                  {/* Cities */}
-                                  {INDIA_CITIES.map(city => {
-                                    const isSelected = String(locationInput || "").toLowerCase().includes(String(city?.name || "").toLowerCase());
-                                    return (
-                                      <g key={city.name} style={{ cursor: "pointer" }} onClick={() => setLocationInput(`${city.name}, India`)}>
-                                        <circle
-                                          cx={city.x}
-                                          cy={city.y}
-                                          r={isSelected ? "5" : "3"}
-                                          fill={isSelected ? "var(--ce-accent)" : (activeTheme === "light" ? "rgba(15, 23, 42, 0.4)" : "rgba(255, 255, 255, 0.4)")}
-                                          style={{ transition: "all 0.2s" }}
-                                        />
-                                        {isSelected && (
-                                          <circle cx={city.x} cy={city.y} r="10" fill="var(--ce-accent)" opacity="0.2">
-                                            <animate attributeName="r" values="5;11" dur="1.2s" repeatCount="indefinite" />
-                                            <animate attributeName="opacity" values="0.6;0" dur="1.2s" repeatCount="indefinite" />
-                                          </circle>
-                                        )}
-                                      </g>
-                                    );
-                                  })}
-                                </svg>
-                              </div>
-                            </div>
-                            <div style={{ display: "flex", gap: "8px" }}>
-                              <button className="profile-edit-save-btn" onClick={handleSaveProfile} disabled={isSavingProfile} style={{ flex: 1, padding: "6px", background: "var(--ce-primary)", color: "var(--ce-primary-text)", border: "none", borderRadius: "4px", cursor: "pointer", fontSize: "0.78rem", fontWeight: "600" }}>
-                                {isSavingProfile ? "Saving..." : "Save"}
-                              </button>
-                              <button className="profile-edit-cancel-btn" onClick={() => setIsEditingProfile(false)} style={{ flex: 1, padding: "6px", background: "var(--ce-surface-card)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", borderRadius: "4px", cursor: "pointer", fontSize: "0.78rem" }}>
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        ) : (
-                          <div style={{ width: "100%" }}>
-                            <p className="profile-bio-text" style={{ fontSize: "0.78rem", color: "var(--ce-text-muted)", marginTop: "12px", textAlign: "center", fontStyle: "italic", lineHeight: "1.4" }}>
-                              {viewingUserProfile ? viewingUserProfile.bio || "No bio yet." : user?.bio || "No bio set yet. Click Edit Profile below to tell developers about yourself!"}
-                            </p>
-                            {((viewingUserProfile ? viewingUserProfile.programmingLanguages : user?.programmingLanguages) || []).length > 0 && (
-                              <div className="profile-languages-chips" style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "12px", justifyContent: "center" }}>
-                                {(viewingUserProfile ? viewingUserProfile.programmingLanguages : user.programmingLanguages).map(lang => (
-                                  <span key={lang} className="lang-chip-badge" style={{ fontSize: "0.62rem", padding: "2px 6px", background: "var(--ce-primary-glow)", color: "var(--ce-primary)", borderRadius: "4px", border: "1px solid var(--ce-border)", fontWeight: "600" }}>
-                                    {lang}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-
-                            {/* Social / Professional Links */}
-                            {Boolean(
-                              (viewingUserProfile ? viewingUserProfile.githubUrl : user?.githubUrl) ||
-                              (viewingUserProfile ? viewingUserProfile.linkedinUrl : user?.linkedinUrl) ||
-                              (viewingUserProfile ? viewingUserProfile.portfolioUrl : user?.portfolioUrl)
-                            ) && (
-                                <div className="profile-socials-row" style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "12px", justifyContent: "center", flexWrap: "wrap" }}>
-                                  {(viewingUserProfile ? viewingUserProfile.githubUrl : user?.githubUrl) && (
-                                    <a
-                                      href={viewingUserProfile ? viewingUserProfile.githubUrl : user.githubUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="profile-social-badge"
-                                      title="GitHub Profile"
-                                    >
-                                      <DashboardGithubIcon size={12} />
-                                      <span>GitHub</span>
-                                    </a>
-                                  )}
-                                  {(viewingUserProfile ? viewingUserProfile.linkedinUrl : user?.linkedinUrl) && (
-                                    <a
-                                      href={viewingUserProfile ? viewingUserProfile.linkedinUrl : user.linkedinUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="profile-social-badge"
-                                      title="LinkedIn Profile"
-                                    >
-                                      <DashboardLinkedinIcon size={12} />
-                                      <span>LinkedIn</span>
-                                    </a>
-                                  )}
-                                  {(viewingUserProfile ? viewingUserProfile.portfolioUrl : user?.portfolioUrl) && (
-                                    <a
-                                      href={viewingUserProfile ? viewingUserProfile.portfolioUrl : user.portfolioUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="profile-social-badge"
-                                      title="Portfolio Website"
-                                    >
-                                      <Globe size={12} />
-                                      <span>Portfolio</span>
-                                    </a>
-                                  )}
-                                </div>
-                              )}
-                            {viewingUserProfile && String(viewingUserProfile._id) !== String(user?.id || user?._id) && (() => {
-                              const targetFollowers = viewingUserProfile.followers || [];
-                              const targetFollowing = viewingUserProfile.following || [];
-                              const realMutuals = followingList.filter(f => {
-                                const fId = String(f._id || f);
-                                return targetFollowers.some(id => String(id) === fId) || targetFollowing.some(id => String(id) === fId);
-                              });
-                              if (realMutuals.length === 0) return null;
-                              const displayList = realMutuals.slice(0, 3);
-                              const remainingCount = realMutuals.length - displayList.length;
-                              return (
-                                <div className="profile-mutual-connections-container" style={{ display: "flex", flexDirection: "column", gap: "6px", width: "100%", marginTop: "16px", padding: "10px", background: "rgba(139, 92, 246, 0.03)", border: "1px solid var(--ce-border)", borderRadius: "4px" }}>
-                                  <span style={{ fontSize: "0.68rem", fontWeight: "750", color: "var(--ce-primary)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Mutual Connections</span>
-                                  <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                                    <div style={{ display: "flex", alignItems: "center", position: "relative", flexShrink: 0 }}>
-                                      {displayList.map((mUser, mIdx) => {
-                                        const username = mUser.username || "Developer";
-                                        return (
-                                          <div
-                                            key={mUser._id || mIdx}
-                                            style={{
-                                              width: "22px",
-                                              height: "22px",
-                                              borderRadius: "50%",
-                                              overflow: "hidden",
-                                              border: "1.5px solid var(--ce-surface-card)",
-                                              background: mUser.avatar ? "transparent" : getAvatarColor(username),
-                                              marginLeft: mIdx === 0 ? 0 : "-8px",
-                                              display: "flex",
-                                              alignItems: "center",
-                                              justifyContent: "center",
-                                              fontSize: "0.62rem",
-                                              fontWeight: "700",
-                                              color: "#fff",
-                                              zIndex: 4 - mIdx
-                                            }}
-                                            title={`@${username}`}
-                                          >
-                                            {mUser.avatar ? (
-                                              <img src={mUser.avatar} alt={username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                                            ) : (
-                                              username.charAt(0).toUpperCase()
-                                            )}
-                                          </div>
-                                        );
-                                      })}
-                                      {remainingCount > 0 && (
-                                        <div
-                                          style={{
-                                            width: "22px",
-                                            height: "22px",
-                                            borderRadius: "50%",
-                                            background: "var(--ce-hover)",
-                                            border: "1.5px solid var(--ce-surface-card)",
-                                            display: "flex",
-                                            alignItems: "center",
-                                            justifyContent: "center",
-                                            fontSize: "0.62rem",
-                                            fontWeight: "750",
-                                            color: "var(--ce-primary)",
-                                            marginLeft: "-8px",
-                                            zIndex: 0
-                                          }}
-                                        >
-                                          +{remainingCount}
-                                        </div>
-                                      )}
-                                    </div>
-                                    <span style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)", lineHeight: "1.3", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }} title={realMutuals.map(m => `@${m.username}`).join(", ")}>
-                                      Followed by{" "}
-                                      <strong>
-                                        {displayList.map(m => `@${m.username}`).join(", ")}
-                                      </strong>
-                                      {remainingCount > 0 ? ` and ${remainingCount} others` : ""}
-                                    </span>
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                            {viewingUserProfile ? (
-                              <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "16px" }}>
-                                {String(viewingUserProfile._id) !== String(user?.id || user?._id) && (
-                                  <div style={{ display: "flex", gap: "8px", width: "100%" }}>
-                                    {followingList.some(f => String(f._id || f) === String(viewingUserProfile._id)) ? (
-                                      <button
-                                        className="profile-follow-btn unfollow"
-                                        onClick={() => handleFollowToggle(viewingUserProfile._id)}
-                                        style={{ flex: 1 }}
-                                      >
-                                        Unfollow
-                                      </button>
-                                    ) : (
-                                      <button
-                                        className="profile-follow-btn follow"
-                                        onClick={() => handleFollowToggle(viewingUserProfile._id)}
-                                        style={{ flex: 1 }}
-                                      >
-                                        Follow
-                                      </button>
-                                    )}
-                                    <button
-                                      className="profile-message-btn"
-                                      onClick={() => {
-                                        setPreselectedChatPartner({
-                                          _id: viewingUserProfile._id,
-                                          username: viewingUserProfile.username,
-                                          avatar: viewingUserProfile.avatar,
-                                          bio: viewingUserProfile.bio || "Developer"
-                                        });
-                                        navigate("/dashboard/messages");
-                                      }}
-                                      style={{ flex: 1 }}
-                                    >
-                                      <MessageSquare size={14} /> Message
-                                    </button>
-                                  </div>
-                                )}
-                                <button
-                                  className="profile-back-btn"
-                                  onClick={() => navigate(user?.username ? `/u/${user.username}` : "/dashboard/profile")}
-                                  style={{ width: "100%", padding: "8px", background: "var(--ce-surface-card)", border: "1px solid var(--ce-border)", borderRadius: "6px", color: "var(--ce-text)", cursor: "pointer", fontSize: "0.8rem", fontWeight: "600", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
-                                >
-                                  <ArrowLeft size={13} /> Back to My Profile
-                                </button>
-                              </div>
-                            ) : (
-                              <button className="profile-edit-trigger-btn" onClick={startEditingProfile} style={{ width: "100%", marginTop: "16px", padding: "8px", background: "var(--ce-surface-card)", border: "1px solid var(--ce-border)", borderRadius: "6px", color: "var(--ce-text)", cursor: "pointer", fontSize: "0.8rem", fontWeight: "600", transition: "all 0.2s" }}>
-                                Edit Profile
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Profile Main Content */}
-                    <div className="profile-main-body" style={{ display: "flex", flexDirection: "column", gap: "20px", opacity: isLoadingStats ? 0.6 : 1, transition: "opacity 0.22s ease", pointerEvents: isLoadingStats ? "none" : "auto" }}>
-                      {(() => {
-                        const profileTitleMap = {
-                          heatmap: "Activity Heatmap",
-                          rooms: viewingUserProfile ? "Rooms" : "My Rooms",
-                          liked: "Liked Rooms",
-                          saved: "Saved Rooms",
-                          posts: "Posts",
-                          saved_posts: "Saved Posts",
-                          activity: "Activity Logs"
-                        };
-                        const openProfileSection = (key) => {
-                          if (key !== "heatmap") {
-                            setProfileTab(key);
-                          }
-                          setMobileProfileNavDir("forward");
-                          setMobileProfileDetail(key);
-                        };
-                        const myRoomsCount = viewingUserProfile
-                          ? viewingUserRooms.length
-                          : historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length;
-                        const likedCount = viewingUserProfile ? viewingUserLikedRooms.length : likedRooms.length;
-                        const savedPostsCount = allFeedPosts.filter(post => savedPostIds.has(post._id)).length;
-                        const primaryHubTiles = [
-                          { id: "rooms", label: viewingUserProfile ? "Rooms" : "My Rooms", count: myRoomsCount, icon: <LayoutGrid size={20} className="mobile-profile-tile-icon" /> },
-                          { id: "posts", label: "Posts", count: profilePosts.length, icon: <Image size={20} className="mobile-profile-tile-icon" /> }
-                        ];
-                        const secondaryHubTiles = [
-                          ...(!viewingUserProfile ? [{ id: "saved", label: "Saved", count: savedRooms.length, icon: <Bookmark size={18} className="mobile-profile-tile-icon" /> }] : []),
-                          { id: "liked", label: "Liked", count: likedCount, icon: <Heart size={18} className="mobile-profile-tile-icon" /> },
-                          ...(!viewingUserProfile ? [
-                            { id: "saved_posts", label: "Saved Posts", count: savedPostsCount, icon: <Bookmark size={18} className="mobile-profile-tile-icon" /> },
-                            { id: "activity", label: "Logs", count: null, icon: <Activity size={18} className="mobile-profile-tile-icon" /> }
-                          ] : [])
-                        ];
-
-                        return (
-                          <>
-                            <div className="mobile-profile-detail-header">
-                              <button
-                                type="button"
-                                className="mobile-rooms-back-btn"
-                                onClick={() => {
-                                  setMobileProfileNavDir("back");
-                                  setMobileProfileDetail(null);
-                                }}
-                              >
-                                <ArrowLeft size={16} />
-                                <span>Back</span>
-                              </button>
-                              <span className="mobile-rooms-detail-title">
-                                {profileTitleMap[mobileProfileDetail] || "Profile"}
-                              </span>
-                            </div>
-
-                            <div className="mobile-profile-hub">
-                              <button
-                                type="button"
-                                className="mobile-profile-heatmap-btn"
-                                onClick={() => openProfileSection("heatmap")}
-                              >
-                                <span className="mobile-profile-heatmap-left">
-                                  <span className="mobile-profile-heatmap-icon">
-                                    <Flame size={22} />
-                                  </span>
-                                  <span className="mobile-profile-heatmap-text">
-                                    <span className="mobile-profile-heatmap-title">Contribution Heatmap</span>
-                                    <span className="mobile-profile-heatmap-sub">Yearly coding activity &amp; streaks</span>
-                                  </span>
-                                </span>
-                                <ChevronRight size={20} className="mobile-profile-tile-chevron" />
-                              </button>
-
-                              <div className="mobile-profile-hub-grid">
-                                {primaryHubTiles.map(tile => (
-                                  <button
-                                    key={tile.id}
-                                    type="button"
-                                    className="mobile-profile-tile-btn"
-                                    onClick={() => openProfileSection(tile.id)}
-                                  >
-                                    {tile.icon}
-                                    <span className="mobile-profile-tile-label">
-                                      {tile.label}{tile.count !== null ? ` (${tile.count})` : ""}
-                                    </span>
-                                    <ChevronRight size={16} className="mobile-profile-tile-chevron" />
-                                  </button>
-                                ))}
-                              </div>
-
-                              <div className={`mobile-profile-secondary-row ${secondaryHubTiles.length >= 4 ? "cols-4" : "cols-1"}`}>
-                                {secondaryHubTiles.map(tile => (
-                                  <button
-                                    key={tile.id}
-                                    type="button"
-                                    className="mobile-profile-mini-tile-btn"
-                                    onClick={() => openProfileSection(tile.id)}
-                                  >
-                                    {tile.icon}
-                                    <span className="mobile-profile-mini-tile-label">
-                                      {tile.label}{tile.count !== null ? ` (${tile.count})` : ""}
-                                    </span>
-                                  </button>
-                                ))}
-                              </div>
-
-                              {!viewingUserProfile && (
-                                <div className="mobile-profile-bottom-square-row">
-                                  <button
-                                    type="button"
-                                    className="mobile-profile-square-btn settings-btn"
-                                    onClick={() => navigate("/dashboard/settings")}
-                                  >
-                                    <SettingsIcon size={34} className="mobile-profile-square-icon" />
-                                    <span className="mobile-profile-square-label">Settings</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="mobile-profile-square-btn helpdesk-btn"
-                                    onClick={() => navigate("/dashboard/helpdesk")}
-                                  >
-                                    <HelpCircle size={34} className="mobile-profile-square-icon" />
-                                    <span className="mobile-profile-square-label">Help Desk</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="mobile-profile-square-btn feed-action-btn"
-                                    onClick={() => navigate("/dashboard/feed-action")}
-                                  >
-                                    <ShieldCheck size={34} className="mobile-profile-square-icon" />
-                                    <span className="mobile-profile-square-label">Feed Action</span>
-                                  </button>
-                                </div>
-                              )}
-
-                              <div className="mobile-profile-featured-trio dropdown-grid-menu">
-                                <button
-                                  type="button"
-                                  className="grid-menu-item"
-                                  onClick={() => navigate("/dashboard/leaderboard")}
-                                >
-                                  <div className="custom-leaderboard-graphic">
-                                    <Trophy size={20} className="trophy-main-icon" />
-                                    <div className="podium-container">
-                                      <div className="podium-bar bar-2">2</div>
-                                      <div className="podium-bar bar-1">1</div>
-                                      <div className="podium-bar bar-3">3</div>
-                                    </div>
-                                  </div>
-                                  <span className="grid-item-label">Leaderboard</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="grid-menu-item"
-                                  onClick={() => navigate("/dashboard/achievements")}
-                                >
-                                  <div className="custom-achievements-graphic">
-                                    <Award size={20} className="award-main-icon" />
-                                    <div className="progress-lines-container">
-                                      <div className="progress-line-row">
-                                        <span className="progress-badge badge-blue" />
-                                        <div className="progress-track"><div className="progress-fill fill-blue" style={{ width: "65%" }} /></div>
-                                      </div>
-                                      <div className="progress-line-row">
-                                        <span className="progress-badge badge-yellow" />
-                                        <div className="progress-track"><div className="progress-fill fill-yellow" style={{ width: "80%" }} /></div>
-                                      </div>
-                                    </div>
-                                  </div>
-                                  <span className="grid-item-label">Badges</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="grid-menu-item"
-                                  onClick={() => navigate("/dashboard/subscription")}
-                                >
-                                  <div className="custom-subscription-graphic">
-                                    <Gem size={20} className="gem-main-icon" />
-                                    <div className="premium-glow-container">
-                                      <span className="premium-badge-tag">PRO</span>
-                                    </div>
-                                  </div>
-                                  <span className="grid-item-label">Premium</span>
-                                </button>
-                              </div>
-
-                              <div className="mobile-profile-support-row">
-                                <button
-                                  type="button"
-                                  className="mobile-profile-support-btn rate-btn"
-                                  onClick={() => window.dispatchEvent(new CustomEvent("ce-open-rating-modal"))}
-                                >
-                                  <svg className="mobile-profile-support-bg" viewBox="0 0 80 60" fill="none" aria-hidden="true">
-                                    <path d="M52 12 L55 20 L64 20 L57 25 L60 33 L52 28 L44 33 L47 25 L40 20 L49 20 Z" stroke="currentColor" strokeWidth="2" fill="rgba(245, 158, 11, 0.16)" />
-                                    <circle cx="28" cy="40" r="2.5" fill="currentColor" />
-                                    <circle cx="68" cy="44" r="2" fill="currentColor" />
-                                  </svg>
-                                  <span className="mobile-profile-support-icon">
-                                    <Star size={20} fill="currentColor" />
-                                  </span>
-                                  <span className="mobile-profile-support-text">
-                                    <span className="mobile-profile-support-title">Rate Us</span>
-                                    <span className="mobile-profile-support-sub">Share feedback</span>
-                                  </span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  className="mobile-profile-support-btn guide-btn"
-                                  onClick={() => window.dispatchEvent(new CustomEvent("ce-open-app-guide"))}
-                                >
-                                  <svg className="mobile-profile-support-bg" viewBox="0 0 80 60" fill="none" aria-hidden="true">
-                                    <path d="M26 14 C34 14 40 17 40 21 L40 46 C40 42 34 39 26 39 Z" stroke="currentColor" strokeWidth="2" fill="rgba(56, 189, 248, 0.12)" />
-                                    <path d="M54 14 C46 14 40 17 40 21 L40 46 C40 42 46 39 54 39 Z" stroke="currentColor" strokeWidth="2" fill="rgba(56, 189, 248, 0.12)" />
-                                  </svg>
-                                  <span className="mobile-profile-support-icon">
-                                    <BookOpen size={20} />
-                                  </span>
-                                  <span className="mobile-profile-support-text">
-                                    <span className="mobile-profile-support-title">App Guide</span>
-                                    <span className="mobile-profile-support-sub">Quick tour</span>
-                                  </span>
-                                </button>
-                              </div>
-
-                              {!viewingUserProfile && (
-                                <button
-                                  type="button"
-                                  className="mobile-profile-logout-btn"
-                                  onClick={() => window.dispatchEvent(new CustomEvent("ce-trigger-logout"))}
-                                >
-                                  <LogOut size={18} />
-                                  <span>Logout</span>
-                                </button>
-                              )}
-                            </div>
-                          </>
-                        );
-                      })()}
-
-                      <div className="profile-heatmap-wrapper">
-                        <ContributionHeatmap
-                          rawHeatmap={viewingUserProfile ? (viewingUserStats?.heatmap || []) : (heatmap || [])}
-                          selectedYear={selectedYear}
-                          onYearChange={viewingUserProfile ? handleTargetYearChange : handleYearChange}
-                          availableYears={viewingUserProfile ? (viewingUserStats?.years || [new Date().getFullYear()]) : ownYears}
-                        />
-                      </div>
-
-
-
-                      {/* Dynamic Tab Panels for Liked/Saved Rooms, created Rooms & Logs */}
-                      <div className="profile-tabs-container">
-                        <div className="profile-switchers-row" style={{ display: "flex", flexWrap: "wrap", gap: "24px", marginBottom: "20px" }}>
-
-                          {/* Switcher 1: Rooms Hub */}
-                          <div style={{ flex: "1 1 300px", minWidth: "280px" }}>
-                            <h4 style={{ fontSize: "0.82rem", fontWeight: "700", textTransform: "uppercase", color: "var(--ce-text-muted)", letterSpacing: "1px", marginBottom: "10px", display: "flex", alignItems: "center", gap: "6px" }}>
-                              <Laptop size={14} style={{ color: "var(--ce-primary)" }} /> Rooms Hub
-                            </h4>
-                            {(() => {
-                              const roomsTabs = [
-                                { id: "rooms", label: viewingUserProfile ? "Rooms" : "My Rooms", count: viewingUserProfile ? viewingUserRooms.length : historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length },
-                                { id: "liked", label: "Liked", count: viewingUserProfile ? viewingUserLikedRooms.length : likedRooms.length }
-                              ];
-                              if (!viewingUserProfile) {
-                                roomsTabs.push({ id: "saved", label: "Saved", count: savedRooms.length });
-                              }
-                              const isActive = roomsTabs.some(t => t.id === profileTab);
-                              const activeIdx = Math.max(0, roomsTabs.findIndex(t => t.id === profileTab));
-                              const tabWidth = 100 / roomsTabs.length;
-
-                              const getTabIcon = (id, active) => {
-                                switch (id) {
-                                  case "rooms": return <LayoutGrid size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px" }} />;
-                                  case "liked": return <Heart size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px", fill: active ? "currentColor" : "none" }} />;
-                                  case "saved": return <Bookmark size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px", fill: active ? "currentColor" : "none" }} />;
-                                  default: return null;
-                                }
-                              };
-
-                              return (
-                                <div className="ce-pill-switcher-container" style={{ margin: 0, padding: 0, width: "100%" }}>
-                                  <div className="ce-pill-switcher" style={{ width: "100%" }}>
-                                    {isActive && (
-                                      <div
-                                        className="ce-pill-bg-slide"
-                                        style={{
-                                          width: `calc(${tabWidth}% - ${8 / roomsTabs.length}px)`,
-                                          transform: `translateX(${activeIdx * 100}%)`,
-                                          background: "var(--ce-primary)"
-                                        }}
-                                      />
-                                    )}
-                                    {roomsTabs.map((tab) => (
-                                      <button
-                                        key={tab.id}
-                                        type="button"
-                                        className={`ce-pill-btn ${profileTab === tab.id ? "active" : ""}`}
-                                        onClick={() => setProfileTab(tab.id)}
-                                        style={{ flex: 1, textAlign: "center" }}
-                                      >
-                                        {getTabIcon(tab.id, profileTab === tab.id)} {tab.label} {tab.count !== null ? `(${tab.count})` : ""}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                          </div>
-
-                          {/* Switcher 2: Feed Activity */}
-                          <div style={{ flex: "1 1 300px", minWidth: "280px" }}>
-                            <h4 style={{ fontSize: "0.82rem", fontWeight: "700", textTransform: "uppercase", color: "var(--ce-text-muted)", letterSpacing: "1px", marginBottom: "10px", display: "flex", alignItems: "center", gap: "6px" }}>
-                              <Megaphone size={14} style={{ color: "var(--ce-primary)" }} /> Feed & Social
-                            </h4>
-                            {(() => {
-                              const feedTabs = [
-                                { id: "posts", label: "Posts", count: profilePosts.length }
-                              ];
-                              if (!viewingUserProfile) {
-                                const savedPostsCount = allFeedPosts.filter(post => savedPostIds.has(post._id)).length;
-                                feedTabs.push(
-                                  { id: "saved_posts", label: "Saved Posts", count: savedPostsCount },
-                                  { id: "activity", label: "Logs", count: null }
-                                );
-                              }
-                              const isActive = feedTabs.some(t => t.id === profileTab);
-                              const activeIdx = Math.max(0, feedTabs.findIndex(t => t.id === profileTab));
-                              const tabWidth = 100 / feedTabs.length;
-
-                              const getTabIcon = (id, active) => {
-                                switch (id) {
-                                  case "posts": return <Image size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px" }} />;
-                                  case "saved_posts": return <Bookmark size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px", fill: active ? "currentColor" : "none" }} />;
-                                  case "activity": return <Activity size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px" }} />;
-                                  default: return null;
-                                }
-                              };
-
-                              return (
-                                <div className="ce-pill-switcher-container" style={{ margin: 0, padding: 0, width: "100%" }}>
-                                  <div className="ce-pill-switcher" style={{ width: "100%" }}>
-                                    {isActive && (
-                                      <div
-                                        className="ce-pill-bg-slide"
-                                        style={{
-                                          width: `calc(${tabWidth}% - ${8 / feedTabs.length}px)`,
-                                          transform: `translateX(${activeIdx * 100}%)`,
-                                          background: "var(--ce-primary)"
-                                        }}
-                                      />
-                                    )}
-                                    {feedTabs.map((tab) => (
-                                      <button
-                                        key={tab.id}
-                                        type="button"
-                                        className={`ce-pill-btn ${profileTab === tab.id ? "active" : ""}`}
-                                        onClick={() => setProfileTab(tab.id)}
-                                        style={{ flex: 1, textAlign: "center" }}
-                                      >
-                                        {getTabIcon(tab.id, profileTab === tab.id)} {tab.label} {tab.count !== null ? `(${tab.count})` : ""}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              );
-                            })()}
-                          </div>
-
-                        </div>
-
-                        <div className="profile-tab-content">
-                          {profileTab === "rooms" && (() => {
-                            const filteredCreatedRooms = (viewingUserProfile ? viewingUserRooms : historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id));
-                            const displayedCreatedRooms = createdRoomsExpanded ? filteredCreatedRooms : filteredCreatedRooms.slice(0, 9);
-                            return (
-                              <>
-                                <div className="profile-rooms-grid">
-                                  {displayedCreatedRooms.length === 0 ? (
-                                    <p className="profile-rooms-empty-text">No rooms created yet.</p>
-                                  ) : (
-                                    displayedCreatedRooms.map(room => {
-                                      const langConfig = getPremiumLangIconConfig(room.language);
-                                      return (
-                                        <div key={room.roomId} className="premium-room-card" onClick={() => handleJoinRoomDirect(room.roomId)}>
-                                          {/* Header Premium */}
-                                          <div className="profile-room-card-header-premium">
-                                            <div className="profile-room-card-header-left">
-                                              <div className="premium-lang-icon-box" style={{ backgroundColor: langConfig.bg, color: langConfig.color, borderColor: langConfig.border, borderWidth: "1px", borderStyle: "solid" }}>
-                                                {langConfig.text}
-                                              </div>
-                                              <div className="premium-room-title-wrapper">
-                                                <h4 className="profile-room-card-title">{room.title}</h4>
-                                              </div>
-                                            </div>
-
-                                            <div className="premium-room-card-header-right" onClick={e => e.stopPropagation()}>
-                                              <div className={`premium-privacy-badge ${room.isPrivate ? "private" : "public"}`}>
-                                                {room.isPrivate ? <Lock size={11} /> : <Globe size={11} />}
-                                                <span>{room.isPrivate ? "Private" : "Public"}</span>
-                                              </div>
-                                              {isRoomOwner(room) && (
-                                                <>
-                                                  <button
-                                                    type="button"
-                                                    className="premium-card-edit-icon-btn"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      setEditingRoomTarget(room);
-                                                    }}
-                                                    title="Edit Workspace"
-                                                  >
-                                                    <Edit3 size={13} />
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    className="premium-card-delete-icon-btn"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      handleDeleteRoomClick(room.roomId || room._id, room.title);
-                                                    }}
-                                                    title="Delete Workspace"
-                                                  >
-                                                    <Trash2 size={13} />
-                                                  </button>
-                                                </>
-                                              )}
-                                            </div>
-                                          </div>
-
-                                          {/* Card Body Premium */}
-                                          <div className="profile-room-card-body-premium">
-                                            <div className="profile-room-card-tag-row">
-                                              <span className={`room-lang-badge ${room.language?.toLowerCase()}`}>{room.language?.toUpperCase()}</span>
-                                            </div>
-                                            <p className="profile-room-card-id">ID: {room.roomId}</p>
-                                          </div>
-
-                                          <hr className="premium-card-divider" />
-
-                                          {/* Creator Info */}
-                                          <div className="premium-card-creator-row">
-                                            <div className="premium-creator-avatar-wrapper">
-                                              {room.createdBy?.avatar ? (
-                                                <img src={room.createdBy.avatar} alt={room.createdBy.username} className="premium-creator-avatar" />
+                                            <div className="joined-card-actions" onClick={(e) => e.stopPropagation()}>
+                                              {isOwner ? (
+                                                <button
+                                                  className="joined-action-btn-flat resume"
+                                                  onClick={() => handleJoinRoomDirect(room.roomId)}
+                                                >
+                                                  Resume
+                                                </button>
+                                              ) : isFull ? (
+                                                <button
+                                                  className="joined-action-btn-flat watch"
+                                                  onClick={() => handleJoinRoomDirect(room.roomId)}
+                                                >
+                                                  Watch
+                                                </button>
                                               ) : (
-                                                <div className="premium-creator-avatar-fallback" style={{ backgroundColor: getAvatarColor(room.createdBy?.username || "D") }}>
-                                                  {(room.createdBy?.username || "D").charAt(0).toUpperCase()}
-                                                </div>
+                                                <button
+                                                  className="joined-action-btn-flat join"
+                                                  onClick={() => handleJoinRoomDirect(room.roomId)}
+                                                >
+                                                  Join
+                                                </button>
                                               )}
-                                            </div>
-                                            <div className="premium-creator-text">
-                                              <p className="premium-creator-name">Created by <span>{room.createdBy?.username || "Developer"}</span></p>
-                                              <p className="premium-creator-date">{new Date(room.createdAt).toLocaleDateString()}</p>
-                                            </div>
-                                          </div>
-
-                                          <hr className="premium-card-divider" />
-
-                                          {/* Footer Premium */}
-                                          <div className="profile-room-card-footer-premium" onClick={e => e.stopPropagation()}>
-
-                                            <div className="premium-footer-actions">
-                                              {/* Likes count button/pill */}
-                                              <button
-                                                type="button"
-                                                className={`premium-action-pill like-pill ${isRoomLiked(room.roomId || room._id) ? "liked" : ""}`}
-                                                onClick={() => handleLikeRoom(room.roomId || room._id)}
-                                                title="Like Room"
-                                              >
-                                                <Heart size={13} fill={isRoomLiked(room.roomId || room._id) ? "currentColor" : "transparent"} />
-                                                <span>{room.likesCount || 0}</span>
-                                              </button>
-
-                                              {/* Participants count pill */}
-                                              <div className="premium-action-pill participants-pill" title="Active Participants">
-                                                <Users size={13} />
-                                                <span>{room.participants?.length || 1}</span>
-                                              </div>
-
-                                              {/* Details button */}
-                                              <button
-                                                type="button"
-                                                className="premium-action-btn details-btn"
-                                                onClick={() => setSelectedRoomDetails(room)}
-                                                title="View Details"
-                                              >
-                                                Details
-                                              </button>
-
-                                              {/* Bookmark button */}
-                                              <button
-                                                type="button"
-                                                className={`premium-action-pill bookmark-pill ${savedRooms && savedRooms.some(r => r.roomId === room.roomId) ? "active" : ""}`}
-                                                onClick={() => handleBookmarkRoom(room.roomId)}
-                                                title="Bookmark Room"
-                                              >
-                                                <Bookmark size={13} fill={savedRooms && savedRooms.some(r => r.roomId === room.roomId) ? "currentColor" : "transparent"} />
-                                              </button>
                                             </div>
                                           </div>
                                         </div>
-                                      );
-                                    })
-                                  )}
-                                </div>
-                                {filteredCreatedRooms.length > 9 && (
-                                  <div className="premium-expand-btn-wrapper">
-                                    <button
-                                      type="button"
-                                      className="premium-expand-grid-btn"
-                                      onClick={() => setCreatedRoomsExpanded(!createdRoomsExpanded)}
-                                    >
-                                      {createdRoomsExpanded ? "Show Less" : `View All (${filteredCreatedRooms.length})`}
-                                    </button>
-                                  </div>
-                                )}
-                              </>
-                            );
-                          })()}
-
-                          {profileTab === "posts" && (
-                            <div style={{ width: "100%" }}>
-                              {isProfilePostsLoading ? (
-                                <p className="profile-rooms-empty-text">Loading posts...</p>
-                              ) : profilePosts.length === 0 ? (
-                                <p className="profile-rooms-empty-text">No posts shared yet.</p>
-                              ) : (
-                                <div className="profile-post-card-grid">
-                                  {profilePosts.map(post => {
-                                    const postAuthorId = post.author?._id || post.author?.id || post.author || viewingUserProfile?._id || viewingUserProfile?.id || user?._id || user?.id;
-                                    const isMyPost = String(postAuthorId) === String(user?._id || user?.id);
-                                    const showDelete = isMyPost || user?.role === "admin" || user?.role === "moderator";
-                                    return (
-                                      <ProfilePostCard
-                                        key={post._id}
-                                        post={post}
-                                        onOpen={() => handleOpenPostModal(post)}
-                                        user={viewingUserProfile || user}
-                                        onDelete={showDelete ? (e) => {
-                                          e.stopPropagation();
-                                          handleDeleteProfilePost(post._id);
-                                        } : null}
-                                        onReport={!isMyPost ? () => {
-                                          setReportedTargetUser({
-                                            _id: postAuthorId,
-                                            username: post.author?.username || viewingUserProfile?.username || "developer"
-                                          });
-                                          setReportEvidenceType("POST");
-                                          setReportEvidenceId(post._id);
-                                          setReportModalOpen(true);
-                                        } : null}
-                                      />
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {profileTab === "saved_posts" && (
-                            <div style={{ width: "100%" }}>
-                              {(() => {
-                                const savedPostsList = allFeedPosts.filter(post => savedPostIds.has(post._id));
-                                if (savedPostsList.length === 0) {
-                                  return <p className="profile-rooms-empty-text">No saved posts yet.</p>;
-                                }
-                                return (
-                                  <div className="profile-post-card-grid">
-                                    {savedPostsList.map(post => {
-                                      const postAuthorId = post.author?._id || post.author?.id || post.author;
-                                      const isMyPost = String(postAuthorId) === String(user?._id || user?.id);
-                                      const showDelete = isMyPost || user?.role === "admin" || user?.role === "moderator";
-                                      return (
-                                        <ProfilePostCard
-                                          key={post._id}
-                                          post={post}
-                                          onOpen={() => handleOpenPostModal(post)}
-                                          user={post.author}
-                                          onDelete={showDelete ? (e) => {
-                                            e.stopPropagation();
-                                            handleDeleteProfilePost(post._id);
-                                          } : null}
-                                          onReport={!isMyPost ? () => {
-                                            setReportedTargetUser({
-                                              _id: postAuthorId,
-                                              username: post.author?.username || "developer"
-                                            });
-                                            setReportEvidenceType("POST");
-                                            setReportEvidenceId(post._id);
-                                            setReportModalOpen(true);
-                                          } : null}
-                                        />
                                       );
                                     })}
                                   </div>
                                 );
                               })()}
-                            </div>
-                          )}
-
-                          {profileTab === "liked" && (() => {
-                            const filteredLikedRooms = (viewingUserProfile ? viewingUserLikedRooms : likedRooms);
-                            const displayedLikedRooms = likedRoomsExpanded ? filteredLikedRooms : filteredLikedRooms.slice(0, 9);
-                            return (
-                              <>
-                                <div className="profile-rooms-grid">
-                                  {displayedLikedRooms.length === 0 ? (
-                                    <p className="profile-rooms-empty-text">No liked rooms.</p>
-                                  ) : (
-                                    displayedLikedRooms.map(room => {
-                                      const langConfig = getPremiumLangIconConfig(room.language);
-                                      return (
-                                        <div key={room.roomId} className="premium-room-card" onClick={() => handleJoinRoomDirect(room.roomId)}>
-                                          {/* Header Premium */}
-                                          <div className="profile-room-card-header-premium">
-                                            <div className="profile-room-card-header-left">
-                                              <div className="premium-lang-icon-box" style={{ backgroundColor: langConfig.bg, color: langConfig.color, borderColor: langConfig.border, borderWidth: "1px", borderStyle: "solid" }}>
-                                                {langConfig.text}
-                                              </div>
-                                              <div className="premium-room-title-wrapper">
-                                                <h4 className="profile-room-card-title">{room.title}</h4>
-                                              </div>
-                                            </div>
-
-                                            <div className="premium-room-card-header-right" onClick={e => e.stopPropagation()}>
-                                              <div className={`premium-privacy-badge ${room.isPrivate ? "private" : "public"}`}>
-                                                {room.isPrivate ? <Lock size={11} /> : <Globe size={11} />}
-                                                <span>{room.isPrivate ? "Private" : "Public"}</span>
-                                              </div>
-                                              {isRoomOwner(room) && (
-                                                <>
-                                                  <button
-                                                    type="button"
-                                                    className="premium-card-edit-icon-btn"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      setEditingRoomTarget(room);
-                                                    }}
-                                                    title="Edit Workspace"
-                                                  >
-                                                    <Edit3 size={13} />
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    className="premium-card-delete-icon-btn"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      handleDeleteRoomClick(room.roomId || room._id, room.title);
-                                                    }}
-                                                    title="Delete Workspace"
-                                                  >
-                                                    <Trash2 size={13} />
-                                                  </button>
-                                                </>
-                                              )}
-                                            </div>
-                                          </div>
-
-                                          {/* Card Body Premium */}
-                                          <div className="profile-room-card-body-premium">
-                                            <div className="profile-room-card-tag-row">
-                                              <span className={`room-lang-badge ${room.language?.toLowerCase()}`}>{room.language?.toUpperCase()}</span>
-                                            </div>
-                                            <p className="profile-room-card-id">ID: {room.roomId}</p>
-                                          </div>
-
-                                          <hr className="premium-card-divider" />
-
-                                          {/* Creator Info */}
-                                          <div className="premium-card-creator-row">
-                                            <div className="premium-creator-avatar-wrapper">
-                                              {room.createdBy?.avatar ? (
-                                                <img src={room.createdBy.avatar} alt={room.createdBy.username} className="premium-creator-avatar" />
-                                              ) : (
-                                                <div className="premium-creator-avatar-fallback" style={{ backgroundColor: getAvatarColor(room.createdBy?.username || "D") }}>
-                                                  {(room.createdBy?.username || "D").charAt(0).toUpperCase()}
-                                                </div>
-                                              )}
-                                            </div>
-                                            <div className="premium-creator-text">
-                                              <p className="premium-creator-name">Created by <span>{room.createdBy?.username || "Developer"}</span></p>
-                                              <p className="premium-creator-date">{new Date(room.createdAt).toLocaleDateString()}</p>
-                                            </div>
-                                          </div>
-
-                                          <hr className="premium-card-divider" />
-
-                                          {/* Footer Premium */}
-                                          <div className="profile-room-card-footer-premium" onClick={e => e.stopPropagation()}>
-
-                                            <div className="premium-footer-actions">
-                                              {/* Likes count button/pill */}
-                                              <button
-                                                type="button"
-                                                className={`premium-action-pill like-pill ${isRoomLiked(room.roomId || room._id) ? "liked" : ""}`}
-                                                onClick={() => handleLikeRoom(room.roomId || room._id)}
-                                                title="Like Room"
-                                              >
-                                                <Heart size={13} fill={isRoomLiked(room.roomId || room._id) ? "currentColor" : "transparent"} />
-                                                <span>{room.likesCount || 0}</span>
-                                              </button>
-
-                                              {/* Participants count pill */}
-                                              <div className="premium-action-pill participants-pill" title="Active Participants">
-                                                <Users size={13} />
-                                                <span>{room.participants?.length || 1}</span>
-                                              </div>
-
-                                              {/* Details button */}
-                                              <button
-                                                type="button"
-                                                className="premium-action-btn details-btn"
-                                                onClick={() => setSelectedRoomDetails(room)}
-                                                title="View Details"
-                                              >
-                                                Details
-                                              </button>
-
-                                              {/* Bookmark button */}
-                                              <button
-                                                type="button"
-                                                className={`premium-action-pill bookmark-pill ${savedRooms && savedRooms.some(r => r.roomId === room.roomId) ? "active" : ""}`}
-                                                onClick={() => handleBookmarkRoom(room.roomId)}
-                                                title="Bookmark Room"
-                                              >
-                                                <Bookmark size={13} fill={savedRooms && savedRooms.some(r => r.roomId === room.roomId) ? "currentColor" : "transparent"} />
-                                              </button>
-                                            </div>
-                                          </div>
-                                        </div>
-                                      );
-                                    })
-                                  )}
-                                </div>
-                                {filteredLikedRooms.length > 9 && (
-                                  <div className="premium-expand-btn-wrapper">
-                                    <button
-                                      type="button"
-                                      className="premium-expand-grid-btn"
-                                      onClick={() => setLikedRoomsExpanded(!likedRoomsExpanded)}
-                                    >
-                                      {likedRoomsExpanded ? "Show Less" : `View All (${filteredLikedRooms.length})`}
-                                    </button>
-                                  </div>
-                                )}
-                              </>
-                            );
-                          })()}
-
-                          {!viewingUserProfile && profileTab === "saved" && (() => {
-                            const filteredSavedRooms = savedRooms;
-                            const displayedSavedRooms = savedRoomsExpanded ? filteredSavedRooms : filteredSavedRooms.slice(0, 9);
-                            return (
-                              <>
-                                <div className="profile-rooms-grid">
-                                  {displayedSavedRooms.length === 0 ? (
-                                    <p className="profile-rooms-empty-text">No bookmarked rooms.</p>
-                                  ) : (
-                                    displayedSavedRooms.map(room => {
-                                      const langConfig = getPremiumLangIconConfig(room.language);
-                                      return (
-                                        <div key={room.roomId} className="premium-room-card" onClick={() => handleJoinRoomDirect(room.roomId)}>
-                                          {/* Header Premium */}
-                                          <div className="profile-room-card-header-premium">
-                                            <div className="profile-room-card-header-left">
-                                              <div className="premium-lang-icon-box" style={{ backgroundColor: langConfig.bg, color: langConfig.color, borderColor: langConfig.border, borderWidth: "1px", borderStyle: "solid" }}>
-                                                {langConfig.text}
-                                              </div>
-                                              <div className="premium-room-title-wrapper">
-                                                <h4 className="profile-room-card-title">{room.title}</h4>
-                                              </div>
-                                            </div>
-
-                                            <div className="premium-room-card-header-right" onClick={e => e.stopPropagation()}>
-                                              <div className={`premium-privacy-badge ${room.isPrivate ? "private" : "public"}`}>
-                                                {room.isPrivate ? <Lock size={11} /> : <Globe size={11} />}
-                                                <span>{room.isPrivate ? "Private" : "Public"}</span>
-                                              </div>
-                                              {isRoomOwner(room) && (
-                                                <>
-                                                  <button
-                                                    type="button"
-                                                    className="premium-card-edit-icon-btn"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      setEditingRoomTarget(room);
-                                                    }}
-                                                    title="Edit Workspace"
-                                                  >
-                                                    <Edit3 size={13} />
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    className="premium-card-delete-icon-btn"
-                                                    onClick={(e) => {
-                                                      e.stopPropagation();
-                                                      handleDeleteRoomClick(room.roomId || room._id, room.title);
-                                                    }}
-                                                    title="Delete Workspace"
-                                                  >
-                                                    <Trash2 size={13} />
-                                                  </button>
-                                                </>
-                                              )}
-                                            </div>
-                                          </div>
-
-                                          {/* Card Body Premium */}
-                                          <div className="profile-room-card-body-premium">
-                                            <div className="profile-room-card-tag-row">
-                                              <span className={`room-lang-badge ${room.language?.toLowerCase()}`}>{room.language?.toUpperCase()}</span>
-                                            </div>
-                                            <p className="profile-room-card-id">ID: {room.roomId}</p>
-                                          </div>
-
-                                          <hr className="premium-card-divider" />
-
-                                          {/* Creator Info */}
-                                          <div className="premium-card-creator-row">
-                                            <div className="premium-creator-avatar-wrapper">
-                                              {room.createdBy?.avatar ? (
-                                                <img src={room.createdBy.avatar} alt={room.createdBy.username} className="premium-creator-avatar" />
-                                              ) : (
-                                                <div className="premium-creator-avatar-fallback" style={{ backgroundColor: getAvatarColor(room.createdBy?.username || "D") }}>
-                                                  {(room.createdBy?.username || "D").charAt(0).toUpperCase()}
-                                                </div>
-                                              )}
-                                            </div>
-                                            <div className="premium-creator-text">
-                                              <p className="premium-creator-name">Created by <span>{room.createdBy?.username || "Developer"}</span></p>
-                                              <p className="premium-creator-date">{new Date(room.createdAt).toLocaleDateString()}</p>
-                                            </div>
-                                          </div>
-
-                                          <hr className="premium-card-divider" />
-
-                                          {/* Footer Premium */}
-                                          <div className="profile-room-card-footer-premium" onClick={e => e.stopPropagation()}>
-
-                                            <div className="premium-footer-actions">
-                                              {/* Likes count button/pill */}
-                                              <button
-                                                type="button"
-                                                className={`premium-action-pill like-pill ${isRoomLiked(room.roomId || room._id) ? "liked" : ""}`}
-                                                onClick={() => handleLikeRoom(room.roomId || room._id)}
-                                                title="Like Room"
-                                              >
-                                                <Heart size={13} fill={isRoomLiked(room.roomId || room._id) ? "currentColor" : "transparent"} />
-                                                <span>{room.likesCount || 0}</span>
-                                              </button>
-
-                                              {/* Participants count pill */}
-                                              <div className="premium-action-pill participants-pill" title="Active Participants">
-                                                <Users size={13} />
-                                                <span>{room.participants?.length || 1}</span>
-                                              </div>
-
-                                              {/* Details button */}
-                                              <button
-                                                type="button"
-                                                className="premium-action-btn details-btn"
-                                                onClick={() => setSelectedRoomDetails(room)}
-                                                title="View Details"
-                                              >
-                                                Details
-                                              </button>
-
-                                              {/* Bookmark button */}
-                                              <button
-                                                type="button"
-                                                className="premium-action-pill bookmark-pill active"
-                                                onClick={() => handleBookmarkRoom(room.roomId)}
-                                                title="Bookmark Room"
-                                              >
-                                                <Bookmark size={13} fill="currentColor" />
-                                              </button>
-                                            </div>
-                                          </div>
-                                        </div>
-                                      );
-                                    })
-                                  )}
-                                </div>
-                                {filteredSavedRooms.length > 9 && (
-                                  <div className="premium-expand-btn-wrapper">
-                                    <button
-                                      type="button"
-                                      className="premium-expand-grid-btn"
-                                      onClick={() => setSavedRoomsExpanded(!savedRoomsExpanded)}
-                                    >
-                                      {savedRoomsExpanded ? "Show Less" : `View All (${filteredSavedRooms.length})`}
-                                    </button>
-                                  </div>
-                                )}
-                              </>
-                            );
-                          })()}
-
-                          {!viewingUserProfile && profileTab === "activity" && (
-                            <div className="profile-activity-list">
-                              {activities.filter(a => String(a.username) === String(user?.username)).length === 0 ? (
-                                <p className="profile-rooms-empty-text">No recent activity logged.</p>
-                              ) : (
-                                activities.filter(a => String(a.username) === String(user?.username)).slice(0, 10).map(act => (
-                                  <div key={act._id} className="profile-activity-item">
-                                    <span>You {act.action} room <strong>{act.roomTitle}</strong></span>
-                                    <span className="profile-activity-time">{formatLastActive(act.timestamp)}</span>
-                                  </div>
-                                ))
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                    </div>
-
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          )}
-
-
-          {/* SETTINGS SECTION */}
-          {activeSection === "settings" && (
-            <motion.div
-              key="settings"
-              {...pageMotionProps}
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="settings-section-container mobile-subpage-slide">
-                <div className="mobile-subpage-back-header">
-                  <button
-                    type="button"
-                    className="mobile-rooms-back-btn"
-                    onClick={() => navigate("/dashboard/profile")}
-                  >
-                    <ArrowLeft size={16} />
-                    <span>Back</span>
-                  </button>
-                  <span className="mobile-rooms-detail-title">Settings</span>
-                </div>
-                <div className="settings-tabbed-layout">
-                  <aside className="settings-tabs-sidebar">
-                    <button
-                      onClick={() => setSettingsTab("account")}
-                      className={`settings-tab-btn ${settingsTab === "account" ? "active" : ""}`}
-                    >
-                      <User size={14} /> Account Details
-                    </button>
-                    <button
-                      onClick={() => setSettingsTab("appearance")}
-                      className={`settings-tab-btn ${settingsTab === "appearance" ? "active" : ""}`}
-                    >
-                      <Laptop size={14} /> Theme & Appearance
-                    </button>
-                    <button
-                      onClick={() => setSettingsTab("editor")}
-                      className={`settings-tab-btn ${settingsTab === "editor" ? "active" : ""}`}
-                    >
-                      <BookOpen size={14} /> Editor Prefs
-                    </button>
-                    <button
-                      onClick={() => setSettingsTab("notifications")}
-                      className={`settings-tab-btn ${settingsTab === "notifications" ? "active" : ""}`}
-                    >
-                      <BellRing size={14} /> Notifications
-                    </button>
-                    <button
-                      onClick={() => setSettingsTab("security")}
-                      className={`settings-tab-btn ${settingsTab === "security" ? "active" : ""}`}
-                    >
-                      <Key size={14} /> Security
-                    </button>
-                    <button
-                      onClick={() => setSettingsTab("integrations")}
-                      className={`settings-tab-btn ${settingsTab === "integrations" ? "active" : ""}`}
-                    >
-                      <FolderGit size={14} /> Integrations & APIs
-                    </button>
-                  </aside>
-
-                  <div className="settings-pane-content">
-                    {settingsTab === "account" && (
-                      <AccountSettings user={user} setUser={setUser} addToast={addToast} />
-                    )}
-
-                    {settingsTab === "appearance" && (
-                      <div className="settings-pane-form">
-                        <h3>Theme & Appearance</h3>
-                        <p>Customize the look and feel of your workspace.</p>
-                        <div className="appearance-themes-grid">
-                          <div
-                            className={`appearance-theme-card ${(currentThemeMode === "system" || (!currentThemeMode && activeTheme === "system")) ? "active" : ""}`}
-                            onClick={() => handleThemeChange("system")}
-                          >
-                            <div className="theme-preview system">
-                              <div className="theme-preview-half dark-half">
-                                <div className="preview-decor-sidebar" />
-                                <div className="preview-decor-editor">
-                                  <div className="decor-line code-blue" style={{ width: "65%" }} />
-                                  <div className="decor-line code-purple" style={{ width: "45%" }} />
-                                </div>
-                              </div>
-                              <div className="theme-preview-half light-half">
-                                <div className="preview-decor-editor">
-                                  <div className="decor-line code-yellow" style={{ width: "70%" }} />
-                                  <div className="decor-line code-green" style={{ width: "50%" }} />
-                                </div>
-                                <div className="preview-decor-chat" />
-                              </div>
-                            </div>
-                            <span>System Default</span>
-                          </div>
-
-                          <div
-                            className={`appearance-theme-card ${currentThemeMode === "dark" ? "active" : ""}`}
-                            onClick={() => handleThemeChange("dark")}
-                          >
-                            <div className="theme-preview dark">
-                              <div className="preview-decor-sidebar" />
-                              <div className="preview-decor-editor">
-                                <div className="decor-line code-blue" style={{ width: "60%" }} />
-                                <div className="decor-line code-purple" style={{ width: "40%" }} />
-                                <div className="decor-line code-yellow" style={{ width: "75%" }} />
-                                <div className="decor-line code-green" style={{ width: "50%" }} />
-                              </div>
-                              <div className="preview-decor-chat" />
-                            </div>
-                            <span>Dark Mode</span>
-                          </div>
-
-                          <div
-                            className={`appearance-theme-card ${currentThemeMode === "light" ? "active" : ""}`}
-                            onClick={() => handleThemeChange("light")}
-                          >
-                            <div className="theme-preview light">
-                              <div className="preview-decor-sidebar" />
-                              <div className="preview-decor-editor">
-                                <div className="decor-line code-blue" style={{ width: "60%" }} />
-                                <div className="decor-line code-purple" style={{ width: "40%" }} />
-                                <div className="decor-line code-yellow" style={{ width: "75%" }} />
-                                <div className="decor-line code-green" style={{ width: "50%" }} />
-                              </div>
-                              <div className="preview-decor-chat" />
-                            </div>
-                            <span>Light Mode</span>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {settingsTab === "editor" && (
-                      <div className="settings-pane-form">
-                        <h3>Editor & Workspace Settings</h3>
-                        <p>Customize the Monaco code compiler and workspace canvas preferences.</p>
-
-                        <div className="settings-form-row">
-                          <div className="settings-form-field flex-1">
-                            <label htmlFor="pref-editor-fontsize">Font Size (px)</label>
-                            <input id="pref-editor-fontsize" type="number" value={dashEditorFontSize} onChange={handleEditorFontSizeChange} min="12" max="24" />
-                          </div>
-                          <div className="settings-form-field flex-1">
-                            <label htmlFor="pref-editor-tabsize">Tab Size</label>
-                            <select id="pref-editor-tabsize" value={dashEditorTabSize} onChange={handleEditorTabSizeChange}>
-                              <option value={2}>2 spaces</option>
-                              <option value={4}>4 spaces</option>
-                              <option value={8}>8 spaces</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="settings-form-row">
-                          <div className="settings-form-field flex-1">
-                            <label htmlFor="pref-editor-roomlang">Default Room Language</label>
-                            <select id="pref-editor-roomlang" value={dashDefaultLanguage} onChange={handleDefaultLanguageChange}>
-                              <option value="javascript">JavaScript</option>
-                              <option value="python">Python</option>
-                              <option value="cpp">C++</option>
-                              <option value="java">Java</option>
-                              <option value="html">HTML, CSS & JavaScript</option>
-                            </select>
-                          </div>
-                          <div className="settings-form-field flex-1">
-                            <label htmlFor="pref-editor-wbgrid">Default Whiteboard Grid</label>
-                            <select id="pref-editor-wbgrid" value={dashWhiteboardGrid} onChange={handleWhiteboardGridChange}>
-                              <option value="dots">Dots</option>
-                              <option value="lines">Grid Lines</option>
-                              <option value="none">None</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="settings-form-row">
-                          <div className="settings-form-field flex-1">
-                            <label htmlFor="pref-editor-autocomplete">AI IntelliSense Autocomplete</label>
-                            <select id="pref-editor-autocomplete" value={dashEditorSuggestions} onChange={handleEditorSuggestionsChange}>
-                              <option value="ai">AI-Powered (Smart Autocomplete) ✨</option>
-                              <option value="standard">Standard Autocomplete</option>
-                              <option value="disabled">Disabled</option>
-                            </select>
-                          </div>
-                          <div className="settings-form-field flex-1">
-                            <label htmlFor="pref-editor-autosave">Auto-Save Frequency</label>
-                            <select id="pref-editor-autosave" value={dashEditorAutoSave} onChange={handleEditorAutoSaveChange}>
-                              <option value="off">Manual Save Only</option>
-                              <option value="5">Every 5 Seconds</option>
-                              <option value="30">Every 30 Seconds</option>
-                            </select>
-                          </div>
-                        </div>
-
-                        <div className="settings-toggle-row">
-                          <div className="toggle-info">
-                            <span className="toggle-label">Minimap Preview</span>
-                            <span className="toggle-desc">Show mini outline code map on the right side of the canvas</span>
-                          </div>
-                          <label className="ce-switch">
-                            <input type="checkbox" checked={dashEditorMinimap} onChange={handleEditorMinimapChange} />
-                            <span className="ce-switch-slider" />
-                          </label>
-                        </div>
-
-                        <div className="settings-toggle-row">
-                          <div className="toggle-info">
-                            <span className="toggle-label">Word Wrap</span>
-                            <span className="toggle-desc">Auto-wrap long code lines to fit the viewport boundary</span>
-                          </div>
-                          <label className="ce-switch">
-                            <input type="checkbox" checked={dashEditorWordWrap} onChange={handleEditorWordWrapChange} />
-                            <span className="ce-switch-slider" />
-                          </label>
-                        </div>
-
-                        <div className="settings-toggle-row">
-                          <div className="toggle-info">
-                            <span className="toggle-label">Line Numbers</span>
-                            <span className="toggle-desc">Display line numbers in the editor margin gutter</span>
-                          </div>
-                          <label className="ce-switch">
-                            <input type="checkbox" checked={dashEditorLineNumbers} onChange={handleEditorLineNumbersChange} />
-                            <span className="ce-switch-slider" />
-                          </label>
-                        </div>
-                      </div>
-                    )}
-
-                    {settingsTab === "notifications" && (
-                      <div className="settings-pane-form">
-                        <h3>Notification Settings</h3>
-                        <p>Manage when you want to receive real-time dashboard notifications.</p>
-
-                        <div className="settings-toggle-row">
-                          <div className="toggle-info">
-                            <span className="toggle-label">Room Join Request Alerts</span>
-                            <span className="toggle-desc">Get notified immediately when someone requests to join your room</span>
-                          </div>
-                          <label className="ce-switch">
-                            <input type="checkbox" checked={notifApprovalAlerts} onChange={handleApprovalAlertsChange} />
-                            <span className="ce-switch-slider" />
-                          </label>
-                        </div>
-
-                        <div className="settings-toggle-row">
-                          <div className="toggle-info">
-                            <span className="toggle-label">Direct Message Tones</span>
-                            <span className="toggle-desc">Receive popups when other developers ping you in DM chats</span>
-                          </div>
-                          <label className="ce-switch">
-                            <input type="checkbox" checked={notifMentionAlerts} onChange={handleMentionAlertsChange} />
-                            <span className="ce-switch-slider" />
-                          </label>
-                        </div>
-
-                        <div className="settings-toggle-row">
-                          <div className="toggle-info">
-                            <div className="toggle-title-with-icon" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                              {notifSoundEnabled ? (
-                                <Volume2 className={`toggle-icon-audio ${isSoundTesting ? "audio-pulse" : ""}`} size={18} style={{ color: "var(--ce-accent, #f59e0b)" }} />
-                              ) : (
-                                <VolumeX className="toggle-icon-audio muted" size={18} style={{ color: "var(--ce-text-muted, #9ca3af)" }} />
-                              )}
-                              <span className="toggle-label" style={{ margin: 0 }}>Notification Sound Effects</span>
-                            </div>
-                            <span className="toggle-desc">Play the signature Code-Expo alert sound for notifications and room join requests</span>
-                          </div>
-                          <div className="toggle-actions-wrapper" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                            {notifSoundEnabled && (
                               <button
-                                className={`ce-sound-test-btn ${isSoundTesting ? "playing" : ""}`}
-                                onClick={handleTestSound}
-                                title="Play Test Sound"
                                 type="button"
+                                className="ce-column-scroll-down-btn"
+                                onClick={() => {
+                                  const listEl = document.querySelector('.active-rooms-section .recent-joined-list');
+                                  if (listEl) {
+                                    listEl.scrollBy({ top: 180, behavior: 'smooth' });
+                                  }
+                                }}
+                                title="Scroll Down"
                               >
-                                {isSoundTesting ? (
-                                  <div className="soundwave-container">
-                                    <span className="stroke"></span>
-                                    <span className="stroke"></span>
-                                    <span className="stroke"></span>
-                                    <span className="stroke"></span>
-                                  </div>
-                                ) : (
-                                  <Play size={10} fill="currentColor" style={{ marginRight: "2px" }} />
-                                )}
-                                <span>{isSoundTesting ? "Testing" : "Test"}</span>
+                                <ChevronDown size={12} />
                               </button>
-                            )}
-                            <label className="ce-switch">
-                              <input type="checkbox" checked={notifSoundEnabled} onChange={handleSoundEnabledChange} />
-                              <span className="ce-switch-slider" />
-                            </label>
-                          </div>
-                        </div>
+                            </section>
 
-                        <div className="settings-toggle-row">
-                          <div className="toggle-info">
-                            <div className="toggle-title-with-icon" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                              {sendMessageNotification ? (
-                                <Volume2 className="toggle-icon-audio" size={18} style={{ color: "var(--ce-accent, #f59e0b)" }} />
+                            {/* COLUMN 2: DEVELOPER ACTIVITY */}
+                            <section className="ce-dashboard-section social-feed-section" style={{ marginBottom: 0 }}>
+                              <div className="section-header">
+                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                  <Activity size={16} className="brand-logo" />
+                                  <h3 className="section-title">Developer Activity</h3>
+                                </div>
+                              </div>
+
+                              {isLoadingDashboard && feedActivities.length === 0 ? (
+                                <ActivityFeedSkeleton count={3} />
+                              ) : feedActivities.length === 0 ? (
+                                <div className="empty-state-card">
+                                  <p>No activity logs recorded. Follow other developers to see their updates here!</p>
+                                </div>
                               ) : (
-                                <VolumeX className="toggle-icon-audio muted" size={18} style={{ color: "var(--ce-text-muted, #9ca3af)" }} />
+                                <div className="social-activities-list">
+                                  {feedActivities.map(act => {
+                                    const sanitizedAction = (() => {
+                                      if (!act.action) return "";
+                                      let clean = String(act.action).split("\n")[0].trim();
+                                      clean = clean.replace(/created file "([^"]+)"/gi, (match, fileName) => {
+                                        let fn = fileName.trim();
+                                        if (fn.includes("//") || fn.includes("Welcome") || fn.includes("include") || fn.length > 30) {
+                                          fn = fn.split(" ")[0].trim();
+                                          if (!fn || fn.length > 25 || fn.includes("//")) fn = "main.cpp";
+                                        }
+                                        return `created file "${fn}"`;
+                                      });
+                                      if (clean.length > 70) return clean.substring(0, 70) + "...";
+                                      return clean;
+                                    })();
+
+                                    return (
+                                      <div
+                                        key={act._id}
+                                        className="social-activity-card"
+                                        onClick={() => setSelectedActivityMsg(act)}
+                                        role="button"
+                                        tabIndex={0}
+                                        onKeyDown={(e) => {
+                                          if (e.key === "Enter" || e.key === " ") {
+                                            e.preventDefault();
+                                            setSelectedActivityMsg(act);
+                                          }
+                                        }}
+                                      >
+                                        <div className="social-activity-header">
+                                          <div className="social-activity-actor-info">
+                                            <span
+                                              className="actor-avatar"
+                                              style={{ display: "inline-flex", cursor: "pointer", flexShrink: 0 }}
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                if (act.user) {
+                                                  if (window.handleGlobalProfileNav) {
+                                                    window.handleGlobalProfileNav(act.user._id || act.user.id, act.user.username);
+                                                  } else {
+                                                    handleViewUserProfile(act.user._id || act.user.id);
+                                                  }
+                                                }
+                                              }}
+                                              title={`View @${act.user?.username || "user"} profile`}
+                                            >
+                                              <SafeUserAvatar
+                                                userId={act.user?._id || act.user?.id}
+                                                avatar={act.user?.avatar}
+                                                username={act.user?.username}
+                                                size={38}
+                                                className="actor-avatar"
+                                              />
+                                            </span>
+                                            <div className="actor-meta">
+                                              <span className="actor-username">
+                                                <strong>{act.user?.username || "Someone"}</strong>
+                                              </span>
+                                              <span className="activity-action-text">
+                                                {sanitizedAction} {act.roomTitle ? (
+                                                  <strong className="clickable-room">
+                                                    {act.roomTitle}
+                                                  </strong>
+                                                ) : act.targetUser ? (
+                                                  <strong className="activity-target-user">
+                                                    {act.targetUser.username}
+                                                  </strong>
+                                                ) : ""}
+                                              </span>
+                                            </div>
+                                          </div>
+                                          <span className="activity-timestamp">
+                                            {formatLastActive(act.timestamp)}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
                               )}
-                              <span className="toggle-label" style={{ margin: 0 }}>Message Sound Effects</span>
-                            </div>
-                            <span className="toggle-desc">Play satisfying audio tones when sending or receiving direct chat messages</span>
-                          </div>
-                          <label className="ce-switch">
-                            <input type="checkbox" checked={sendMessageNotification} onChange={handleSendMessageNotificationChange} />
-                            <span className="ce-switch-slider" />
-                          </label>
-                        </div>
-                      </div>
-                    )}
+                              <button
+                                type="button"
+                                className="ce-column-scroll-down-btn"
+                                onClick={() => {
+                                  const listEl = document.querySelector('.social-feed-section .social-activities-list');
+                                  if (listEl) {
+                                    listEl.scrollBy({ top: 180, behavior: 'smooth' });
+                                  }
+                                }}
+                                title="Scroll Down"
+                              >
+                                <ChevronDown size={12} />
+                              </button>
+                            </section>
 
-                    {settingsTab === "security" && (
-                      <SecuritySettings user={user} addToast={addToast} />
-                    )}
-
-                    {settingsTab === "integrations" && (
-                      <div className="settings-pane-form integrations-pane">
-                        <h3>Integrations & API Services</h3>
-                        <p>Connect your account to third-party services and generate personal API tokens for CLI tool access.</p>
-
-                        {/* GitHub Integration Section */}
-                        <div className="integration-card-wrapper">
-                          <div className="integration-card-header">
-                            <div className="integration-service-meta">
-                              <div className="integration-icon-bg github">
-                                <Code size={18} style={{ color: "#fff" }} />
-                              </div>
-                              <div>
-                                <h4>GitHub Integration</h4>
-                                <span className="integration-desc-small">Link repositories, push files, and collaborate.</span>
-                              </div>
-                            </div>
-                            {gitConnectionInfo ? (
-                              <span className="badge-status-new success">Connected</span>
-                            ) : (
-                              <span className="badge-status-new danger">Disconnected</span>
-                            )}
-                          </div>
-
-                          {gitConnectionInfo ? (
-                            <div className="git-connected-container">
-                              <div className="git-user-profile">
-                                <img src={gitConnectionInfo.avatar_url} alt={gitConnectionInfo.login} className="git-avatar" />
-                                <div className="git-user-details">
-                                  <strong>{gitConnectionInfo.name}</strong>
-                                  <a href={gitConnectionInfo.html_url} target="_blank" rel="noopener noreferrer" className="git-profile-link">
-                                    @{gitConnectionInfo.login}
-                                  </a>
+                            {/* COLUMN 3: RECENT JOINED ROOMS */}
+                            <section className="ce-dashboard-section recent-joined-section" style={{ marginBottom: 0 }}>
+                              <div className="section-header">
+                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                  <Users size={16} className="brand-logo" style={{ color: "var(--ce-success)" }} />
+                                  <h3 className="section-title">Recent Joined Rooms</h3>
                                 </div>
                               </div>
-                              <div className="git-connected-actions">
-                                <div className="settings-form-field flex-1" style={{ maxWidth: "240px" }}>
-                                  <label>Default Repo Branch</label>
-                                  <div style={{ display: "flex", gap: "8px" }}>
-                                    <input
-                                      type="text"
-                                      value={gitDefaultBranch}
-                                      onChange={(e) => setGitDefaultBranch(e.target.value)}
-                                      placeholder="main"
-                                    />
-                                    <button className="settings-save-btn" onClick={handleSaveGitBranch} style={{ padding: "0 12px" }}>Save</button>
+
+                              {isLoadingDashboard && historyRooms.length === 0 ? (
+                                <ActivityFeedSkeleton count={3} />
+                              ) : (() => {
+                                const joinedRooms = historyRooms;
+
+                                if (joinedRooms.length === 0) {
+                                  return (
+                                    <div className="empty-state-card" style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                                      <TerminalSquare size={18} className="empty-state-icon" />
+                                      <p>No recently joined rooms. Join rooms from the Explore tab or via room code!</p>
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <div className="recent-joined-list">
+                                    {joinedRooms.map(room => {
+                                      const activeCount = room.activeUsersCount || 0;
+                                      const isOwner = room.createdBy?._id === user?.id || room.createdBy === user?.id;
+                                      const maxParticipants = Math.max(room.participants?.length || 6, activeCount <= 1 ? 6 : activeCount + (activeCount % 3 === 0 ? 3 : 2));
+                                      const isFull = activeCount >= maxParticipants;
+
+                                      return (
+                                        <div
+                                          key={room._id}
+                                          className="recent-joined-card"
+                                          onMouseEnter={prefetchEditor}
+                                        >
+                                          <div className="joined-card-top-content">
+                                            <div className="joined-card-logo-area">
+                                              {renderLanguageLogo(room.language, room.title)}
+                                            </div>
+                                            <div className="joined-card-info-area">
+                                              <h4 className="joined-room-title" title={room.title}>{room.title}</h4>
+                                              <span className="joined-room-owner">
+                                                @{room.createdBy?.username || "developer"}
+                                              </span>
+                                            </div>
+                                            <div className="joined-card-top-right-meta">
+                                              <span className={`room-visibility-badge-flat ${room.isPrivate ? "private" : "public"}`}>
+                                                {room.isPrivate ? "Private" : "Public"}
+                                              </span>
+                                              <span className="joined-status-online-text">
+                                                {activeCount} / {maxParticipants} Active
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          <hr className="joined-card-divider" />
+
+                                          <div className="joined-card-footer-layout">
+                                            <button
+                                              className="joined-detail-btn-new"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                setSelectedRoomDetails(room);
+                                              }}
+                                            >
+                                              Details
+                                            </button>
+                                            <div className="joined-card-actions" onClick={(e) => e.stopPropagation()}>
+                                              {isOwner ? (
+                                                <button
+                                                  className="joined-action-btn-flat resume"
+                                                  onClick={() => handleJoinRoomDirect(room.roomId)}
+                                                >
+                                                  Resume
+                                                </button>
+                                              ) : isFull ? (
+                                                <button
+                                                  className="joined-action-btn-flat watch"
+                                                  onClick={() => handleJoinRoomDirect(room.roomId)}
+                                                >
+                                                  Watch
+                                                </button>
+                                              ) : (
+                                                <button
+                                                  className="joined-action-btn-flat join"
+                                                  onClick={() => handleJoinRoomDirect(room.roomId)}
+                                                >
+                                                  Join
+                                                </button>
+                                              )}
+                                            </div>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
                                   </div>
+                                );
+                              })()}
+                              <button
+                                type="button"
+                                className="ce-column-scroll-down-btn"
+                                onClick={() => {
+                                  const listEl = document.querySelector('.recent-joined-section .recent-joined-list');
+                                  if (listEl) {
+                                    listEl.scrollBy({ top: 180, behavior: 'smooth' });
+                                  }
+                                }}
+                                title="Scroll Down"
+                              >
+                                <ChevronDown size={12} />
+                              </button>
+                            </section>
+
+                            {/* COLUMN 1, ROW 2: PENDING TASKS */}
+                            <section className="ce-dashboard-section pending-tasks-section" style={{ marginBottom: 0 }}>
+                              <div
+                                className="section-header clickable-header"
+                                onClick={() => navigate("/dashboard/planner?plannerTab=personal_tasks")}
+                                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                  <FolderGit size={16} style={{ color: "#ef4444", display: "inline-flex", alignItems: "center" }} />
+                                  <h3 className="section-title" style={{ margin: 0, padding: 0, display: "inline-flex", alignItems: "center", lineHeight: "1" }}>Pending & Overdue</h3>
                                 </div>
-                                <button className="settings-btn-revoke danger" onClick={handleDisconnectGitHub}>
-                                  Disconnect GitHub
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <form onSubmit={handleVerifyGitHubToken} className="git-disconnected-form">
-                              <div className="settings-form-field">
-                                <label>GitHub Personal Access Token (PAT)</label>
-                                <div className="input-with-action-wrapper">
-                                  <input
-                                    type={showGitToken ? "text" : "password"}
-                                    placeholder="ghp_..."
-                                    value={gitHubToken}
-                                    onChange={(e) => setGitHubToken(e.target.value)}
-                                  />
-                                  <button
-                                    type="button"
-                                    className="input-action-btn"
-                                    onClick={() => setShowGitToken(!showGitToken)}
-                                  >
-                                    {showGitToken ? <EyeOff size={16} /> : <Eye size={16} />}
-                                  </button>
-                                </div>
-                                <span className="field-help-hint">
-                                  Create a classic token with `read:user` scope on GitHub settings to sync user stats.
+                                <span className="box-count-badge count-pending" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", background: "rgba(239, 68, 68, 0.15)", color: "#ef4444", fontSize: "0.72rem", fontWeight: "700", padding: "2px 8px", borderRadius: "999px", lineHeight: "1" }}>
+                                  {plannerTasks.overdueTasks?.length || 0}
                                 </span>
                               </div>
 
-                              <div className="settings-form-row">
-                                <div className="settings-form-field flex-1">
-                                  <label>Default Branch</label>
-                                  <input
-                                    type="text"
-                                    value={gitDefaultBranch}
-                                    onChange={(e) => setGitDefaultBranch(e.target.value)}
-                                    placeholder="main"
-                                  />
+                              <div
+                                className="recent-joined-list"
+                                style={{
+                                  height: "180px",
+                                  overflowY: "auto",
+                                  paddingRight: "4px",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "10px"
+                                }}
+                              >
+                                {(!plannerTasks.overdueTasks || plannerTasks.overdueTasks.length === 0) ? (
+                                  <div className="empty-state-card" style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                                    <p style={{ fontSize: "0.76rem", color: "var(--ce-text-muted)" }}>No pending or overdue tasks! 🎉</p>
+                                  </div>
+                                ) : (
+                                  plannerTasks.overdueTasks.map(task => renderDashboardTaskItem(task, false, handleTaskClick, true))
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                className="ce-column-scroll-down-btn"
+                                onClick={() => {
+                                  const listEl = document.querySelector('.pending-tasks-section .recent-joined-list');
+                                  if (listEl) {
+                                    listEl.scrollBy({ top: 180, behavior: 'smooth' });
+                                  }
+                                }}
+                                title="Scroll Down"
+                              >
+                                <ChevronDown size={12} />
+                              </button>
+                            </section>
+
+                            {/* COLUMN 2, ROW 2: TODAY & FUTURE TASKS */}
+                            <section className="ce-dashboard-section today-tasks-section" style={{ marginBottom: 0 }}>
+                              <div
+                                className="section-header clickable-header"
+                                onClick={() => navigate("/dashboard/planner?plannerTab=personal_tasks")}
+                                style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                  <Calendar size={16} style={{ color: "var(--ce-primary)", display: "inline-flex", alignItems: "center" }} />
+                                  <h3 className="section-title" style={{ margin: 0, padding: 0, display: "inline-flex", alignItems: "center", lineHeight: "1" }}>Assigned Today & Future</h3>
                                 </div>
-                                <div className="settings-form-field flex-1" style={{ justifyContent: "flex-end" }}>
-                                  <button
-                                    type="submit"
-                                    className="settings-save-btn"
-                                    disabled={isVerifyingGit}
-                                    style={{ width: "100%", alignSelf: "unset" }}
-                                  >
-                                    {isVerifyingGit ? "Verifying..." : "Verify & Connect"}
-                                  </button>
+                                <span className="box-count-badge count-assigned" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", background: "rgba(168, 85, 247, 0.15)", color: "var(--ce-primary)", fontSize: "0.72rem", fontWeight: "700", padding: "2px 8px", borderRadius: "999px", lineHeight: "1" }}>
+                                  {(plannerTasks.todayTasks?.length || 0) + (plannerTasks.upcomingTasks?.length || 0)}
+                                </span>
+                              </div>
+
+                              <div
+                                className="recent-joined-list"
+                                style={{
+                                  height: "180px",
+                                  overflowY: "auto",
+                                  paddingRight: "4px",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "10px"
+                                }}
+                              >
+                                {((!plannerTasks.todayTasks || plannerTasks.todayTasks.length === 0) &&
+                                  (!plannerTasks.upcomingTasks || plannerTasks.upcomingTasks.length === 0)) ? (
+                                  <div className="empty-state-card" style={{ height: "100%", display: "flex", flexDirection: "column", justifyContent: "center" }}>
+                                    <p style={{ fontSize: "0.76rem", color: "var(--ce-text-muted)" }}>No tasks assigned for today or future.</p>
+                                  </div>
+                                ) : (
+                                  [...(plannerTasks.todayTasks || []), ...(plannerTasks.upcomingTasks || [])].map(task => renderDashboardTaskItem(task, false, handleTaskClick, false))
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                className="ce-column-scroll-down-btn"
+                                onClick={() => {
+                                  const listEl = document.querySelector('.today-tasks-section .recent-joined-list');
+                                  if (listEl) {
+                                    listEl.scrollBy({ top: 180, behavior: 'smooth' });
+                                  }
+                                }}
+                                title="Scroll Down"
+                              >
+                                <ChevronDown size={12} />
+                              </button>
+                            </section>
+
+
+
+                          </div>
+
+                          {/* PREMIUM BOTTOM HIGHLIGHTS */}
+                          <section className="ce-dashboard-section ce-bottom-quest-insights-section">
+                            <div className="ce-bottom-highlights-layout">
+                              {/* LEFT COLUMN: DAILY CODING QUEST */}
+                              <div className="bottom-highlight-card daily-quest-card">
+                                <div className="highlight-card-header">
+                                  <Sparkles size={16} className="quest-sparkle-icon" style={{ color: "var(--ce-primary)" }} />
+                                  <h4>Daily Coding Quest</h4>
+                                </div>
+                                <div className="quest-content">
+                                  <div className="quest-info">
+                                    <h5 className="quest-title">{todayQuest.title}</h5>
+                                    <span className={`quest-difficulty ${todayQuest.diffClass}`}>{todayQuest.difficulty}</span>
+                                    <p className="quest-desc">{todayQuest.desc}</p>
+                                  </div>
+                                  <div className="quest-solving-banner">
+                                    <BookOpen size={14} className="banner-icon" style={{ color: "var(--ce-primary)" }} />
+                                    <span>You should solve this challenge!</span>
+                                  </div>
                                 </div>
                               </div>
-                            </form>
-                          )}
+
+                              {/* MIDDLE COLUMN: WEEKLY CHAMPIONS PODIUM */}
+                              <div
+                                className="bottom-highlight-card leaderboard-podium-card"
+                                onClick={() => setActiveSection("leaderboard")}
+                                style={{ cursor: "pointer" }}
+                                title="Click to view full leaderboard"
+                              >
+                                <div className="highlight-card-header" style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                                  <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                    <Trophy size={16} className="leaderboard-trophy-icon" style={{ color: "#f59e0b" }} />
+                                    <h4>Weekly Champions</h4>
+                                  </div>
+                                  <ChevronRight size={14} style={{ color: "var(--ce-text-muted)", opacity: 0.7 }} />
+                                </div>
+                                <div className="ce-bottom-podium-container">
+                                  {/* 2nd Place */}
+                                  <div
+                                    className="ce-bottom-podium-step step-second"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (leaderboardData[1]?.userId) {
+                                        handleViewUserProfile(leaderboardData[1].userId);
+                                      } else {
+                                        setActiveSection("leaderboard");
+                                      }
+                                    }}
+                                    style={{ cursor: "pointer" }}
+                                  >
+                                    <div className="ce-bottom-podium-avatar-wrapper">
+                                      {leaderboardData[1] ? (
+                                        leaderboardData[1].avatar ? (
+                                          <img src={leaderboardData[1].avatar} alt={leaderboardData[1].username} />
+                                        ) : (
+                                          <div className="ce-bottom-podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[1].username) }}>
+                                            {(leaderboardData[1].username || "D").charAt(0).toUpperCase()}
+                                          </div>
+                                        )
+                                      ) : (
+                                        <div className="ce-bottom-podium-avatar-fallback">?</div>
+                                      )}
+                                    </div>
+                                    <span className="ce-bottom-podium-name">
+                                      {leaderboardData[1] ? `@${leaderboardData[1].username}` : "@loader"}
+                                    </span>
+                                    <div className="ce-bottom-podium-bar">2nd</div>
+                                  </div>
+
+                                  {/* 1st Place */}
+                                  <div
+                                    className="ce-bottom-podium-step step-first"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (leaderboardData[0]?.userId) {
+                                        handleViewUserProfile(leaderboardData[0].userId);
+                                      } else {
+                                        setActiveSection("leaderboard");
+                                      }
+                                    }}
+                                    style={{ cursor: "pointer" }}
+                                  >
+                                    <div className="ce-bottom-podium-avatar-wrapper gold-ring">
+                                      {leaderboardData[0] ? (
+                                        leaderboardData[0].avatar ? (
+                                          <img src={leaderboardData[0].avatar} alt={leaderboardData[0].username} />
+                                        ) : (
+                                          <div className="ce-bottom-podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[0].username) }}>
+                                            {(leaderboardData[0].username || "D").charAt(0).toUpperCase()}
+                                          </div>
+                                        )
+                                      ) : (
+                                        <div className="ce-bottom-podium-avatar-fallback">?</div>
+                                      )}
+                                    </div>
+                                    <span className="ce-bottom-podium-name">
+                                      {leaderboardData[0] ? `@${leaderboardData[0].username}` : "@loader"}
+                                    </span>
+                                    <div className="ce-bottom-podium-bar">1st</div>
+                                  </div>
+
+                                  {/* 3rd Place */}
+                                  <div
+                                    className="ce-bottom-podium-step step-third"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (leaderboardData[2]?.userId) {
+                                        handleViewUserProfile(leaderboardData[2].userId);
+                                      } else {
+                                        setActiveSection("leaderboard");
+                                      }
+                                    }}
+                                    style={{ cursor: "pointer" }}
+                                  >
+                                    <div className="ce-bottom-podium-avatar-wrapper">
+                                      {leaderboardData[2] ? (
+                                        leaderboardData[2].avatar ? (
+                                          <img src={leaderboardData[2].avatar} alt={leaderboardData[2].username} />
+                                        ) : (
+                                          <div className="ce-bottom-podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[2].username) }}>
+                                            {(leaderboardData[2].username || "D").charAt(0).toUpperCase()}
+                                          </div>
+                                        )
+                                      ) : (
+                                        <div className="ce-bottom-podium-avatar-fallback">?</div>
+                                      )}
+                                    </div>
+                                    <span className="ce-bottom-podium-name">
+                                      {leaderboardData[2] ? `@${leaderboardData[2].username}` : "@loader"}
+                                    </span>
+                                    <div className="ce-bottom-podium-bar">3rd</div>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* RIGHT COLUMN: DEVELOPER DNA / LANGUAGE MASTERY */}
+                              <div className="bottom-highlight-card coding-dna-card">
+                                <div className="highlight-card-header">
+                                  <Activity size={16} className="dna-activity-icon" style={{ color: "var(--ce-primary)" }} />
+                                  <h4>Developer DNA</h4>
+                                </div>
+                                <div className="dna-content">
+                                  <div className="dna-bar-group">
+                                    <div className="dna-label-row">
+                                      <span>JavaScript / React</span>
+                                      <span>45%</span>
+                                    </div>
+                                    <div className="dna-progress-track">
+                                      <div className="dna-progress-bar js-bar" style={{ width: "45%" }} />
+                                    </div>
+                                  </div>
+                                  <div className="dna-bar-group">
+                                    <div className="dna-label-row">
+                                      <span>C++ / Algorithms</span>
+                                      <span>30%</span>
+                                    </div>
+                                    <div className="dna-progress-track">
+                                      <div className="dna-progress-bar cpp-bar" style={{ width: "30%" }} />
+                                    </div>
+                                  </div>
+                                  <div className="dna-bar-group">
+                                    <div className="dna-label-row">
+                                      <span>Python / Scripting</span>
+                                      <span>25%</span>
+                                    </div>
+                                    <div className="dna-progress-track">
+                                      <div className="dna-progress-bar py-bar" style={{ width: "25%" }} />
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </section>
+
                         </div>
 
-                        <div className="settings-divider-horizontal" />
+                        {/* RIGHT COLUMN */}
+                        <div className="ce-column-right">
 
-                        {/* Personal API Keys Section */}
-                        <div className="integration-card-wrapper api-keys-section">
-                          <h4>Personal Access Keys</h4>
-                          <p className="section-desc-sub text-muted" style={{ marginTop: "-10px", marginBottom: "16px", fontSize: "0.78rem" }}>
-                            Generate secure tokens to interface with the CODE-EXPO command line tools and automated runners.
-                          </p>
+                          {/* REDESIGNED ONLINE NETWORK CARD MATCHING TARGET REFERENCE */}
+                          <section className="ce-dashboard-section online-network-card">
+                            {/* Top Filter Tabs */}
+                            <div className="online-filter-tabs-bar">
+                              <button
+                                type="button"
+                                className={`online-filter-tab-btn ${onlineFilterTab === "all" ? "active" : ""}`}
+                                onClick={() => setOnlineFilterTab("all")}
+                              >
+                                All ({allOnlineList.length || onlineFollows.length})
+                              </button>
+                              <button
+                                type="button"
+                                className={`online-filter-tab-btn ${onlineFilterTab === "followers" ? "active" : ""}`}
+                                onClick={() => setOnlineFilterTab("followers")}
+                              >
+                                Followers ({onlineFollowersList.length})
+                              </button>
+                              <button
+                                type="button"
+                                className={`online-filter-tab-btn ${onlineFilterTab === "following" ? "active" : ""}`}
+                                onClick={() => setOnlineFilterTab("following")}
+                              >
+                                Following ({onlineFollowingList.length})
+                              </button>
+                            </div>
 
-                          <div className="generate-api-key-form">
-                            <div className="settings-form-field">
-                              <label>New Key Identifier / Name</label>
-                              <div style={{ display: "flex", gap: "12px" }}>
-                                <input
-                                  type="text"
-                                  placeholder="e.g. VSCode-Local-Dev"
-                                  value={apiKeyName}
-                                  onChange={(e) => setApiKeyName(e.target.value)}
-                                  style={{ flex: 1 }}
-                                />
+                            {/* List Rows */}
+                            {isLoadingDashboard && displayedOnlineList.length === 0 ? (
+                              <UserListSkeleton count={3} />
+                            ) : displayedOnlineList.length === 0 ? (
+                              <div className="empty-state-card compact">
+                                <p>No developers online in this category.</p>
+                              </div>
+                            ) : (
+                              <div className="online-developers-rows">
+                                {displayedOnlineList.slice(0, showAllOnline ? undefined : 3).map(dev => (
+                                  <div key={dev._id || dev.id} className="online-developer-row-card" onClick={() => handleViewUserProfile(dev._id || dev.id)}>
+                                    <div className="dev-avatar-container">
+                                      <SafeUserAvatar userId={dev._id || dev.id} avatar={dev.avatar} username={dev.username} size={36} className="dev-avatar-img" />
+                                      <span className="dev-online-status-badge" />
+                                    </div>
+
+                                    <div className="dev-meta-column" style={{ minWidth: 0, overflow: "hidden" }}>
+                                      <span className="dev-name-text" title={dev.username} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{dev.username}</span>
+                                      <span className="dev-bio-text" title={dev.bio || "No bio yet"} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{dev.bio || "No bio yet"}</span>
+                                    </div>
+
+                                    <span className="dev-far-right-online-dot" title="Online now" />
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {/* Bottom Overlapping Avatar Stack & Remaining Count Button */}
+                            {displayedOnlineList.length > 3 && (
+                              <div
+                                className="online-footer-stack-bar"
+                                onClick={() => setShowAllOnline(prev => !prev)}
+                                style={{ cursor: "pointer" }}
+                                title={showAllOnline ? "Show less" : `Show all ${displayedOnlineList.length} online developers`}
+                              >
+                                <div className="online-avatar-bubbles">
+                                  {displayedOnlineList.slice(3, 8).map((u, i) => (
+                                    <div key={i} className="online-bubble-avatar">
+                                      <SafeUserAvatar userId={u._id || u.id} avatar={u.avatar} username={u.username} size={22} />
+                                    </div>
+                                  ))}
+                                  <div className="online-bubble-count">
+                                    +{displayedOnlineList.length - 3}
+                                  </div>
+                                </div>
+                                <span className="online-footer-more-text">
+                                  {showAllOnline ? "Show less" : `and ${displayedOnlineList.length - 3} more online`}
+                                </span>
+                              </div>
+                            )}
+                          </section>
+
+                          {/* PEOPLE YOU MAY KNOW */}
+                          <section className="ce-dashboard-section">
+                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "12px" }}>
+                              <h3 className="section-title" style={{ margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
+                                <Sparkles size={14} style={{ color: "var(--ce-accent)" }} /> People You May Know
+                              </h3>
+                              <button
+                                type="button"
+                                onClick={() => setShowSuggestionsModal(true)}
+                                className="ce-view-all-btn"
+                              >
+                                View all →
+                              </button>
+                            </div>
+                            {isLoadingDashboard && suggestions.length === 0 ? (
+                              <UserListSkeleton count={3} showButton={true} />
+                            ) : suggestions.length === 0 ? (
+                              <div className="empty-state-card compact">
+                                <p>No suggestions available.</p>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="suggestions-list" style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                                  {suggestions.slice(0, 5).map(s => (
+                                    <div key={s._id} className="suggestion-item">
+                                      <div onClick={() => handleViewUserProfile(s._id)} style={{ display: "flex", alignItems: "center", gap: "10px", flex: 1, cursor: "pointer", minWidth: 0 }}>
+                                        <div className="suggestion-avatar" style={{ width: "28px", height: "28px", flexShrink: 0, position: "relative" }}>
+                                          {s.avatar ? (
+                                            <img src={s.avatar} alt={s.username} style={{ width: "100%", height: "100%", borderRadius: "4px", objectFit: "cover" }} />
+                                          ) : (
+                                            <div className="suggestion-avatar-initial" style={{ width: "100%", height: "100%", borderRadius: "4px", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: getAvatarColor(s.username), fontSize: "0.78rem", fontWeight: "600", color: "#fff" }}>
+                                              {(s.username || "D").charAt(0).toUpperCase()}
+                                            </div>
+                                          )}
+                                          {s.isOnline && (
+                                            <span className="online-badge-dot" style={{ position: "absolute", bottom: "-2px", right: "-2px", width: "8px", height: "8px", borderRadius: "4px", backgroundColor: "#10b981", border: "1.5px solid var(--ce-bg)" }} />
+                                          )}
+                                        </div>
+                                        <div className="suggestion-details" style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                                          <span className="suggestion-name" style={{ fontSize: "0.8rem", color: "var(--ce-text)", fontWeight: "600", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{s.username}</span>
+                                          {(() => {
+                                            const targetFollowers = s.followers || [];
+                                            const targetFollowing = s.following || [];
+                                            const realMutuals = followingList.filter(f => {
+                                              const fId = String(f._id || f);
+                                              return targetFollowers.some(id => String(id) === fId) || targetFollowing.some(id => String(id) === fId);
+                                            });
+                                            if (realMutuals.length > 0) {
+                                              const displayList = realMutuals.slice(0, 2);
+                                              const remainingCount = realMutuals.length - displayList.length;
+                                              return (
+                                                <div style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "2px" }}>
+                                                  <div style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
+                                                    {displayList.map((mUser, mIdx) => {
+                                                      const username = mUser.username || "Developer";
+                                                      return (
+                                                        <div
+                                                          key={mUser._id || mIdx}
+                                                          style={{
+                                                            width: "16px",
+                                                            height: "16px",
+                                                            borderRadius: "50%",
+                                                            overflow: "hidden",
+                                                            border: "1px solid var(--ce-surface-card)",
+                                                            background: mUser.avatar ? "transparent" : getAvatarColor(username),
+                                                            marginLeft: mIdx === 0 ? 0 : "-5px",
+                                                            display: "flex",
+                                                            alignItems: "center",
+                                                            justifyContent: "center",
+                                                            fontSize: "0.5rem",
+                                                            fontWeight: "700",
+                                                            color: "#fff",
+                                                            zIndex: 4 - mIdx
+                                                          }}
+                                                          title={`@${username}`}
+                                                        >
+                                                          {mUser.avatar ? (
+                                                            <img src={mUser.avatar} alt={username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                                          ) : (
+                                                            (username || "D").charAt(0).toUpperCase()
+                                                          )}
+                                                        </div>
+                                                      );
+                                                    })}
+                                                    {remainingCount > 0 && (
+                                                      <div
+                                                        style={{
+                                                          width: "14px",
+                                                          height: "14px",
+                                                          borderRadius: "50%",
+                                                          background: "var(--ce-hover)",
+                                                          border: "1px solid var(--ce-surface-card)",
+                                                          display: "flex",
+                                                          alignItems: "center",
+                                                          justifyContent: "center",
+                                                          fontSize: "0.45rem",
+                                                          fontWeight: "750",
+                                                          color: "var(--ce-primary)",
+                                                          marginLeft: "-4px",
+                                                          zIndex: 0
+                                                        }}
+                                                      >
+                                                        +{remainingCount}
+                                                      </div>
+                                                    )}
+                                                  </div>
+                                                  <span className="suggestion-reason" style={{ fontSize: "0.65rem", color: "var(--ce-text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                                    {realMutuals.length} mutual{realMutuals.length > 1 ? "s" : ""}
+                                                  </span>
+                                                </div>
+                                              );
+                                            }
+                                            return (
+                                              <span className="suggestion-reason" style={{ fontSize: "0.68rem", color: "var(--ce-text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                                                {s.programmingLanguages && s.programmingLanguages.length > 0 ? `Tags: ${s.programmingLanguages.slice(0, 2).join(", ")}` : "Recommended"}
+                                              </span>
+                                            );
+                                          })()}
+                                        </div>
+                                      </div>
+                                      <button
+                                        className={`suggestion-follow-btn ${followingList.some(f => String(f._id || f) === String(s._id)) ? "following" : ""}`}
+                                        onClick={() => handleFollowToggle(s._id)}
+                                      >
+                                        {followingList.some(f => String(f._id || f) === String(s._id)) ? (
+                                          <>
+                                            <Check size={10} style={{ marginRight: "4px", verticalAlign: "middle" }} /> Following
+                                          </>
+                                        ) : (
+                                          <>
+                                            <Plus size={10} style={{ marginRight: "4px", verticalAlign: "middle" }} /> Follow
+                                          </>
+                                        )}
+                                      </button>
+                                    </div>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+                          </section>
+
+                          {/* TRENDING ROOMS */}
+                          <section className="ce-dashboard-section">
+                            <h3 className="section-title">
+                              <Activity size={14} /> Trending Rooms
+                            </h3>
+                            {isLoadingDashboard && trendingRooms.length === 0 ? (
+                              <TrendingListSkeleton count={2} />
+                            ) : trendingRooms.length === 0 ? (
+                              <div className="empty-state-card compact">
+                                <p>No trending rooms.</p>
+                              </div>
+                            ) : (
+                              <>
+                                <div className="trending-rooms-list">
+                                  {trendingRooms.slice(0, 5).map((room, index) => {
+                                    const rank = index + 1;
+                                    const creatorName = room.createdBy?.username || "Developer";
+                                    const creatorAvatar = room.createdBy?.avatar;
+                                    const lang = (room.language || "javascript").toLowerCase();
+
+                                    let rankIcon = <Flame size={12} />;
+                                    if (rank === 1) rankIcon = <Trophy size={12} className="text-gold" />;
+                                    else if (rank === 2) rankIcon = <Flame size={12} className="text-orange" />;
+
+                                    return (
+                                      <div
+                                        key={room._id}
+                                        className={`trending-room-card rank-${rank}`}
+                                        onClick={() => setSelectedRoomDetails(room)}
+                                      >
+                                        <div className="trending-card-top">
+                                          <div className="trending-creator-info">
+                                            <div
+                                              className="trending-creator-avatar"
+                                              style={{
+                                                backgroundColor: creatorAvatar ? "transparent" : getAvatarColor(creatorName)
+                                              }}
+                                            >
+                                              {creatorAvatar ? (
+                                                <img src={creatorAvatar} alt={creatorName} />
+                                              ) : (
+                                                (creatorName || "D").charAt(0).toUpperCase()
+                                              )}
+                                            </div>
+                                            <span className="trending-creator-name">@{creatorName}</span>
+                                          </div>
+                                          <span className={`trending-rank-badge rank-${rank}`}>
+                                            {rankIcon}
+                                            <span>#{rank}</span>
+                                          </span>
+                                        </div>
+
+                                        <h4 className="trending-card-title">
+                                          {room.title}
+                                        </h4>
+
+                                        <div className="trending-card-bottom">
+                                          <div className="trending-meta-left">
+                                            <span className={`trending-lang-tag lang-${lang}`}>
+                                              <Code size={11} />
+                                              <span>{room.language || "JavaScript"}</span>
+                                            </span>
+                                            {room.lastActivity && (
+                                              <span className="trending-time-ago" title="Last Active">
+                                                <Clock size={11} />
+                                                <span>{formatLastActive(room.lastActivity)}</span>
+                                              </span>
+                                            )}
+                                          </div>
+
+                                          <button
+                                            type="button"
+                                            className={`room-trending-like-btn ce-like-btn-animated ${animatingLikes[room.roomId] ? "heart-pop-active" : ""} ${isRoomLiked(room.roomId) ? "liked" : ""}`}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              handleLikeRoom(room.roomId);
+                                            }}
+                                            title={isRoomLiked(room.roomId) ? "Unlike Room" : "Like Room"}
+                                          >
+                                            <Heart
+                                              size={12}
+                                              fill={isRoomLiked(room.roomId) ? "currentColor" : "transparent"}
+                                            />
+                                            <span className="like-count-text">{room.likesCount || 0}</span>
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            )}
+                          </section>
+
+                          {/* SPONSORED PROMOTIONS */}
+                          {(sidebarAds.length > 0 || (isLoadingDashboard && activeAds.length === 0)) && (
+                            <section className="ce-dashboard-section sponsored-ads-section">
+                              <h3 className="section-title text-warning" style={{ marginBottom: "12px", display: "flex", alignItems: "center", gap: "6px" }}>
+                                <Sparkles size={14} style={{ color: "var(--ce-warning)" }} /> Sponsored Promotions
+                              </h3>
+                              <div className="sponsored-ads-container" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                                {isLoadingDashboard && activeAds.length === 0 ? (
+                                  <AdSkeleton />
+                                ) : (
+                                  sidebarAds.map(ad => (
+                                    <a
+                                      key={ad._id}
+                                      href={ad.redirectUrl || undefined}
+                                      target={ad.redirectUrl ? "_blank" : undefined}
+                                      rel="noopener noreferrer"
+                                      className="sponsored-ad-card"
+                                      style={{ color: "inherit" }}
+                                    >
+                                      <div className="sponsored-ad-image-wrapper">
+                                        <img
+                                          src={ad.imageUrl}
+                                          alt={ad.title}
+                                          className="sponsored-ad-image"
+                                          loading="lazy"
+                                          style={{
+                                            width: "100%",
+                                            height: "100%",
+                                            objectFit: "cover",
+                                            transition: "transform 0.5s ease"
+                                          }}
+                                        />
+                                        <span className="sponsored-tag" style={{
+                                          position: "absolute",
+                                          top: "8px",
+                                          right: "8px",
+                                          background: "rgba(0, 0, 0, 0.75)",
+                                          color: "var(--ce-warning)",
+                                          fontSize: "0.58rem",
+                                          fontWeight: "800",
+                                          padding: "2px 6px",
+                                          borderRadius: "4px",
+                                          border: "1px solid rgba(255, 215, 0, 0.3)",
+                                          letterSpacing: "1px"
+                                        }}>
+                                          SPONSORED
+                                        </span>
+                                      </div>
+                                      <div className="sponsored-ad-details" style={{ padding: "10px 12px" }}>
+                                        <h4 className="sponsored-ad-title" style={{ fontSize: "0.82rem", fontWeight: "600", color: "var(--ce-text)", margin: "0 0 4px 0", lineHeight: "1.3" }}>
+                                          {ad.title}
+                                        </h4>
+                                        {ad.redirectUrl && (
+                                          <span className="sponsored-ad-link" style={{ fontSize: "0.68rem", color: "var(--ce-primary)", display: "inline-block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "100%" }}>
+                                            {ad.redirectUrl.replace(/^https?:\/\/(www\.)?/, "").split("/")[0]} ↗
+                                          </span>
+                                        )}
+                                      </div>
+                                    </a>
+                                  ))
+                                )}
+                              </div>
+                            </section>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+              {/* MY ROOMS SECTION */}
+              {activeSection === "myrooms" && (
+                <motion.div
+                  key="myrooms"
+                  {...pageMotionProps}
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className="myrooms-section-container">
+                    {/* Stats Cards Grid for My Rooms */}
+                    <div className="ce-stats-grid" style={{ marginBottom: "24px" }}>
+                      <div className="compact-stat-card">
+                        <div className="stat-card-icon-wrapper blue-theme-wrapper">
+                          <FolderGit size={18} />
+                        </div>
+                        <div className="stat-card-info">
+                          <span className="stat-card-label">Total Workspaces</span>
+                          <span className="stat-card-val">
+                            {historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="compact-stat-card">
+                        <div className="stat-card-icon-wrapper green-theme-wrapper">
+                          <Activity size={18} />
+                        </div>
+                        <div className="stat-card-info">
+                          <span className="stat-card-label">Active Now</span>
+                          <span className="stat-card-val">
+                            {historyRooms.filter(r => {
+                              const isCreated = r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id;
+                              const isLive = liveRooms.some(lr => lr.roomId === r.roomId && (lr.activeUsersCount || 0) > 0);
+                              return isCreated && isLive;
+                            }).length}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="compact-stat-card">
+                        <div className="stat-card-icon-wrapper purple-theme-wrapper">
+                          <Globe size={18} />
+                        </div>
+                        <div className="stat-card-info">
+                          <span className="stat-card-label">Public Access</span>
+                          <span className="stat-card-val">
+                            {historyRooms.filter(r => {
+                              const isCreated = r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id;
+                              return isCreated && !r.isPrivate;
+                            }).length}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="compact-stat-card">
+                        <div className="stat-card-icon-wrapper rank-icon-wrapper rank-junior">
+                          <Lock size={18} />
+                        </div>
+                        <div className="stat-card-info">
+                          <span className="stat-card-label">Private / Secure</span>
+                          <span className="stat-card-val">
+                            {historyRooms.filter(r => {
+                              const isCreated = r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id;
+                              return isCreated && r.isPrivate;
+                            }).length}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="section-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "12px", flexWrap: "wrap", marginBottom: "20px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <FolderGit size={18} className="brand-logo" />
+                        <h3 className="section-title">My Created Rooms & Workspaces</h3>
+                      </div>
+                      <div style={{ display: "flex", gap: "12px", flexWrap: "wrap" }}>
+                        <div className="section-search-container">
+                          <Search size={13} className="section-search-icon" />
+                          <input
+                            type="text"
+                            placeholder="Search by ID or title..."
+                            value={myRoomsTabSearch}
+                            onChange={(e) => setMyRoomsTabSearch(e.target.value)}
+                            className="section-search-input"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const owned = historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id);
+                      const filteredOwned = owned.filter(room => {
+                        if (!room) return false;
+                        const term = (myRoomsTabSearch || "").toLowerCase();
+                        const title = (room.title || "").toLowerCase();
+                        const roomId = (room.roomId || "").toLowerCase();
+                        return title.includes(term) || roomId.includes(term);
+                      });
+
+                      if (owned.length === 0) {
+                        return (
+                          <div className="empty-state-card" style={{ padding: "48px 24px" }}>
+                            <Folder size={32} className="empty-state-icon" style={{ color: "var(--ce-primary)", marginBottom: "16px" }} />
+                            <h3 style={{ margin: "0 0 8px 0", color: "var(--ce-text-h)" }}>No workspaces found</h3>
+                            <p style={{ margin: "0 0 16px 0", color: "var(--ce-text-muted)", fontSize: "0.82rem" }}>Launch your first collaborative coding workspace right now!</p>
+                            <button
+                              className="room-enter-btn-action"
+                              style={{ margin: "0 auto" }}
+                              onClick={() => {
+                                setFormData({ title: "", language: "javascript", isPrivate: false });
+                                setShowQuickCreateModal(true);
+                              }}
+                            >
+                              <Plus size={14} /> Create Room
+                            </button>
+                          </div>
+                        );
+                      }
+
+                      if (filteredOwned.length === 0) {
+                        return (
+                          <div className="empty-state-card" style={{ padding: "32px" }}>
+                            <Search size={24} className="empty-state-icon" />
+                            <p>No owned rooms match search term "{myRoomsTabSearch}".</p>
+                          </div>
+                        );
+                      }
+
+                      // Split into Active and Offline
+                      const activeRoomsList = filteredOwned.filter(room => {
+                        const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
+                        return roomFromLive && (roomFromLive.activeUsersCount || 0) > 0;
+                      });
+
+                      const offlineRoomsList = filteredOwned.filter(room => {
+                        const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
+                        return !roomFromLive || (roomFromLive.activeUsersCount || 0) === 0;
+                      });
+
+                      return (
+                        <div className="dashboard-split-layout">
+                          <div className="split-column">
+                            <h4 className="split-column-title">
+                              <span className="live-indicator-dot" />
+                              Active Rooms ({activeRoomsList.length})
+                            </h4>
+                            {activeRoomsList.length === 0 ? (
+                              <div className="empty-state-card compact">
+                                <p>No active rooms match your search.</p>
+                              </div>
+                            ) : (
+                              <div className="split-column-cards-list">
+                                {activeRoomsList.map(room => {
+                                  const liveRoomObj = liveRooms.find(lr => lr.roomId === room.roomId);
+                                  return renderRoomCard(liveRoomObj || room);
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="split-column">
+                            <h4 className="split-column-title">
+                              <span className="offline-indicator-dot" />
+                              Offline Rooms ({offlineRoomsList.length})
+                            </h4>
+                            {offlineRoomsList.length === 0 ? (
+                              <div className="empty-state-card compact">
+                                <p>No offline rooms match your search.</p>
+                              </div>
+                            ) : (
+                              <div className="split-column-cards-list">
+                                {offlineRoomsList.map(room => renderRoomCard(room))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </motion.div>
+              )}
+
+              {/* ROOM REQUESTS & MY ROOMS SECTION */}
+              {activeSection === "room-requests" && (() => {
+                const ownedRooms = historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id);
+
+                // Filtering for My Created Rooms tab
+                const filteredOwnedRooms = ownedRooms.filter(room => {
+                  if (!room) return false;
+                  const term = (roomRequestsSearch || "").toLowerCase();
+                  const title = (room.title || "").toLowerCase();
+                  const roomId = (room.roomId || "").toLowerCase();
+                  const lang = (room.language || "").toLowerCase();
+                  const matchesSearch = title.includes(term) || roomId.includes(term) || lang.includes(term);
+
+                  if (!matchesSearch) return false;
+
+                  if (roomRequestsFilter === "pending") {
+                    const roomReqs = joinRequests.filter(req => req.roomId === room.roomId);
+                    return roomReqs.length > 0;
+                  }
+                  if (roomRequestsFilter === "private") return !!room.isPrivate;
+                  if (roomRequestsFilter === "public") return !room.isPrivate;
+                  return true;
+                });
+
+                return (
+                  <motion.div
+                    key="room-requests"
+                    {...pageMotionProps}
+                    style={{ width: "100%", height: "100%" }}
+                  >
+                    <div className="room-requests-section-container">
+                      <div className="mobile-rooms-detail-header">
+                        <button
+                          type="button"
+                          className="mobile-rooms-back-btn"
+                          onClick={() => handleMobileBack("/dashboard/rooms")}
+                        >
+                          <ArrowLeft size={16} />
+                          <span>Back</span>
+                        </button>
+                        <span className="mobile-rooms-detail-title">Room Requests</span>
+                      </div>
+
+                      {/* 1. TOP HEADER SECTION */}
+                      <div className="ce-req-header-section">
+                        <div className="ce-req-header-left">
+                          <div className="ce-req-eyebrow">
+                            <Sparkles size={13} className="ce-req-eyebrow-icon" />
+                            <span>Collaborative Workspace Hub</span>
+                          </div>
+                          <h2 className="ce-req-title">Room Requests & Workspaces</h2>
+                          <p className="ce-req-subtitle">Manage workspace permissions, review developer join requests, and track your sent requests.</p>
+                        </div>
+                        <div className="ce-req-header-right">
+                          <button
+                            className="ce-req-create-btn"
+                            onClick={() => {
+                              setFormData({ title: "", language: "javascript", isPrivate: false });
+                              setShowQuickCreateModal(true);
+                            }}
+                            type="button"
+                          >
+                            <Plus size={16} />
+                            <span>Create Workspace</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 2. STATS CARDS GRID (4 HORIZONTAL CARDS) */}
+                      <div className="ce-req-stats-grid">
+                        {/* Card 1: My Workspaces */}
+                        <div className="ce-req-stat-card">
+                          <div className="ce-req-stat-icon-wrap purple">
+                            <FolderGit size={22} />
+                          </div>
+                          <div className="ce-req-stat-content">
+                            <span className="ce-req-stat-label">My Workspaces</span>
+                            <span className="ce-req-stat-val">{ownedRooms.length}</span>
+                            <span className="ce-req-stat-sub">Total rooms created by you</span>
+                          </div>
+                        </div>
+
+                        {/* Card 2: Pending Requests */}
+                        <div className="ce-req-stat-card">
+                          <div className="ce-req-stat-icon-wrap yellow">
+                            <ShieldAlert size={22} />
+                          </div>
+                          <div className="ce-req-stat-content">
+                            <span className="ce-req-stat-label">Pending Requests</span>
+                            <span className="ce-req-stat-val">{joinRequests.length}</span>
+                            <span className="ce-req-stat-sub">Requests waiting for approval</span>
+                          </div>
+                        </div>
+
+                        {/* Card 3: Private Rooms */}
+                        <div className="ce-req-stat-card">
+                          <div className="ce-req-stat-icon-wrap indigo">
+                            <Lock size={22} />
+                          </div>
+                          <div className="ce-req-stat-content">
+                            <span className="ce-req-stat-label">Private Rooms</span>
+                            <span className="ce-req-stat-val">{ownedRooms.filter(r => r.isPrivate).length}</span>
+                            <span className="ce-req-stat-sub">Rooms with access control</span>
+                          </div>
+                        </div>
+
+                        {/* Card 4: Live Active Rooms */}
+                        <div className="ce-req-stat-card">
+                          <div className="ce-req-stat-icon-wrap green">
+                            <Radio size={22} />
+                          </div>
+                          <div className="ce-req-stat-content">
+                            <span className="ce-req-stat-label">Live Active Rooms</span>
+                            <span className="ce-req-stat-val">
+                              {ownedRooms.filter(r => liveRooms.some(lr => lr.roomId === r.roomId && (lr.activeUsersCount || 0) > 0)).length}
+                            </span>
+                            <span className="ce-req-stat-sub">Rooms currently active</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 3. TABS & SEARCH BAR */}
+                      <div className="ce-req-tabs-bar">
+                        <div className="ce-req-tab-buttons">
+                          <button
+                            className={`ce-req-tab-btn ${roomRequestsTab === "myrooms" ? "active" : ""}`}
+                            onClick={() => setRoomRequestsTab("myrooms")}
+                            type="button"
+                          >
+                            <FolderGit size={15} />
+                            My Created Rooms
+                            <span className="ce-req-tab-badge">{ownedRooms.length}</span>
+                          </button>
+                          <button
+                            className={`ce-req-tab-btn ${roomRequestsTab === "incoming" ? "active" : ""}`}
+                            onClick={() => setRoomRequestsTab("incoming")}
+                            type="button"
+                          >
+                            <ShieldAlert size={15} />
+                            Incoming Requests
+                            <span className={`ce-req-tab-badge ${joinRequests.length > 0 ? "highlight" : ""}`}>
+                              {joinRequests.length}
+                            </span>
+                          </button>
+                          <button
+                            className={`ce-req-tab-btn ${roomRequestsTab === "sent" ? "active" : ""}`}
+                            onClick={() => setRoomRequestsTab("sent")}
+                            type="button"
+                          >
+                            <Send size={15} />
+                            Sent Requests
+                            <span className="ce-req-tab-badge">{mySentRequests.length}</span>
+                          </button>
+                        </div>
+
+                        <div className="ce-req-controls-right">
+                          <div className="ce-req-search-box">
+                            <Search size={14} color="#64748b" />
+                            <input
+                              type="text"
+                              placeholder={
+                                roomRequestsTab === "myrooms"
+                                  ? "Search my rooms..."
+                                  : roomRequestsTab === "incoming"
+                                    ? "Search incoming requests..."
+                                    : "Search sent requests..."
+                              }
+                              value={roomRequestsTab === "incoming" ? manageRequestSearch : roomRequestsSearch}
+                              onChange={(e) => {
+                                if (roomRequestsTab === "incoming") {
+                                  setManageRequestSearch(e.target.value);
+                                  setManageRequestLimit(10);
+                                } else {
+                                  setRoomRequestsSearch(e.target.value);
+                                }
+                              }}
+                              className="ce-req-search-input"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* TAB 1: MY CREATED ROOMS */}
+                      {roomRequestsTab === "myrooms" && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                          {/* Filter Chips */}
+                          <div className="ce-req-filter-chips-wrap">
+                            <span style={{ fontSize: "0.78rem", fontWeight: "700", color: "#94a3b8", marginRight: "4px" }}>Filter:</span>
+                            {[
+                              { id: "all", label: `All Rooms (${ownedRooms.length})` },
+                              { id: "pending", label: `Pending Requests (${joinRequests.length})` },
+                              { id: "private", label: "Private Only" },
+                              { id: "public", label: "Public Only" }
+                            ].map(f => (
+                              <button
+                                key={f.id}
+                                onClick={() => setRoomRequestsFilter(f.id)}
+                                className={`ce-req-filter-chip ${roomRequestsFilter === f.id ? "active" : ""}`}
+                                type="button"
+                              >
+                                {f.label}
+                              </button>
+                            ))}
+                          </div>
+
+                          {ownedRooms.length === 0 ? (
+                            <div className="ce-live-empty-card">
+                              <div className="ce-live-empty-graphic">
+                                <div className="ce-graphic-topbar">
+                                  <span className="ce-graphic-dot" />
+                                  <span className="ce-graphic-dot" />
+                                  <span className="ce-graphic-dot" />
+                                </div>
+                                <span className="ce-graphic-code-brackets">&lt;/&gt;</span>
+                                <div className="ce-graphic-users-badge">
+                                  <FolderGit size={14} />
+                                </div>
+                              </div>
+                              <h3 className="ce-live-empty-title">No Workspaces Created Yet</h3>
+                              <p className="ce-live-empty-desc">
+                                Create your first collaborative code room to start inviting developers and receiving join requests!
+                              </p>
+                              <button
+                                className="ce-req-create-btn"
+                                type="button"
+                                onClick={() => {
+                                  setFormData({ title: "", language: "javascript", isPrivate: false });
+                                  setShowQuickCreateModal(true);
+                                }}
+                              >
+                                <Plus size={16} /> Create Your First Workspace
+                              </button>
+                            </div>
+                          ) : filteredOwnedRooms.length === 0 ? (
+                            <div className="ce-live-empty-card" style={{ padding: "36px" }}>
+                              <Search size={28} color="#64748b" style={{ marginBottom: 10 }} />
+                              <p style={{ color: "#94a3b8", margin: 0, fontSize: "0.9rem" }}>No rooms match your filter or search criteria.</p>
+                            </div>
+                          ) : (
+                            <div className="ce-req-rooms-grid">
+                              {filteredOwnedRooms.map(room => {
+                                const roomPendingRequests = joinRequests.filter(req => req.roomId === room.roomId);
+                                const liveRoomObj = liveRooms.find(lr => lr.roomId === room.roomId);
+                                const isLive = liveRoomObj && (liveRoomObj.activeUsersCount || 0) > 0;
+                                const activeCount = liveRoomObj ? (liveRoomObj.activeUsersCount || 0) : 0;
+
+                                const lang = (room.language || "javascript").toLowerCase();
+                                const isJS = lang === "javascript" || lang === "js";
+                                const isPy = lang === "python";
+                                const isCpp = lang === "cpp" || lang === "c++";
+                                const isJava = lang === "java";
+                                const isHtml = lang === "html";
+
+                                const langColor = isJS ? "#f59e0b" : isPy ? "#3b82f6" : isCpp ? "#06b6d4" : isJava ? "#ef4444" : isHtml ? "#f97316" : "#a855f7";
+                                const langBg = isJS ? "rgba(245, 158, 11, 0.12)" : isPy ? "rgba(59, 130, 246, 0.12)" : isCpp ? "rgba(6, 182, 212, 0.12)" : isJava ? "rgba(239, 68, 68, 0.12)" : isHtml ? "rgba(249, 115, 22, 0.12)" : "rgba(168, 85, 247, 0.12)";
+                                const langBorder = isJS ? "rgba(245, 158, 11, 0.3)" : isPy ? "rgba(59, 130, 246, 0.3)" : isCpp ? "rgba(6, 182, 212, 0.3)" : isJava ? "rgba(239, 68, 68, 0.3)" : isHtml ? "rgba(249, 115, 22, 0.3)" : "rgba(168, 85, 247, 0.3)";
+
+                                return (
+                                  <div
+                                    key={room.roomId || room._id}
+                                    className={`ce-req-room-card ${roomPendingRequests.length > 0 ? "has-pending" : ""}`}
+                                  >
+                                    {/* Card Header with Badges and Title */}
+                                    <div className="ce-req-card-top">
+                                      <div className="ce-req-card-badges-row">
+                                        <span className="ce-req-lang-badge" style={{ background: langBg, color: langColor, borderColor: langBorder }}>
+                                          <span className="ce-req-lang-dot" style={{ background: langColor }} />
+                                          {room.language || "javascript"}
+                                        </span>
+                                        {room.isPrivate ? (
+                                          <span className="ce-req-visibility-badge private">
+                                            <Lock size={11} /> Private
+                                          </span>
+                                        ) : (
+                                          <span className="ce-req-visibility-badge public">
+                                            <Globe size={11} /> Public
+                                          </span>
+                                        )}
+                                        <span className={`ce-req-live-badge ${isLive ? "live" : "idle"}`}>
+                                          <span className={`ce-req-live-dot ${isLive ? "live-pulse" : ""}`} />
+                                          {isLive ? `${activeCount} Online` : "Idle"}
+                                        </span>
+                                      </div>
+                                      <h3 className="ce-req-card-title" title={room.title}>
+                                        {room.title}
+                                      </h3>
+                                    </div>
+
+                                    {/* Room Meta / ID Row */}
+                                    <div className="ce-req-meta-row">
+                                      <div className="ce-req-id-pill">
+                                        <span className="ce-req-id-label">ID:</span>
+                                        <code className="ce-req-id-code">{room.roomId}</code>
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            navigator.clipboard.writeText(room.roomId);
+                                            addToast("Room ID copied to clipboard!", "success");
+                                          }}
+                                          className="ce-req-copy-btn"
+                                          title="Copy Room ID"
+                                          type="button"
+                                        >
+                                          <Copy size={12} />
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    {/* Room Code Info for Private Rooms */}
+                                    {room.isPrivate && room.joinCode && (
+                                      <div className="ce-req-code-box">
+                                        <div className="ce-req-code-left">
+                                          <Lock size={12} className="ce-req-code-lock-icon" />
+                                          <span className="ce-req-code-label">Access Code:</span>
+                                          <code className="ce-req-code-val">{room.joinCode}</code>
+                                        </div>
+                                        <button
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            navigator.clipboard.writeText(room.joinCode);
+                                            addToast("Private code copied!", "success");
+                                          }}
+                                          className="ce-req-code-copy-btn"
+                                          title="Copy Join Code"
+                                          type="button"
+                                        >
+                                          <Copy size={12} />
+                                        </button>
+                                      </div>
+                                    )}
+
+                                    {/* Action Buttons Footer */}
+                                    <div className="ce-req-card-actions">
+                                      <button
+                                        onClick={() => handleJoinRoomDirect(room)}
+                                        className="ce-req-btn-enter"
+                                        type="button"
+                                      >
+                                        <DoorOpen size={14} /> Enter Room
+                                      </button>
+                                      {room.isPrivate && (
+                                        <button
+                                          onClick={() => {
+                                            setManageRequestsRoomId(room.roomId);
+                                            setRoomRequestsTab("incoming");
+                                          }}
+                                          className={`ce-req-btn-badge ${roomPendingRequests.length > 0 ? "highlight" : ""}`}
+                                          type="button"
+                                          title="Manage Pending Access Requests"
+                                        >
+                                          <ShieldAlert size={14} />
+                                          <span>Requests</span>
+                                          {roomPendingRequests.length > 0 && (
+                                            <span className="ce-req-badge-counter">{roomPendingRequests.length}</span>
+                                          )}
+                                        </button>
+                                      )}
+                                      <button
+                                        onClick={() => setSelectedRoomDetails(room)}
+                                        className="ce-req-btn-secondary"
+                                        type="button"
+                                        title="View Members & Details"
+                                      >
+                                        <SettingsIcon size={14} /> Manage
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* TAB 2: INCOMING REQUESTS */}
+                      {roomRequestsTab === "incoming" && (() => {
+                        const filteredRequests = joinRequests
+                          .filter(req => {
+                            if (manageRequestsRoomId && req.roomId !== manageRequestsRoomId) return false;
+                            const term = (manageRequestSearch || "").toLowerCase();
+                            const uname = (req.username || req.user?.username || "").toLowerCase();
+                            const rtitle = (req.roomTitle || "").toLowerCase();
+                            return uname.includes(term) || rtitle.includes(term);
+                          })
+                          .sort((a, b) => {
+                            const tA = new Date(a.createdAt || 0).getTime();
+                            const tB = new Date(b.createdAt || 0).getTime();
+                            return manageRequestSort === "newest" ? tB - tA : tA - tB;
+                          });
+
+                        const activeRequest = filteredRequests.find(r => r.requestId === selectedRequestId) || filteredRequests[0];
+
+                        const handleAcceptAll = async () => {
+                          if (filteredRequests.length === 0) return;
+                          addToast(`Approving ${filteredRequests.length} join requests...`, "info");
+                          for (const req of filteredRequests) {
+                            await handleRespondRequest(req.roomId, req.user?._id || req.user, "accept");
+                          }
+                          addToast(`Approved all requests!`, "success");
+                        };
+
+                        const handleRejectAll = async () => {
+                          if (filteredRequests.length === 0) return;
+                          addToast(`Declining ${filteredRequests.length} join requests...`, "info");
+                          for (const req of filteredRequests) {
+                            await handleRespondRequest(req.roomId, req.user?._id || req.user, "reject");
+                          }
+                          addToast(`Declined all requests.`, "success");
+                        };
+
+                        const getMockIP = (userId) => {
+                          if (!userId) return "192.168.1.12";
+                          let codeSum = 0;
+                          for (let i = 0; i < userId.length; i++) codeSum += userId.charCodeAt(i);
+                          return `192.168.1.${(codeSum % 250) + 2}`;
+                        };
+
+                        const getMockDevice = (userId) => {
+                          if (!userId) return "Windows • Chrome";
+                          const platforms = ["Windows • Chrome", "macOS • Safari", "Linux • Firefox", "iOS • Safari App", "Android • Chrome Mobile"];
+                          let codeSum = 0;
+                          for (let i = 0; i < userId.length; i++) codeSum += userId.charCodeAt(i);
+                          return platforms[codeSum % platforms.length];
+                        };
+
+                        const getMockMemberSince = (reqUser) => {
+                          const regDateStr = reqUser?.createdAt || reqUser?.user?.createdAt;
+                          if (regDateStr) {
+                            return new Date(regDateStr).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+                          }
+                          return "May 10, 2025";
+                        };
+
+                        return (
+                          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                            {/* Go Back Link if viewing room requests for a specific room */}
+                            {manageRequestsRoomId && (
+                              <div style={{ display: "flex", justifyContent: "flex-start", marginBottom: "4px" }}>
                                 <button
-                                  type="button"
-                                  className="settings-save-btn"
                                   onClick={() => {
-                                    handleGenerateApiKey(apiKeyName);
-                                    setApiKeyName("");
+                                    setManageRequestsRoomId(null);
+                                    setRoomRequestsTab("myrooms");
                                   }}
+                                  className="ce-req-back-btn"
+                                  type="button"
                                 >
-                                  Generate Key
+                                  <ArrowLeft size={15} /> Back to My Workspaces
                                 </button>
+                              </div>
+                            )}
+
+                            {/* Banner Card Header */}
+                            <div className="ce-req-banner">
+                              <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+                                <div className="ce-live-stat-icon-wrap yellow" style={{ width: 42, height: 42 }}>
+                                  <ShieldAlert size={20} />
+                                </div>
+                                <div>
+                                  <h3 style={{ fontSize: "1.1rem", fontWeight: "800", color: "var(--ce-text-h, #ffffff)", margin: 0, display: "flex", alignItems: "center", gap: "8px" }}>
+                                    Pending Access Requests
+                                    <span style={{ fontSize: "0.76rem", fontWeight: "800", background: "#f59e0b", color: "#000000", padding: "2px 8px", borderRadius: "12px" }}>
+                                      {filteredRequests.length}
+                                    </span>
+                                  </h3>
+                                  <p style={{ fontSize: "0.8rem", color: "#94a3b8", margin: "3px 0 0 0" }}>
+                                    Manage and review developers requesting access to your private workspaces.
+                                  </p>
+                                </div>
+                              </div>
+
+                              {filteredRequests.length > 0 && (
+                                <div style={{ display: "flex", gap: "8px" }}>
+                                  <button
+                                    onClick={handleRejectAll}
+                                    className="ce-req-btn-danger-outline"
+                                    type="button"
+                                  >
+                                    <X size={14} /> Decline All
+                                  </button>
+                                  <button
+                                    onClick={handleAcceptAll}
+                                    className="ce-req-btn-success"
+                                    type="button"
+                                  >
+                                    <Check size={14} /> Approve All
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+
+                            {joinRequests.length === 0 ? (
+                              <div className="ce-live-empty-card">
+                                <Check size={36} color="#10b981" style={{ marginBottom: 12 }} />
+                                <h3 className="ce-live-empty-title">No Pending Join Requests</h3>
+                                <p className="ce-live-empty-desc">
+                                  All access requests for your private rooms have been processed!
+                                </p>
+                              </div>
+                            ) : filteredRequests.length === 0 ? (
+                              <div className="ce-live-empty-card" style={{ padding: "36px" }}>
+                                <Search size={28} color="#64748b" style={{ marginBottom: 8 }} />
+                                <p style={{ color: "#94a3b8", margin: 0, fontSize: "0.9rem" }}>No pending requests match your search filter.</p>
+                              </div>
+                            ) : (
+                              <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                                {/* Search and Sort Toolbar */}
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
+                                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                                    <select
+                                      value={manageRequestSort}
+                                      onChange={(e) => setManageRequestSort(e.target.value)}
+                                      className="ce-req-select-sort"
+                                      aria-label="Sort join requests list"
+                                    >
+                                      <option value="newest">Newest First</option>
+                                      <option value="oldest">Oldest First</option>
+                                    </select>
+                                  </div>
+
+                                  <div style={{ fontSize: "0.82rem", color: "#94a3b8" }}>
+                                    Showing 1-{Math.min(manageRequestLimit, filteredRequests.length)} of {filteredRequests.length} requests
+                                  </div>
+                                </div>
+
+                                {/* Split Layout: Left List vs Right Detail Panel */}
+                                <div className="ce-req-split-layout">
+                                  {/* Left Column: Requests Cards List */}
+                                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                                    {filteredRequests.slice(0, manageRequestLimit).map(req => {
+                                      const isActive = activeRequest && String(req.requestId) === String(activeRequest.requestId);
+                                      return (
+                                        <div
+                                          key={req.requestId}
+                                          onClick={() => setSelectedRequestId(req.requestId)}
+                                          className={`ce-req-user-item ${isActive ? "active" : ""}`}
+                                        >
+                                          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                                            <div style={{ width: "40px", height: "40px", borderRadius: "50%", overflow: "hidden", background: req.user?.avatar ? "transparent" : getAvatarColor(req.username || req.user?.username || "D"), display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontWeight: "700", fontSize: "0.95rem" }}>
+                                              {req.user?.avatar ? (
+                                                <img src={req.user.avatar} alt={req.username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                              ) : (
+                                                (req.username || req.user?.username || "D").charAt(0).toUpperCase()
+                                              )}
+                                            </div>
+                                            <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                                              <span style={{ fontSize: "0.9rem", fontWeight: "700", color: "var(--ce-text-h, #ffffff)" }}>
+                                                {req.username || req.user?.username}
+                                              </span>
+                                              <span style={{ fontSize: "0.8rem", color: "#94a3b8" }}>
+                                                Room: <strong style={{ color: "#cbd5e1" }}>{req.roomTitle}</strong>
+                                              </span>
+                                              <span style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                                                Requested {timeAgo(req.createdAt)}
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          <div style={{ display: "flex", gap: "6px" }} onClick={(e) => e.stopPropagation()}>
+                                            <button
+                                              onClick={() => handleRespondRequest(req.roomId, req.user?._id || req.user, "accept")}
+                                              className="ce-req-mini-btn-accept"
+                                              title="Accept Request"
+                                              type="button"
+                                            >
+                                              <Check size={14} />
+                                            </button>
+                                            <button
+                                              onClick={() => handleRespondRequest(req.roomId, req.user?._id || req.user, "reject")}
+                                              className="ce-req-mini-btn-reject"
+                                              title="Reject Request"
+                                              type="button"
+                                            >
+                                              <X size={14} />
+                                            </button>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+
+                                    {filteredRequests.length > manageRequestLimit && (
+                                      <button
+                                        onClick={() => setManageRequestLimit(prev => prev + 10)}
+                                        className="ce-req-load-more-btn"
+                                        type="button"
+                                      >
+                                        Load More Requests ↓
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {/* Right Column: Requester Detailed Info Inspector Card */}
+                                  <div>
+                                    {activeRequest ? (
+                                      <div className="ce-req-inspector">
+                                        {/* Big Header Avatar Stack */}
+                                        <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+                                          <div style={{ position: "relative" }}>
+                                            <div style={{ width: "60px", height: "60px", borderRadius: "50%", overflow: "hidden", background: activeRequest.user?.avatar ? "transparent" : getAvatarColor(activeRequest.username || activeRequest.user?.username || "D"), display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", fontSize: "1.5rem", fontWeight: "700" }}>
+                                              {activeRequest.user?.avatar ? (
+                                                <img src={activeRequest.user.avatar} alt={activeRequest.username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                              ) : (
+                                                (activeRequest.username || activeRequest.user?.username || "D").charAt(0).toUpperCase()
+                                              )}
+                                            </div>
+                                            <span style={{ width: "12px", height: "12px", borderRadius: "50%", background: "#10b981", border: "2px solid #0b0f19", position: "absolute", bottom: "2px", right: "2px" }} />
+                                          </div>
+                                          <div style={{ display: "flex", flexDirection: "column" }}>
+                                            <span style={{ fontSize: "1.15rem", fontWeight: "800", color: "var(--ce-text-h, #ffffff)" }}>
+                                              {activeRequest.username || activeRequest.user?.username}
+                                            </span>
+                                            <span style={{ fontSize: "0.82rem", color: "#94a3b8" }}>
+                                              {activeRequest.user?.email || `${activeRequest.username || "developer"}@codeexpo.com`}
+                                            </span>
+                                          </div>
+                                        </div>
+
+                                        {/* Detailed Properties Grid */}
+                                        <div className="ce-req-details-grid">
+                                          <div className="ce-req-detail-row">
+                                            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
+                                              <Code size={14} color="#f59e0b" />
+                                              <span>Requested Room</span>
+                                            </div>
+                                            <span style={{ fontWeight: "700", color: "var(--ce-text-h, #ffffff)" }}>{activeRequest.roomTitle}</span>
+                                          </div>
+
+                                          <div className="ce-req-detail-row">
+                                            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
+                                              <Clock size={14} color="#3b82f6" />
+                                              <span>Requested At</span>
+                                            </div>
+                                            <span style={{ fontWeight: "600", color: "var(--ce-text-h, #ffffff)" }}>
+                                              {timeAgo(activeRequest.createdAt)}
+                                            </span>
+                                          </div>
+
+                                          <div className="ce-req-detail-row">
+                                            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
+                                              <Activity size={14} color="#10b981" />
+                                              <span>User Status</span>
+                                            </div>
+                                            <span style={{ fontSize: "0.72rem", fontWeight: "700", padding: "2px 8px", borderRadius: "10px", background: "rgba(16, 185, 129, 0.12)", color: "#10b981", textTransform: "uppercase" }}>Online</span>
+                                          </div>
+
+                                          <div className="ce-req-detail-row">
+                                            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
+                                              <User size={14} color="#f59e0b" />
+                                              <span>User Role</span>
+                                            </div>
+                                            <span style={{ fontSize: "0.72rem", fontWeight: "700", padding: "2px 8px", borderRadius: "10px", background: "rgba(59, 130, 246, 0.12)", color: "#3b82f6", textTransform: "uppercase" }}>User</span>
+                                          </div>
+
+                                          <div className="ce-req-detail-row">
+                                            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
+                                              <Globe size={14} color="#06b6d4" />
+                                              <span>IP Address</span>
+                                            </div>
+                                            <span style={{ fontWeight: "600", color: "var(--ce-text-h, #ffffff)" }}>{getMockIP(activeRequest.user?._id || activeRequest.user)}</span>
+                                          </div>
+
+                                          <div className="ce-req-detail-row">
+                                            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
+                                              <Laptop size={14} color="#a855f7" />
+                                              <span>Device</span>
+                                            </div>
+                                            <span style={{ fontWeight: "600", color: "var(--ce-text-h, #ffffff)" }}>{getMockDevice(activeRequest.user?._id || activeRequest.user)}</span>
+                                          </div>
+
+                                          <div className="ce-req-detail-row">
+                                            <div style={{ display: "flex", alignItems: "center", gap: "8px", color: "#94a3b8" }}>
+                                              <Calendar size={14} color="#ec4899" />
+                                              <span>Member Since</span>
+                                            </div>
+                                            <span style={{ fontWeight: "600", color: "var(--ce-text-h, #ffffff)" }}>{getMockMemberSince(activeRequest.user)}</span>
+                                          </div>
+                                        </div>
+
+                                        {/* Additional Info Section */}
+                                        <div style={{ borderTop: "1px solid rgba(255, 255, 255, 0.08)", paddingTop: "12px" }}>
+                                          <span style={{ fontSize: "0.75rem", fontWeight: "700", color: "#94a3b8", textTransform: "uppercase" }}>Additional Info</span>
+                                          <p style={{ fontSize: "0.82rem", color: "#cbd5e1", margin: "4px 0 0 0", fontStyle: "italic" }}>
+                                            No additional information available for this user request.
+                                          </p>
+                                        </div>
+
+                                        {/* Action Buttons Footer inside inspector */}
+                                        <div style={{ display: "flex", gap: "10px", marginTop: "4px" }}>
+                                          <button
+                                            onClick={() => handleRespondRequest(activeRequest.roomId, activeRequest.user?._id || activeRequest.user, "accept")}
+                                            className="ce-req-btn-success"
+                                            style={{ flex: 1, padding: "11px 16px", borderRadius: "8px", fontSize: "0.84rem", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
+                                            type="button"
+                                          >
+                                            <Check size={15} /> Accept Request
+                                          </button>
+                                          <button
+                                            onClick={() => handleRespondRequest(activeRequest.roomId, activeRequest.user?._id || activeRequest.user, "reject")}
+                                            className="ce-req-btn-danger"
+                                            style={{ flex: 1, padding: "11px 16px", borderRadius: "8px", fontSize: "0.84rem", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
+                                            type="button"
+                                          >
+                                            <X size={15} /> Reject Request
+                                          </button>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <div className="ce-live-empty-card" style={{ padding: "32px", height: "240px" }}>
+                                        <ShieldAlert size={28} color="#64748b" style={{ marginBottom: "8px" }} />
+                                        <p style={{ margin: 0, fontSize: "0.82rem", color: "#94a3b8", textAlign: "center" }}>Select an incoming request to view detailed profile metadata</p>
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* TAB 3: SENT REQUESTS */}
+                      {roomRequestsTab === "sent" && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                          {mySentRequests.length === 0 ? (
+                            <div className="ce-live-empty-card">
+                              <Send size={36} color="#f59e0b" style={{ marginBottom: 12 }} />
+                              <h3 className="ce-live-empty-title">No Sent Access Requests</h3>
+                              <p className="ce-live-empty-desc">
+                                You haven't submitted join requests to any private workspaces recently.
+                              </p>
+                            </div>
+                          ) : (
+                            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                              {mySentRequests.map(req => (
+                                <div
+                                  key={req.roomId}
+                                  className="ce-req-sent-card"
+                                >
+                                  <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                      <span style={{ fontSize: "0.95rem", fontWeight: "700", color: "var(--ce-text-h, #ffffff)" }}>{req.title}</span>
+                                      <span style={{ fontSize: "0.68rem", padding: "2px 6px", borderRadius: "4px", background: "rgba(245, 158, 11, 0.12)", color: "#f59e0b", fontWeight: "700", textTransform: "uppercase" }}>{req.language}</span>
+                                    </div>
+                                    <span style={{ fontSize: "0.8rem", color: "#94a3b8" }}>
+                                      Room Owner: <strong style={{ color: "#cbd5e1" }}>{req.createdBy?.username || "Owner"}</strong> {req.createdBy?.email && `(${req.createdBy.email})`}
+                                    </span>
+                                  </div>
+
+                                  <div>
+                                    {req.status === "pending" && (
+                                      <span style={{ fontSize: "0.78rem", fontWeight: "700", padding: "6px 14px", background: "rgba(245, 158, 11, 0.12)", color: "#f59e0b", border: "1px solid rgba(245, 158, 11, 0.3)", borderRadius: "16px" }}>
+                                        ⏳ Pending Approval
+                                      </span>
+                                    )}
+                                    {req.status === "rejected" && (
+                                      <span style={{ fontSize: "0.78rem", fontWeight: "700", padding: "6px 14px", background: "rgba(239, 68, 68, 0.12)", color: "#ef4444", border: "1px solid rgba(239, 68, 68, 0.3)", borderRadius: "16px" }}>
+                                        ❌ Request Declined
+                                      </span>
+                                    )}
+                                    {req.status === "accepted" && (
+                                      <button
+                                        onClick={() => handleJoinRoomDirect(req.roomId)}
+                                        className="ce-req-btn-success"
+                                        style={{ padding: "6px 16px", borderRadius: "8px", fontSize: "0.8rem" }}
+                                        type="button"
+                                      >
+                                        Enter Approved Room
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                    </div>
+                  </motion.div>
+                );
+              })()}
+
+              {/* LIVE ROOMS SECTION */}
+              {activeSection === "liverooms" && (
+                <motion.div
+                  key="liverooms"
+                  {...pageMotionProps}
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className="liverooms-section-container">
+                    <div className="mobile-rooms-detail-header">
+                      <button
+                        type="button"
+                        className="mobile-rooms-back-btn"
+                        onClick={() => handleMobileBack("/dashboard/rooms")}
+                      >
+                        <ArrowLeft size={16} />
+                        <span>Back</span>
+                      </button>
+                      <span className="mobile-rooms-detail-title">Live Rooms</span>
+                    </div>
+
+                    {/* 1. TOP HEADER SECTION */}
+                    <div className="ce-live-header-section">
+                      <div className="ce-live-header-left">
+                        <h2 className="ce-live-title">Live Workspace</h2>
+                        <p className="ce-live-subtitle">Join an active coding room or launch your own to collaborate in real-time.</p>
+                      </div>
+                      <div className="ce-live-header-right">
+                        <button
+                          className="ce-how-it-works-btn"
+                          onClick={() => setShowLiveHowItWorks(true)}
+                          type="button"
+                        >
+                          <HelpCircle size={15} />
+                          <span>How it works?</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 2. STATS CARDS GRID (3 HORIZONTAL CARDS) */}
+                    <div className="ce-live-stats-grid">
+                      {/* Card 1: Active Rooms */}
+                      <div className="ce-live-stat-card">
+                        <div className="ce-live-stat-icon-wrap green">
+                          <Users size={20} />
+                        </div>
+                        <div className="ce-live-stat-content">
+                          <span className="ce-live-stat-label">Active Rooms</span>
+                          <span className="ce-live-stat-val">{liveRooms.length}</span>
+                          <span className="ce-live-stat-sub">Rooms currently live</span>
+                        </div>
+                      </div>
+
+                      {/* Card 2: Active Developers */}
+                      <div className="ce-live-stat-card">
+                        <div className="ce-live-stat-icon-wrap yellow">
+                          <Users size={20} />
+                        </div>
+                        <div className="ce-live-stat-content">
+                          <span className="ce-live-stat-label">Active Developers</span>
+                          <span className="ce-live-stat-val">
+                            {liveRooms.reduce((acc, r) => acc + (r.activeUsersCount || (Array.isArray(r.activeUsers) ? r.activeUsers.length : 0) || 0), 0)}
+                          </span>
+                          <span className="ce-live-stat-sub">Developers online right now</span>
+                        </div>
+                      </div>
+
+                      {/* Card 3: Total Rooms Created */}
+                      <div className="ce-live-stat-card">
+                        <div className="ce-live-stat-icon-wrap gold">
+                          <FolderGit size={20} />
+                        </div>
+                        <div className="ce-live-stat-content">
+                          <span className="ce-live-stat-label">Total Rooms Created</span>
+                          <span className="ce-live-stat-val">
+                            {historyRooms.length || publicRooms.length || 0}
+                          </span>
+                          <span className="ce-live-stat-sub">Rooms created on CodeExpo</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 3. TABS & CONTROLS BAR */}
+                    <div className="ce-live-tabs-bar">
+                      <div className="ce-live-tab-buttons">
+                        <button
+                          className={`ce-live-tab-btn ${liveSubTab === "live" ? "active" : ""}`}
+                          onClick={() => setLiveSubTab("live")}
+                          type="button"
+                        >
+                          Live Workspace
+                        </button>
+                        <button
+                          className={`ce-live-tab-btn ${liveSubTab === "ended" ? "active" : ""}`}
+                          onClick={() => setLiveSubTab("ended")}
+                          type="button"
+                        >
+                          Recently Ended
+                        </button>
+                      </div>
+
+                      <div className="ce-live-controls-right">
+                        <div className="ce-live-search-box">
+                          <Search size={14} color="#64748b" />
+                          <input
+                            type="text"
+                            placeholder="Search live rooms..."
+                            value={liveRoomsSearch}
+                            onChange={(e) => setLiveRoomsSearch(e.target.value)}
+                            className="ce-live-search-input"
+                          />
+                        </div>
+                        <button
+                          className="ce-live-filter-btn"
+                          title="Filter Rooms"
+                          type="button"
+                        >
+                          <SlidersHorizontal size={15} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 4. CONTENT (EMPTY STATE OR ROOMS GRID) */}
+                    {(() => {
+                      const targetList = liveSubTab === "live"
+                        ? (liveRooms || [])
+                        : (historyRooms || []).slice(0, 12);
+
+                      const filteredList = targetList.filter(room => {
+                        if (!room) return false;
+                        const term = (liveRoomsSearch || "").toLowerCase().trim();
+                        if (!term) return true;
+                        const title = (room.title || "").toLowerCase();
+                        const roomId = (room.roomId || "").toLowerCase();
+                        const lang = (room.language || "").toLowerCase();
+                        return title.includes(term) || roomId.includes(term) || lang.includes(term);
+                      });
+
+                      if (filteredList.length === 0) {
+                        if (liveRoomsSearch.trim() && targetList.length > 0) {
+                          return (
+                            <div className="ce-live-empty-card">
+                              <Search size={28} color="#f59e0b" style={{ marginBottom: "12px" }} />
+                              <h3 className="ce-live-empty-title">No Rooms Found</h3>
+                              <p className="ce-live-empty-desc">No workspaces match your search term "{liveRoomsSearch}".</p>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div className="ce-live-empty-card">
+                            <div className="ce-live-empty-graphic">
+                              <div className="ce-graphic-topbar">
+                                <span className="ce-graphic-dot" />
+                                <span className="ce-graphic-dot" />
+                                <span className="ce-graphic-dot" />
+                              </div>
+                              <span className="ce-graphic-code-brackets">&lt;/&gt;</span>
+                              <div className="ce-graphic-users-badge">
+                                <Users size={14} />
+                              </div>
+                            </div>
+
+                            <h3 className="ce-live-empty-title">
+                              {liveSubTab === "live" ? "No Active Workspaces Found" : "No Recently Ended Rooms"}
+                            </h3>
+                            <p className="ce-live-empty-desc" style={{ whiteSpace: "pre-line" }}>
+                              {liveSubTab === "live"
+                                ? "There are no live coding rooms at the moment.\nBe the first to start a room and invite others to collaborate!"
+                                : "You haven't participated in any rooms recently.\nLaunch a room or join a live session to get started!"}
+                            </p>
+
+                            <button
+                              className="ce-live-launch-btn"
+                              type="button"
+                              onClick={() => {
+                                setFormData({ title: "", language: "javascript", isPrivate: false });
+                                setShowQuickCreateModal(true);
+                              }}
+                            >
+                              <Plus size={16} />
+                              <span>Launch Your Room</span>
+                            </button>
+
+                            <div className="ce-live-empty-footer-subtext">
+                              <div className="ce-live-subtext-line" />
+                              <span className="ce-live-subtext-label">Real-time coding &bull; Share ideas &bull; Build together</span>
+                              <div className="ce-live-subtext-line" />
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div className="rooms-grid-explore">
+                          {filteredList.map(room => renderRoomCard(room))}
+                        </div>
+                      );
+                    })()}
+
+                    {/* 5. "HOW IT WORKS" MODAL */}
+                    {showLiveHowItWorks && createPortal(
+                      <div className="ce-hiw-modal-overlay" onClick={() => setShowLiveHowItWorks(false)}>
+                        <div className="ce-hiw-dialog" onClick={(e) => e.stopPropagation()}>
+                          <div className="ce-hiw-header">
+                            <h3 className="ce-hiw-title">
+                              <HelpCircle size={18} color="#f59e0b" />
+                              <span>How Live Workspaces Work</span>
+                            </h3>
+                            <button className="ce-hiw-close-btn" onClick={() => setShowLiveHowItWorks(false)} type="button">
+                              <X size={16} />
+                            </button>
+                          </div>
+
+                          <div className="ce-hiw-steps">
+                            <div className="ce-hiw-step-item">
+                              <div className="ce-hiw-step-num">1</div>
+                              <div className="ce-hiw-step-body">
+                                <h4>Create or Join a Room</h4>
+                                <p>Launch a public or private room in your preferred language (JS, Python, C++, Rust, etc.) with a single click.</p>
+                              </div>
+                            </div>
+
+                            <div className="ce-hiw-step-item">
+                              <div className="ce-hiw-step-num">2</div>
+                              <div className="ce-hiw-step-body">
+                                <h4>Real-Time Collaborative Coding</h4>
+                                <p>Code simultaneously with live multiplayer cursors, synchronized typing, and instant Monaco code execution.</p>
+                              </div>
+                            </div>
+
+                            <div className="ce-hiw-step-item">
+                              <div className="ce-hiw-step-num">3</div>
+                              <div className="ce-hiw-step-body">
+                                <h4>Built-In Video, Voice & Chat</h4>
+                                <p>Communicate seamlessly with peers using integrated high-performance WebRTC video/voice calls and live chat.</p>
+                              </div>
+                            </div>
+
+                            <div className="ce-hiw-step-item">
+                              <div className="ce-hiw-step-num">4</div>
+                              <div className="ce-hiw-step-body">
+                                <h4>Auto-Synced History & Social Feed</h4>
+                                <p>Your rooms, task boards, and code changes are automatically synced and can be shared to your developer portfolio.</p>
                               </div>
                             </div>
                           </div>
 
-                          {newlyGeneratedKey && (
-                            <div className="generated-key-alert success">
-                              <div className="alert-content">
-                                <strong>New API Key Created!</strong>
-                                <p>Copy this key now. For security reasons, it will not be displayed again.</p>
-                                <div className="key-display-copy-row">
-                                  <code className="raw-key-code">{newlyGeneratedKey}</code>
-                                  <button
-                                    className="copy-key-btn"
-                                    onClick={(e) => {
-                                      navigator.clipboard.writeText(newlyGeneratedKey);
-                                      addToast("API Key copied to clipboard", "success");
-                                    }}
-                                  >
-                                    <Check size={14} /> Copy
-                                  </button>
+                          <button
+                            className="ce-hiw-cta-btn"
+                            type="button"
+                            onClick={() => {
+                              setShowLiveHowItWorks(false);
+                              setFormData({ title: "", language: "javascript", isPrivate: false });
+                              setShowQuickCreateModal(true);
+                            }}
+                          >
+                            + Launch Your Room Now
+                          </button>
+                        </div>
+                      </div>,
+                      document.body
+                    )}
+                  </div>
+                </motion.div>
+              )}
+
+              {/* BOOKMARKS SECTION */}
+              {activeSection === "bookmarks" && (
+                <motion.div
+                  key="bookmarks"
+                  {...pageMotionProps}
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className="bookmarks-section-container">
+                    {/* Stats Cards Grid for Bookmarks */}
+                    <div className="ce-stats-grid" style={{ marginBottom: "24px" }}>
+                      <div className="compact-stat-card">
+                        <div className="stat-card-icon-wrapper blue-theme-wrapper">
+                          <Bookmark size={18} />
+                        </div>
+                        <div className="stat-card-info">
+                          <span className="stat-card-label">Total Bookmarked</span>
+                          <span className="stat-card-val">{savedRooms.length}</span>
+                        </div>
+                      </div>
+                      <div className="compact-stat-card">
+                        <div className="stat-card-icon-wrapper green-theme-wrapper">
+                          <Activity size={18} />
+                        </div>
+                        <div className="stat-card-info">
+                          <span className="stat-card-label">Active Now</span>
+                          <span className="stat-card-val">
+                            {savedRooms.filter(r => liveRooms.some(lr => lr.roomId === r.roomId && (lr.activeUsersCount || 0) > 0)).length}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="compact-stat-card">
+                        <div className="stat-card-icon-wrapper purple-theme-wrapper">
+                          <Globe size={18} />
+                        </div>
+                        <div className="stat-card-info">
+                          <span className="stat-card-label">Public Access</span>
+                          <span className="stat-card-val">{savedRooms.filter(r => !r.isPrivate).length}</span>
+                        </div>
+                      </div>
+                      <div className="compact-stat-card">
+                        <div className="stat-card-icon-wrapper rank-icon-wrapper rank-junior">
+                          <Lock size={18} />
+                        </div>
+                        <div className="stat-card-info">
+                          <span className="stat-card-label">Private Rooms</span>
+                          <span className="stat-card-val">{savedRooms.filter(r => r.isPrivate).length}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="section-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "12px", flexWrap: "wrap", marginBottom: "20px" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <Bookmark size={18} className="brand-logo" style={{ color: "var(--ce-accent)" }} />
+                        <h3 className="section-title">My Bookmarked Rooms</h3>
+                      </div>
+                      <div className="section-search-container">
+                        <Search size={13} className="section-search-icon" />
+                        <input
+                          type="text"
+                          placeholder="Search bookmarks..."
+                          value={bookmarkSearch}
+                          onChange={(e) => setBookmarkSearch(e.target.value)}
+                          className="section-search-input"
+                        />
+                      </div>
+                    </div>
+
+                    {savedRooms.length === 0 ? (
+                      <div className="empty-state-card" style={{ padding: "48px 24px" }}>
+                        <Bookmark size={32} className="empty-state-icon" style={{ color: "var(--ce-accent)", marginBottom: "16px" }} />
+                        <h3 style={{ margin: "0 0 8px 0", color: "var(--ce-text-h)" }}>No bookmarks found</h3>
+                        <p style={{ margin: "0 0 16px 0", color: "var(--ce-text-muted)", fontSize: "0.82rem" }}>You haven't bookmarked any spaces yet. Explore public rooms to save them here!</p>
+                        <button
+                          className="room-enter-btn-action"
+                          style={{ margin: "0 auto" }}
+                          onClick={() => navigate("/dashboard/rooms?subtab=explore")}
+                        >
+                          <Globe size={14} /> Explore Rooms
+                        </button>
+                      </div>
+                    ) : (() => {
+                      const filteredBookmarks = (savedRooms || []).filter(room => {
+                        if (!room) return false;
+                        const term = (bookmarkSearch || "").toLowerCase();
+                        const title = (room.title || "").toLowerCase();
+                        const roomId = (room.roomId || "").toLowerCase();
+                        return title.includes(term) || roomId.includes(term);
+                      });
+
+                      if (filteredBookmarks.length === 0) {
+                        return (
+                          <div className="empty-state-card" style={{ padding: "32px" }}>
+                            <Search size={24} className="empty-state-icon" />
+                            <p>No bookmarked rooms match search term "{bookmarkSearch}".</p>
+                          </div>
+                        );
+                      }
+
+                      // Split into Active and Offline
+                      const activeBookmarksList = filteredBookmarks.filter(room => {
+                        const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
+                        return roomFromLive && (roomFromLive.activeUsersCount || 0) > 0;
+                      });
+
+                      const offlineBookmarksList = filteredBookmarks.filter(room => {
+                        const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
+                        return !roomFromLive || (roomFromLive.activeUsersCount || 0) === 0;
+                      });
+
+                      return (
+                        <div className="dashboard-split-layout">
+                          <div className="split-column">
+                            <h4 className="split-column-title">
+                              <span className="live-indicator-dot" />
+                              Active Rooms ({activeBookmarksList.length})
+                            </h4>
+                            {activeBookmarksList.length === 0 ? (
+                              <div className="empty-state-card compact">
+                                <p>No active bookmarked rooms.</p>
+                              </div>
+                            ) : (
+                              <div className="split-column-cards-list">
+                                {activeBookmarksList.map(room => {
+                                  const liveRoomObj = liveRooms.find(lr => lr.roomId === room.roomId);
+                                  return renderRoomCard(liveRoomObj || room);
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="split-column">
+                            <h4 className="split-column-title">
+                              <span className="offline-indicator-dot" />
+                              Offline Rooms ({offlineBookmarksList.length})
+                            </h4>
+                            {offlineBookmarksList.length === 0 ? (
+                              <div className="empty-state-card compact">
+                                <p>No offline bookmarked rooms.</p>
+                              </div>
+                            ) : (
+                              <div className="split-column-cards-list">
+                                {offlineBookmarksList.map(room => renderRoomCard(room))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </motion.div>
+              )}
+
+              {/* NETWORK FEED SECTION */}
+              {activeSection === "feed" && (
+                <motion.div
+                  key="feed"
+                  {...pageMotionProps}
+                  className="feed-section-container"
+                  style={{ width: "100%" }}
+                >
+                  <DeveloperFeed
+                    user={user}
+                    addToast={addToast}
+                    followingList={followingList}
+                    handleFollowToggle={handleFollowToggle}
+                    onViewProfile={handleViewUserProfile}
+                    suggestions={suggestions}
+                    onOpenPost={handleOpenPostModal}
+                    onlineUsers={onlineFollows}
+                  />
+                </motion.div>
+              )}
+
+              {/* FOLLOWING SECTION */}
+              {activeSection === "following" && (
+                <motion.div
+                  key="following"
+                  {...pageMotionProps}
+                  className="following-section-container"
+                >
+                  {/* V2 Sub-navigation tabs */}
+                  <div className="social-v2-tabs-nav">
+                    <button
+                      onClick={() => setSocialSubTab("explore")}
+                      className={`social-v2-tab-btn ${socialSubTab === "explore" ? "active" : ""}`}
+                    >
+                      Explore Developers
+                    </button>
+                    <button
+                      onClick={() => setSocialSubTab("analytics")}
+                      className={`social-v2-tab-btn ${socialSubTab === "analytics" ? "active" : ""}`}
+                    >
+                      Analytics
+                    </button>
+                  </div>
+
+                  <AnimatePresence mode="wait">
+
+                    {socialSubTab === "analytics" && (
+                      <motion.div
+                        key="analytics"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -10 }}
+                        transition={{ duration: 0.18 }}
+                        style={{ width: "100%" }}
+                      >
+                        <NetworkAnalytics addToast={addToast} user={user} />
+                      </motion.div>
+                    )}
+
+                    {socialSubTab === "explore" && (
+                      <motion.div
+                        key="explore"
+                        initial={{ opacity: 0, y: 10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -10 }}
+                        transition={{ duration: 0.18 }}
+                        style={{ width: "100%" }}
+                      >
+                        <div className="network-split-layout" style={{ display: "flex", gap: "24px", width: "100%", alignItems: "flex-start" }}>
+
+                          {/* 70% Left Column */}
+                          <div className="network-left-column" style={{ flex: "0 0 70%", minWidth: 0 }}>
+
+                            {/* Stats row on top of left column */}
+                            <div className="network-quick-stats-grid">
+                              <div className="network-quick-stat">
+                                <div className="network-stat-icon-box">
+                                  <UserCheck size={15} />
                                 </div>
-                                <button className="btn-close-alert" onClick={() => setNewlyGeneratedKey(null)}>
-                                  I've Copied the Key
-                                </button>
+                                <div className="network-stat-meta">
+                                  <span className="network-stat-label">Following</span>
+                                  <span className="network-stat-val">{followingList.length}</span>
+                                </div>
+                              </div>
+                              <div className="network-quick-stat">
+                                <div className="network-stat-icon-box">
+                                  <Users size={15} />
+                                </div>
+                                <div className="network-stat-meta">
+                                  <span className="network-stat-label">Followers</span>
+                                  <span className="network-stat-val">{followersList.length}</span>
+                                </div>
+                              </div>
+                              <div className="network-quick-stat">
+                                <div className="network-stat-icon-box">
+                                  <span className="network-online-dot" />
+                                </div>
+                                <div className="network-stat-meta">
+                                  <span className="network-stat-label">Online</span>
+                                  <span className="network-stat-val">
+                                    {followingList.filter(f => f.isOnline === true || f.isOnline === "true").length}
+                                  </span>
+                                </div>
                               </div>
                             </div>
-                          )}
 
-                          <div className="active-keys-table-container">
-                            <h5>Active Keys</h5>
-                            {apiKeys.length === 0 ? (
-                              <p className="no-active-keys-hint">No active API keys found. Generate one above to get started.</p>
-                            ) : (
-                              <div className="keys-list-container">
-                                {apiKeys.map(key => (
-                                  <div key={key.id} className="key-list-row-item">
-                                    <div className="key-info-meta">
-                                      <strong className="key-item-name">{key.name}</strong>
-                                      <div className="key-item-details">
-                                        <code className="key-prefix-hint">{key.prefix}</code>
-                                        <span className="dot-divider" />
-                                        <span>Created: {new Date(key.createdAt).toLocaleDateString()}</span>
-                                      </div>
-                                    </div>
-                                    <button
-                                      className="key-revoke-btn"
-                                      title="Revoke Key"
-                                      onClick={() => handleRevokeApiKey(key.id)}
+                            <div className="section-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "12px", flexWrap: "wrap", marginBottom: "20px" }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                <UserCheck size={18} className="brand-logo" style={{ color: "var(--ce-primary)" }} />
+                                <h3 className="section-title">Developer Network</h3>
+                                {isFollowingLoading && (
+                                  <span className="btn-spinner" style={{ marginLeft: "4px" }} />
+                                )}
+                                <AnimatePresence>
+                                  {followingSearch && (
+                                    <motion.span
+                                      initial={{ opacity: 0, scale: 0.8 }}
+                                      animate={{ opacity: 1, scale: 1 }}
+                                      exit={{ opacity: 0, scale: 0.8 }}
+                                      className="network-search-count-badge"
                                     >
-                                      Delete
+                                      {filteredFollowing.length} match{filteredFollowing.length !== 1 ? 'es' : ''}
+                                    </motion.span>
+                                  )}
+                                </AnimatePresence>
+                              </div>
+                              <div className="network-search-group">
+                                <div className="network-search-input-wrapper">
+                                  <Search size={14} className="network-search-icon" />
+                                  <input
+                                    ref={followingSearchInputRef}
+                                    type="text"
+                                    placeholder="Search developers by name or bio..."
+                                    value={followingSearch}
+                                    onChange={(e) => {
+                                      setFollowingSearch(e.target.value);
+                                      setVisibleFollowingCount(6);
+                                    }}
+                                    className="network-search-input"
+                                  />
+                                  <AnimatePresence>
+                                    {followingSearch && (
+                                      <motion.button
+                                        initial={{ opacity: 0, scale: 0.8 }}
+                                        animate={{ opacity: 1, scale: 1 }}
+                                        exit={{ opacity: 0, scale: 0.8 }}
+                                        type="button"
+                                        className="network-clear-btn"
+                                        onClick={() => {
+                                          setFollowingSearch("");
+                                          setVisibleFollowingCount(6);
+                                          followingSearchInputRef.current?.focus();
+                                        }}
+                                        aria-label="Clear search"
+                                      >
+                                        <X size={14} />
+                                      </motion.button>
+                                    )}
+                                  </AnimatePresence>
+                                </div>
+                              </div>
+                            </div>
+
+                            {followingList.length === 0 ? (
+                              <div className="empty-state-card" style={{ padding: "40px 24px", marginBottom: "32px" }}>
+                                <Users size={32} className="empty-state-icon" style={{ color: "var(--ce-text-muted)", marginBottom: "16px" }} />
+                                <h3 style={{ margin: "0 0 8px 0", color: "var(--ce-text-h)" }}>Not following anyone yet</h3>
+                                <p style={{ margin: "0 0 16px 0", color: "var(--ce-text-muted)", fontSize: "0.82rem" }}>Start building your network! Follow developers from suggestions on the sidebar or the Global Leaderboard.</p>
+                              </div>
+                            ) : (() => {
+                              if (filteredFollowing.length === 0) {
+                                return (
+                                  <motion.div
+                                    initial={{ opacity: 0, y: 10 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    exit={{ opacity: 0, y: -10 }}
+                                    className="empty-state-card search-empty-state"
+                                    style={{ padding: "40px 24px", marginBottom: "32px", textAlign: "center" }}
+                                  >
+                                    <div className="search-empty-icon-wrapper">
+                                      <Search size={28} className="empty-state-icon-glow" />
+                                    </div>
+                                    <h4 style={{ margin: "16px 0 8px 0", color: "var(--ce-text-h)", fontSize: "1rem" }}>No results found</h4>
+                                    <p style={{ margin: "0 0 16px 0", color: "var(--ce-text-muted)", fontSize: "0.82rem" }}>
+                                      We couldn't find any followed developers matching "<strong>{followingSearch}</strong>".
+                                    </p>
+                                    <button
+                                      type="button"
+                                      className="network-clear-search-btn"
+                                      onClick={() => {
+                                        setFollowingSearch("");
+                                        setVisibleFollowingCount(6);
+                                        followingSearchInputRef.current?.focus();
+                                      }}
+                                    >
+                                      Clear Search
                                     </button>
+                                  </motion.div>
+                                );
+                              }
+
+                              return (
+                                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%" }}>
+                                  <motion.div
+                                    layout
+                                    className="following-developers-grid"
+                                    style={{ width: "100%", marginBottom: "24px", position: "relative" }}
+                                  >
+                                    <AnimatePresence mode="popLayout">
+                                      {filteredFollowing.slice(0, visibleFollowingCount).map(dev => {
+                                        const isOnline = dev.isOnline === true || dev.isOnline === "true";
+                                        const followsYou = followersList.some(f => String(f._id || f) === String(dev._id || dev.id));
+                                        return (
+                                          <motion.div
+                                            layout
+                                            initial={{ opacity: 0, scale: 0.9 }}
+                                            animate={{ opacity: 1, scale: 1 }}
+                                            exit={{ opacity: 0, scale: 0.9, y: 15 }}
+                                            transition={{ type: "spring", stiffness: 220, damping: 26 }}
+                                            key={String(dev._id || dev.id || dev)}
+                                            className="developer-card-premium"
+                                          >
+                                            <div className="dev-card-banner" style={{ background: dev.coverBanner ? `url(${dev.coverBanner}) center/cover no-repeat` : getBannerGradient(dev.username) }} />
+                                            <div className="dev-card-avatar-wrapper">
+                                              {dev.avatar ? (
+                                                <img
+                                                  src={dev.avatar}
+                                                  alt={dev.username}
+                                                  className="dev-card-avatar"
+                                                  style={{ cursor: "pointer" }}
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (window.handleGlobalProfileNav) {
+                                                      window.handleGlobalProfileNav(dev._id || dev.id, dev.username);
+                                                    } else {
+                                                      handleViewUserProfile(dev._id || dev.id);
+                                                    }
+                                                  }}
+                                                  title={`View @${dev.username}'s profile`}
+                                                />
+                                              ) : (
+                                                <div
+                                                  className="dev-card-avatar-fallback"
+                                                  style={{ backgroundColor: getAvatarColor(dev.username), cursor: "pointer" }}
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    if (window.handleGlobalProfileNav) {
+                                                      window.handleGlobalProfileNav(dev._id || dev.id, dev.username);
+                                                    } else {
+                                                      handleViewUserProfile(dev._id || dev.id);
+                                                    }
+                                                  }}
+                                                  title={`View @${dev.username}'s profile`}
+                                                >
+                                                  {(dev.username || "D").charAt(0).toUpperCase()}
+                                                </div>
+                                              )}
+                                              <span className={`dev-online-status-badge ${isOnline ? "online" : "offline"}`} />
+                                            </div>
+
+                                            <div className="dev-card-body">
+                                              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
+                                                <h4 className="dev-card-username">@{dev.username}</h4>
+                                                {followsYou && (
+                                                  <span className="dev-follows-you-pill">Follows You</span>
+                                                )}
+                                              </div>
+                                              <span className="dev-card-title">{dev.title || "Developer"}</span>
+                                              <p className="dev-card-bio">{dev.bio || "No bio description set yet."}</p>
+
+                                              {dev.programmingLanguages && dev.programmingLanguages.length > 0 && (
+                                                <div className="dev-card-langs">
+                                                  {dev.programmingLanguages.slice(0, 3).map((lang, i) => (
+                                                    <span key={i} className="dev-lang-tag">{lang}</span>
+                                                  ))}
+                                                  {dev.programmingLanguages.length > 3 && (
+                                                    <span className="dev-lang-tag-more">+{dev.programmingLanguages.length - 3}</span>
+                                                  )}
+                                                </div>
+                                              )}
+
+                                              <div className="dev-card-stats-row">
+                                                <div className="dev-card-stat">
+                                                  <strong>{dev.followersCount || 0}</strong>
+                                                  <span>Followers</span>
+                                                </div>
+                                                <div className="dev-card-stat">
+                                                  <strong>{dev.followingCount || 0}</strong>
+                                                  <span>Following</span>
+                                                </div>
+                                              </div>
+                                            </div>
+
+                                            <div className="dev-card-actions">
+                                              <button
+                                                onClick={() => {
+                                                  setPreselectedChatPartner(dev);
+                                                  navigate("/dashboard/messages");
+                                                }}
+                                                className="dev-btn-message"
+                                              >
+                                                <MessageSquare size={13} /> Message
+                                              </button>
+                                              <div className="dev-card-secondary-actions">
+                                                <button
+                                                  onClick={() => handleViewUserProfile(dev._id || dev.id)}
+                                                  className="dev-btn-view-profile"
+                                                >
+                                                  Profile
+                                                </button>
+                                                <button
+                                                  onClick={() => handleFollowToggle(dev._id || dev.id)}
+                                                  className="dev-btn-unfollow"
+                                                >
+                                                  Unfollow
+                                                </button>
+                                              </div>
+                                            </div>
+                                          </motion.div>
+                                        );
+                                      })}
+                                    </AnimatePresence>
+                                  </motion.div>
+
+                                  {filteredFollowing.length > visibleFollowingCount && (
+                                    <button
+                                      onClick={() => setVisibleFollowingCount(prev => prev + 6)}
+                                      className="network-load-more-btn"
+                                    >
+                                      Load More Developers
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                          </div>
+
+                          {/* 30% Right Column */}
+                          <div className="network-right-column">
+
+                            {/* WIDGET 1: Network Overview & Profile Invite Link */}
+                            <div className="network-overview-card">
+                              <div className="network-overview-header">
+                                <Sparkles size={15} className="network-overview-icon" />
+                                <h4 className="network-overview-title">Network Overview</h4>
+                              </div>
+
+                              <div className="network-overview-stats">
+                                <div className="network-overview-stat-box">
+                                  <span className="network-overview-stat-label">Followers</span>
+                                  <strong className="network-overview-stat-val">{followersList.length}</strong>
+                                </div>
+                                <div className="network-overview-stat-box">
+                                  <span className="network-overview-stat-label">Following</span>
+                                  <strong className="network-overview-stat-val">{followingList.length}</strong>
+                                </div>
+                              </div>
+
+                              <div className="network-invite-container">
+                                <span className="network-invite-label">Share Profile Invite Link</span>
+                                <div className="network-invite-row">
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={`${window.location.origin}/user/${user?.id || user?._id}`}
+                                    className="network-invite-input"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(`${window.location.origin}/user/${user?.id || user?._id}`);
+                                      addToast("Profile invite link copied!", "success");
+                                    }}
+                                    className="network-invite-copy-btn"
+                                  >
+                                    Copy
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* SUGGESTED DEVELOPERS IN FOLLOWING TAB */}
+                            {suggestions.length > 0 && (
+                              <div className="suggested-developers-section">
+                                <div className="suggested-section-header">
+                                  <Compass size={15} className="suggested-section-icon" />
+                                  <h3 className="suggested-section-title">Suggested Developers</h3>
+                                </div>
+                                <div className="suggested-devs-list">
+                                  {suggestions.slice(0, 5).map(dev => {
+                                    const devId = dev._id || dev.id;
+                                    const isFollowingDev = Boolean(dev.isFollowing) || followingList.some(f => String(f._id || f.id || f) === String(devId));
+                                    return (
+                                      <div key={devId} className="suggested-dev-card-compact">
+                                        <div className="suggested-dev-info-row">
+                                          <div className="suggested-avatar-wrapper">
+                                            {dev.avatar ? (
+                                              <img src={dev.avatar} alt={dev.username || "Developer"} className="suggested-avatar" />
+                                            ) : (
+                                              <div className="suggested-avatar-fallback" style={{ backgroundColor: getAvatarColor(dev.username || "D") }}>
+                                                {(dev.username || "D").charAt(0).toUpperCase()}
+                                              </div>
+                                            )}
+                                            <span className={`dev-online-status-badge mini ${dev.isOnline === true || dev.isOnline === "true" ? "online" : "offline"}`} />
+                                          </div>
+                                          <div className="suggested-meta">
+                                            <span className="suggested-username">@{dev.username || "developer"}</span>
+                                            <span className="suggested-bio">
+                                              {dev.bio || "Full stack developer"}
+                                            </span>
+                                          </div>
+                                        </div>
+                                        <div className="suggested-actions">
+                                          <button
+                                            onClick={() => handleViewUserProfile(devId)}
+                                            className="suggested-btn-profile"
+                                          >
+                                            Profile
+                                          </button>
+                                          <button
+                                            onClick={() => handleFollowToggle(devId)}
+                                            className={`suggested-btn-follow ${isFollowingDev ? "following" : ""}`}
+                                          >
+                                            {isFollowingDev ? "Following" : "+ Follow"}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+
+                </motion.div>
+              )}
+
+              {/* LEADERBOARD SECTION */}
+              {activeSection === "leaderboard" && (
+                <motion.div
+                  key="leaderboard"
+                  {...pageMotionProps}
+                  className="leaderboard-section-container mobile-subpage-slide"
+                >
+                  <div className="mobile-subpage-back-header">
+                    <button
+                      type="button"
+                      className="mobile-rooms-back-btn"
+                      onClick={() => handleMobileBack("/dashboard/profile")}
+                    >
+                      <ArrowLeft size={16} />
+                      <span>Back</span>
+                    </button>
+                    <span className="mobile-rooms-detail-title">Leaderboard</span>
+                  </div>
+                  {/* Leaderboard Stats Cards */}
+                  <div className="ce-lamp-hanger-container" style={{ position: "relative", width: "100%", padding: "6px 0 30px 0", marginBottom: "24px", display: "flex", justifyContent: "center", gap: "50px", flexWrap: "wrap", zIndex: 10 }}>
+                    {/* The horizontal wooden/metallic stick support */}
+                    <div className="ce-lamp-support-stick" style={{
+                      position: "absolute",
+                      top: "0px",
+                      left: "0%",
+                      width: "100%",
+                      height: "6px",
+                      background: "linear-gradient(to right, #2d3748, #4a5568, #718096, #4a5568, #2d3748)",
+                      borderRadius: "0px",
+                      boxShadow: "none",
+                      zIndex: 1
+                    }} />
+
+                    {/* Lamp 1: Platform Developers */}
+                    <div className="ce-hanging-lamp-card-wrapper">
+                      {/* The rope */}
+                      <div className="ce-lamp-rope" style={{
+                        width: "3px",
+                        height: "40px",
+                        background: "linear-gradient(to bottom, #4a5568, #1a202c, #718096)",
+                        boxShadow: "none"
+                      }} />
+                      {/* The metal fixture/cap at the top of the lamp */}
+                      <div className="ce-lamp-cap" style={{
+                        width: "20px",
+                        height: "8px",
+                        background: "#4a5568",
+                        borderRadius: "4px 4px 0 0",
+                        border: "1px solid rgba(255,255,255,0.1)",
+                        boxShadow: "none",
+                        marginBottom: "-1px"
+                      }} />
+                      {/* The card body (lamp itself) */}
+                      <div className="ce-hanging-lamp-card green-lamp">
+                        <div className="stat-card-icon-wrapper green-theme-wrapper" style={{ marginBottom: "12px", zIndex: 1 }}>
+                          <Users size={18} />
+                        </div>
+                        <span className="stat-card-label" style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "1px", color: "var(--ce-text-muted)", zIndex: 1 }}>Platform Developers</span>
+                        <span className="stat-card-val" style={{ fontSize: "1.8rem", fontWeight: "800", color: "#34d399", marginTop: "4px", zIndex: 1 }}>{leaderboardData.length}</span>
+                      </div>
+                    </div>
+
+                    {/* Lamp 2: Your Global Rank */}
+                    <div className="ce-hanging-lamp-card-wrapper">
+                      {/* The rope */}
+                      <div className="ce-lamp-rope" style={{
+                        width: "3px",
+                        height: "40px",
+                        background: "linear-gradient(to bottom, #4a5568, #1a202c, #718096)",
+                        boxShadow: "none"
+                      }} />
+                      {/* The metal fixture/cap at the top of the lamp */}
+                      <div className="ce-lamp-cap" style={{
+                        width: "20px",
+                        height: "8px",
+                        background: "#4a5568",
+                        borderRadius: "4px 4px 0 0",
+                        border: "1px solid rgba(255,255,255,0.1)",
+                        boxShadow: "none",
+                        marginBottom: "-1px"
+                      }} />
+                      {/* The card body (lamp itself) */}
+                      <div className="ce-hanging-lamp-card yellow-lamp">
+                        <div className="stat-card-icon-wrapper amber-theme-wrapper" style={{ marginBottom: "12px", zIndex: 1 }}>
+                          <Trophy size={18} />
+                        </div>
+                        <span className="stat-card-label" style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "1px", color: "var(--ce-text-muted)", zIndex: 1 }}>Your Global Rank</span>
+                        <span className="stat-card-val" style={{ fontSize: "1.8rem", fontWeight: "800", color: "#fbbf24", marginTop: "4px", zIndex: 1 }}>
+                          {(() => {
+                            const myIndex = leaderboardData.findIndex(item => String(item.userId) === String(user?.id || user?._id));
+                            return myIndex !== -1 ? `#${myIndex + 1}` : "N/A";
+                          })()}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Lamp 3: Highest Score */}
+                    <div className="ce-hanging-lamp-card-wrapper">
+                      {/* The rope */}
+                      <div className="ce-lamp-rope" style={{
+                        width: "3px",
+                        height: "40px",
+                        background: "linear-gradient(to bottom, #4a5568, #1a202c, #718096)",
+                        boxShadow: "none"
+                      }} />
+                      {/* The metal fixture/cap at the top of the lamp */}
+                      <div className="ce-lamp-cap" style={{
+                        width: "20px",
+                        height: "8px",
+                        background: "#4a5568",
+                        borderRadius: "4px 4px 0 0",
+                        border: "1px solid rgba(255,255,255,0.1)",
+                        boxShadow: "none",
+                        marginBottom: "-1px"
+                      }} />
+                      {/* The card body (lamp itself) */}
+                      <div className="ce-hanging-lamp-card purple-lamp">
+                        <div className="stat-card-icon-wrapper purple-theme-wrapper" style={{ marginBottom: "12px", zIndex: 1 }}>
+                          <Flame size={18} style={{ color: "#ff7b00" }} />
+                        </div>
+                        <span className="stat-card-label" style={{ fontSize: "0.72rem", textTransform: "uppercase", letterSpacing: "1px", color: "var(--ce-text-muted)", zIndex: 1 }}>Highest Score</span>
+                        <span className="stat-card-val" style={{ fontSize: "1.8rem", fontWeight: "800", color: "#a78bfa", marginTop: "4px", zIndex: 1 }}>
+                          {leaderboardData[0] ? `${leaderboardData[0].xp} XP` : "0 XP"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Podium for top 3 */}
+                  {leaderboardData.length > 0 && !leaderboardSearch && leaderboardTab === "global" && (
+                    <div className="leaderboard-podium">
+                      {/* 2nd Place */}
+                      {leaderboardData[1] && (
+                        <div className="podium-item rank-silver" onClick={() => handleViewUserProfile(leaderboardData[1].userId)}>
+                          <div className="podium-avatar-wrapper">
+                            {leaderboardData[1].avatar ? (
+                              <img src={leaderboardData[1].avatar} alt={leaderboardData[1].username} className="podium-avatar" />
+                            ) : (
+                              <div className="podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[1].username) }}>
+                                {(leaderboardData[1].username || "D").charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="podium-badge">2</div>
+                          </div>
+                          <span className="podium-username">@{leaderboardData[1].username}</span>
+                          <span className="podium-title-badge">{leaderboardData[1].title || "Senior Coder"}</span>
+                          <div className="rank-podium height-silver">
+                            <span className="podium-xp">{leaderboardData[1].xp} XP</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 1st Place */}
+                      {leaderboardData[0] && (
+                        <div className="podium-item rank-gold" onClick={() => handleViewUserProfile(leaderboardData[0].userId)}>
+                          <div className="podium-avatar-wrapper">
+                            {leaderboardData[0].avatar ? (
+                              <img src={leaderboardData[0].avatar} alt={leaderboardData[0].username} className="podium-avatar" />
+                            ) : (
+                              <div className="podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[0].username) }}>
+                                {(leaderboardData[0].username || "D").charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="podium-badge"><Trophy size={14} fill="#ffd700" /></div>
+                          </div>
+                          <span className="podium-username">@{leaderboardData[0].username}</span>
+                          <span className="podium-title-badge primary">{leaderboardData[0].title || "Antigravity Architect"}</span>
+                          <div className="rank-podium height-gold">
+                            <span className="podium-xp">{leaderboardData[0].xp} XP</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* 3rd Place */}
+                      {leaderboardData[2] && (
+                        <div className="podium-item rank-bronze" onClick={() => handleViewUserProfile(leaderboardData[2].userId)}>
+                          <div className="podium-avatar-wrapper">
+                            {leaderboardData[2].avatar ? (
+                              <img src={leaderboardData[2].avatar} alt={leaderboardData[2].username} className="podium-avatar" />
+                            ) : (
+                              <div className="podium-avatar-fallback" style={{ backgroundColor: getAvatarColor(leaderboardData[2].username) }}>
+                                {(leaderboardData[2].username || "D").charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="podium-badge">3</div>
+                          </div>
+                          <span className="podium-username">@{leaderboardData[2].username}</span>
+                          <span className="podium-title-badge">{leaderboardData[2].title || "Code Artisan"}</span>
+                          <div className="rank-podium height-bronze">
+                            <span className="podium-xp">{leaderboardData[2].xp} XP</span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Leaderboard Controls (Tabs and Search) */}
+                  <div className="leaderboard-table-controls-row" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "16px", flexWrap: "wrap", marginBottom: "16px" }}>
+                    {/* Filter Tabs */}
+                    <div className="leaderboard-filter-tabs">
+                      <button
+                        onClick={() => setLeaderboardTab("global")}
+                        className={`leaderboard-filter-tab-btn ${leaderboardTab === "global" ? "active" : ""}`}
+                      >
+                        Global Leaders
+                      </button>
+                      <button
+                        onClick={() => setLeaderboardTab("network")}
+                        className={`leaderboard-filter-tab-btn ${leaderboardTab === "network" ? "active" : ""}`}
+                      >
+                        My Network
+                      </button>
+                      <button
+                        onClick={() => setLeaderboardTab("top10")}
+                        className={`leaderboard-filter-tab-btn ${leaderboardTab === "top10" ? "active" : ""}`}
+                      >
+                        Top 10 Elite
+                      </button>
+                    </div>
+
+                    {/* Search input */}
+                    <div className="section-search-container" style={{ margin: 0 }}>
+                      <Search size={13} className="section-search-icon" />
+                      <input
+                        type="text"
+                        placeholder="Search developers..."
+                        value={leaderboardSearch}
+                        onChange={(e) => setLeaderboardSearch(e.target.value)}
+                        className="section-search-input"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Global Rankings List */}
+                  <div className="history-table-wrapper">
+                    {isLoadingLeaderboard ? (
+                      <div style={{ textAlign: "center", padding: "48px", color: "var(--ce-text-muted)" }}>
+                        <div className="btn-spinner" style={{ margin: "0 auto 12px auto", width: "24px", height: "24px" }}></div>
+                        Synchronizing Leaderboard Rankings...
+                      </div>
+                    ) : (
+                      (() => {
+                        let filteredList = leaderboardData.filter(item =>
+                          item && String(item.username || "").toLowerCase().includes(String(leaderboardSearch || "").toLowerCase())
+                        );
+
+                        // Apply tab filters
+                        if (leaderboardTab === "network") {
+                          filteredList = filteredList.filter(item =>
+                            followingList.some(f => String(f._id || f) === String(item.userId)) ||
+                            String(item.userId) === String(user?.id || user?._id)
+                          );
+                        } else if (leaderboardTab === "top10") {
+                          filteredList = filteredList.slice(0, 10);
+                        }
+
+                        if (filteredList.length === 0) {
+                          return (
+                            <div style={{ textAlign: "center", padding: "48px", color: "var(--ce-text-muted)" }}>
+                              No developers found.
+                            </div>
+                          );
+                        }
+
+                        // If search is active or using custom tabs, show everyone in order. Otherwise (global, no search), slice out the podium top 3
+                        const displayList = (leaderboardSearch || leaderboardTab !== "global") ? filteredList : filteredList.slice(3);
+
+                        const getDeveloperTier = (xp) => {
+                          if (xp >= 1000) return { name: "Legendary Arch-Coder", className: "tier-badge legendary" };
+                          if (xp >= 500) return { name: "Elite Architect", className: "tier-badge elite" };
+                          if (xp >= 250) return { name: "Master Engineer", className: "tier-badge master" };
+                          if (xp >= 100) return { name: "Senior Developer", className: "tier-badge senior" };
+                          return { name: "Junior Coder", className: "tier-badge junior" };
+                        };
+
+                        return (
+                          <table className="history-data-table leaderboard-table">
+                            <thead>
+                              <tr>
+                                <th>Rank</th>
+                                <th>Developer</th>
+                                <th>Developer Tier</th>
+                                <th>Coding XP</th>
+                                <th className="text-right">Action</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {displayList.map((item) => {
+                                const isCurrentUser = String(item.userId) === String(user?.id || user?._id);
+                                const isFollowingUser = followingList.some(f => String(f._id || f) === String(item.userId));
+                                const tier = getDeveloperTier(item.xp);
+
+                                let rankDisplay = `#${item.rank}`;
+                                let rankClass = "";
+                                if (item.rank === 1) {
+                                  rankDisplay = "🥇";
+                                  rankClass = "rank-medal-1";
+                                } else if (item.rank === 2) {
+                                  rankDisplay = "🥈";
+                                  rankClass = "rank-medal-2";
+                                } else if (item.rank === 3) {
+                                  rankDisplay = "🥉";
+                                  rankClass = "rank-medal-3";
+                                }
+
+                                return (
+                                  <tr key={item.userId} className={isCurrentUser ? "current-user-row-highlight" : ""}>
+                                    <td>
+                                      <span className={`leaderboard-rank-number ${rankClass}`}>
+                                        {rankDisplay}
+                                      </span>
+                                    </td>
+                                    <td style={{ cursor: "pointer" }} onClick={() => handleViewUserProfile(item.userId)}>
+                                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                                        {item.avatar ? (
+                                          <img src={item.avatar} alt={item.username} className="user-avatar-small" style={{ width: "28px", height: "28px", borderRadius: "50%", objectFit: "cover" }} />
+                                        ) : (
+                                          <div className="user-avatar-small" style={{ width: "28px", height: "28px", borderRadius: "50%", backgroundColor: getAvatarColor(item.username), display: "flex", alignItems: "center", justifyContent: "center", fontSize: "0.78rem", fontWeight: "600", color: "#fff" }}>
+                                            {(item.username || "D").charAt(0).toUpperCase()}
+                                          </div>
+                                        )}
+                                        <div style={{ display: "flex", flexDirection: "column" }}>
+                                          <span style={{ fontWeight: "700", color: "var(--ce-text-h)" }}>{item.username} {isCurrentUser ? "(you)" : ""}</span>
+                                          <span style={{ fontSize: "0.7rem", color: "var(--ce-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title || "Developer"}</span>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td>
+                                      <span className={tier.className}>
+                                        {tier.name}
+                                      </span>
+                                    </td>
+                                    <td>
+                                      <strong style={{ color: "var(--ce-primary)" }}>{item.xp} XP</strong>
+                                    </td>
+                                    <td className="text-right">
+                                      {isCurrentUser ? (
+                                        <span style={{ fontSize: "0.75rem", color: "var(--ce-primary)", fontWeight: "600" }}>Your Rank</span>
+                                      ) : (
+                                        <button
+                                          onClick={() => handleFollowToggle(item.userId)}
+                                          className={`history-resume-btn ${isFollowingUser ? "unfollow" : "follow"}`}
+                                          style={{
+                                            fontSize: "0.72rem",
+                                            padding: "4px 10px",
+                                            background: isFollowingUser ? "var(--ce-surface-card)" : "var(--ce-primary-glow)",
+                                            color: isFollowingUser ? "var(--ce-text-muted)" : "var(--ce-primary)",
+                                            border: "1px solid var(--ce-border)"
+                                          }}
+                                        >
+                                          {isFollowingUser ? "Following" : "+ Follow"}
+                                        </button>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        );
+                      })()
+                    )}
+                  </div>
+                </motion.div>
+              )}
+
+              {/* ACHIEVEMENTS SECTION */}
+              {activeSection === "achievements" && (() => {
+                const achievementsList = [
+                  {
+                    id: "creator_pro",
+                    title: "Creator Pro",
+                    description: "Create 5 or more rooms",
+                    rarity: "COMMON",
+                    icon: FolderGit,
+                    color: "#f59e0b",
+                    condition: (stats.totalCreated || 0) >= 5,
+                    current: stats.totalCreated || 0,
+                    target: 5,
+                    unit: "Rooms",
+                    category: "Development",
+                    xpReward: 150,
+                    tip: "To complete this achievement, use the 'Create Workspace Room' form in the Rooms tab and initialize 5 separate workspaces."
+                  },
+                  {
+                    id: "team_player",
+                    title: "Team Player",
+                    description: "Join and collaborate in 3 or more rooms",
+                    rarity: "RARE",
+                    icon: Users,
+                    color: "#fbbf24",
+                    condition: (stats.totalJoined || 0) >= 3,
+                    current: stats.totalJoined || 0,
+                    target: 3,
+                    unit: "Rooms",
+                    category: "Collaboration",
+                    xpReward: 120,
+                    tip: "Browse through active Live Rooms and join at least 3 distinct workspaces hosted by other developers."
+                  },
+                  {
+                    id: "script_master",
+                    title: "Script Master",
+                    description: "Execute compilation script 10 or more times",
+                    rarity: "COMMON",
+                    icon: TerminalSquare,
+                    color: "#f59e0b",
+                    condition: (stats.executions || 0) >= 10,
+                    current: stats.executions || 0,
+                    target: 10,
+                    unit: "Runs",
+                    category: "Activity",
+                    xpReward: 80,
+                    tip: "Open the code editor in any of your workspaces and press the compile/run button 10 times to test your scripts."
+                  },
+                  {
+                    id: "marathoner",
+                    title: "Code Marathoner",
+                    description: "Log 5 hours of active development time",
+                    rarity: "EPIC",
+                    icon: Clock,
+                    color: "#f59e0b",
+                    condition: (stats.codingHours || 0) >= 5,
+                    current: stats.codingHours || 0,
+                    target: 5,
+                    unit: "Hours",
+                    category: "Milestones",
+                    xpReward: 200,
+                    tip: "Spend a cumulative total of 5 hours active in the workspace code editor collaborating or compiling programs."
+                  },
+                  {
+                    id: "social_coder",
+                    title: "Social Coder",
+                    description: "Like or Bookmark 5 or more workspaces",
+                    rarity: "COMMON",
+                    icon: Heart,
+                    color: "#fbbf24",
+                    condition: (likedRooms.length + savedRooms.length) >= 5,
+                    current: likedRooms.length + savedRooms.length,
+                    target: 5,
+                    unit: "Spaces",
+                    category: "Social",
+                    xpReward: 50,
+                    tip: "Go to Live Rooms or other developers' shared spaces and like/bookmark at least 5 different workspaces."
+                  },
+                  {
+                    id: "polyglot",
+                    title: "Polyglot Developer",
+                    description: "Create workspaces in 3 different languages",
+                    rarity: "RARE",
+                    icon: Code,
+                    color: "#f59e0b",
+                    condition: new Set(historyRooms.filter(r => r && r.language).map(r => String(r.language).toLowerCase())).size >= 3,
+                    current: new Set(historyRooms.filter(r => r && r.language).map(r => String(r.language).toLowerCase())).size,
+                    target: 3,
+                    unit: "Languages",
+                    category: "Development",
+                    xpReward: 150,
+                    tip: "Launch workspaces choosing 3 different languages (e.g. JavaScript, Python, C++) when configuring room creation settings."
+                  },
+                  {
+                    id: "rising_star",
+                    title: "Rising Star",
+                    description: "Earn 100 or more developer points",
+                    rarity: "EPIC",
+                    icon: Sparkles,
+                    color: "#fbbf24",
+                    condition: (stats.totalPoints || 0) >= 100,
+                    current: stats.totalPoints || 0,
+                    target: 100,
+                    unit: "XP",
+                    category: "Milestones",
+                    xpReward: 100,
+                    tip: "Collect 100 XP points. Points are earned by coding, hosting collaborative sessions, and getting followers."
+                  },
+                  {
+                    id: "elite_architect",
+                    title: "Elite Architect",
+                    description: "Reach Antigravity Architect tier (400+ points)",
+                    rarity: "LEGENDARY",
+                    icon: Trophy,
+                    color: "#ffd700",
+                    condition: (stats.totalPoints || 0) >= 400,
+                    current: stats.totalPoints || 0,
+                    target: 400,
+                    unit: "XP",
+                    category: "Milestones",
+                    xpReward: 300,
+                    tip: "Gather 400 XP points to earn the most prestigious badge on CodeExpo, proving you are an elite engineering generalist."
+                  }
+                ];
+
+                const unlockedCount = achievementsList.filter(a => a.condition).length;
+                const totalCount = achievementsList.length;
+                const radius = 28;
+                const circumference = 2 * Math.PI * radius;
+                const strokeDashoffset = circumference * (1 - (unlockedCount / totalCount));
+
+                const filteredAchievements = achievementsList.filter(ach => {
+                  if (achievementFilter === "unlocked") return ach.condition;
+                  if (achievementFilter === "locked") return !ach.condition;
+                  return true;
+                });
+
+                const containerVariants = {
+                  hidden: { opacity: 0 },
+                  show: {
+                    opacity: 1,
+                    transition: {
+                      staggerChildren: 0.05
+                    }
+                  }
+                };
+
+                const itemVariants = {
+                  hidden: { opacity: 0, y: 15, scale: 0.96 },
+                  show: { opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 260, damping: 22 } }
+                };
+
+                return (
+                  <motion.div
+                    key="achievements"
+                    {...pageMotionProps}
+                    className="achievements-section-container mobile-subpage-slide"
+                  >
+                    <div className="mobile-subpage-back-header">
+                      <button
+                        type="button"
+                        className="mobile-rooms-back-btn"
+                        onClick={() => handleMobileBack("/dashboard/profile")}
+                      >
+                        <ArrowLeft size={16} />
+                        <span>Back</span>
+                      </button>
+                      <span className="mobile-rooms-detail-title">Badges &amp; Achievements</span>
+                    </div>
+                    {/* Upgraded Level & Career Dashboard Banner with Ranking Crest */}
+                    <div className="achievements-dashboard-header">
+                      <div className="achievements-dashboard-left">
+                        <RankingCrest
+                          points={stats.totalPoints || 0}
+                          tierName={rank.title}
+                          size={72}
+                        />
+                        <div className="rank-dashboard-details">
+                          <span className="rank-sub-title">Current Development Standing</span>
+                          <h2 className="rank-main-title">
+                            {rank.title}
+                          </h2>
+                          <div className="rank-progress-bar-container">
+                            <div className="rank-progress-bar-track">
+                              <div className="rank-progress-bar-fill" style={{ width: `${progressPercent}%` }} />
+                            </div>
+                            <div className="rank-progress-labels">
+                              <span><strong>{stats.totalPoints || 0}</strong> XP Total</span>
+                              <span>{rank.nextLimit === Infinity ? "Highest Tier Unlocked" : `${rank.nextLimit - (stats.totalPoints || 0)} XP to next level`}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="achievements-dashboard-right">
+                        <div className="achievements-circle-widget">
+                          <svg className="progress-ring" width="72" height="72">
+                            <circle className="progress-ring-circle-bg" stroke="var(--ce-border)" strokeWidth="3.5" fill="transparent" r={radius} cx="36" cy="36" />
+                            <circle
+                              className="progress-ring-circle"
+                              stroke="#f59e0b"
+                              strokeWidth="3.5"
+                              strokeDasharray={`${circumference}`}
+                              strokeDashoffset={`${strokeDashoffset}`}
+                              fill="transparent"
+                              r={radius}
+                              cx="36"
+                              cy="36"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                          <div className="circle-widget-text">
+                            <span className="unlocked-count"><strong>{unlockedCount}</strong></span>
+                            <span className="total-count">/ {totalCount}</span>
+                          </div>
+                        </div>
+                        <div className="achievements-widget-info">
+                          <h4>Badges Unlocked</h4>
+                          <p>{Math.round((unlockedCount / totalCount) * 100)}% completion of platform goals</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Achievements Filter Tabs & Category Legend */}
+                    <div className="achievements-filter-row">
+                      <div className="achievements-filter-tabs">
+                        <button
+                          className={`ach-filter-tab ${achievementFilter === "all" ? "active" : ""}`}
+                          onClick={() => setAchievementFilter("all")}
+                        >
+                          <span>All Badges</span>
+                          <span className="ach-filter-count">{achievementsList.length}</span>
+                        </button>
+                        <button
+                          className={`ach-filter-tab ${achievementFilter === "unlocked" ? "active" : ""}`}
+                          onClick={() => setAchievementFilter("unlocked")}
+                        >
+                          <span>Unlocked</span>
+                          <span className="ach-filter-count">{achievementsList.filter(a => a.condition).length}</span>
+                        </button>
+                        <button
+                          className={`ach-filter-tab ${achievementFilter === "locked" ? "active" : ""}`}
+                          onClick={() => setAchievementFilter("locked")}
+                        >
+                          <span>In Progress</span>
+                          <span className="ach-filter-count">{achievementsList.filter(a => !a.condition).length}</span>
+                        </button>
+                      </div>
+                      <div className="ach-category-legend">
+                        <span className="legend-item"><span className="legend-dot milestones" /> Milestones</span>
+                        <span className="legend-item"><span className="legend-dot development" /> Development</span>
+                        <span className="legend-item"><span className="legend-dot collaboration" /> Collaboration</span>
+                        <span className="legend-item"><span className="legend-dot social" /> Social</span>
+                        <span className="legend-item"><span className="legend-dot activity" /> Activity</span>
+                      </div>
+                    </div>
+
+                    {/* Achievements Staggered Grid List */}
+                    <motion.div
+                      variants={containerVariants}
+                      initial="hidden"
+                      animate="show"
+                      className="achievements-grid"
+                    >
+                      {filteredAchievements.map((ach) => {
+                        const progressVal = Math.min(100, Math.max(0, (ach.current / ach.target) * 100));
+                        const isExpanded = expandedAchievementId === ach.id;
+                        const categoryClass = ach && ach.category ? String(ach.category).toLowerCase() : "general";
+
+                        return (
+                          <motion.div
+                            variants={itemVariants}
+                            key={ach.id}
+                            onClick={() => setInspectingBadge({
+                              id: ach.id,
+                              title: ach.title,
+                              desc: ach.description,
+                              rarity: ach.rarity,
+                              condition: ach.condition,
+                              points: ach.xpReward,
+                              category: ach.category,
+                              progress: {
+                                current: ach.current,
+                                target: ach.target,
+                                unit: ach.unit
+                              }
+                            })}
+                            className={`achievement-card-detailed ${ach.condition ? "unlocked" : "locked"} rarity-${(ach.rarity || "common").toLowerCase()} cat-${categoryClass} ${isExpanded ? "expanded" : ""}`}
+                          >
+                            {/* Floating XP badge */}
+                            <div className="achievement-xp-badge">
+                              +{ach.xpReward} XP
+                            </div>
+
+                            <div className="achievement-card-main">
+                              {/* High-fidelity Vector Insignia Badge */}
+                              <div className="achievement-insignia-container">
+                                <BadgeInsignia
+                                  id={ach.id}
+                                  rarity={ach.rarity}
+                                  isUnlocked={ach.condition}
+                                  size={56}
+                                />
+                              </div>
+
+                              <div className="achievement-details-col">
+                                <div className="achievement-name-row">
+                                  <div className="achievement-title-group">
+                                    <div className="achievement-tags-row">
+                                      <span className={`achievement-category-pill ${categoryClass}`}>{ach.category}</span>
+                                      <span className={`badge-rarity-pill ${(ach.rarity || "common").toLowerCase()}`}>{ach.rarity}</span>
+                                    </div>
+                                    <h4 className="achievement-title">{ach.title}</h4>
+                                  </div>
+                                  {ach.condition ? (
+                                    <span className="status-pill unlocked">Unlocked</span>
+                                  ) : (
+                                    <span className="status-pill locked">Locked</span>
+                                  )}
+                                </div>
+                                <p className="achievement-desc">{ach.description}</p>
+
+                                <div className="achievement-progress-row">
+                                  <div className="achievement-progress-bar-track">
+                                    <div className="achievement-progress-bar-fill" style={{ width: `${progressVal}%` }} />
+                                  </div>
+                                  <span className="achievement-progress-text">
+                                    {ach.current} / {ach.target}
+                                  </span>
+                                </div>
+
+                                <div className="achievement-card-actions-row">
+                                  <button
+                                    type="button"
+                                    className="achievement-inspect-btn"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setInspectingBadge({
+                                        id: ach.id,
+                                        title: ach.title,
+                                        desc: ach.description,
+                                        rarity: ach.rarity,
+                                        condition: ach.condition,
+                                        points: ach.xpReward,
+                                        category: ach.category,
+                                        progress: {
+                                          current: ach.current,
+                                          target: ach.target,
+                                          unit: ach.unit
+                                        }
+                                      });
+                                    }}
+                                  >
+                                    Inspect Badge
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="achievement-tip-toggle-btn"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setExpandedAchievementId(isExpanded ? null : ach.id);
+                                    }}
+                                  >
+                                    {isExpanded ? "Hide Guide" : "How to Unlock"}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Expandable guide/tips */}
+                            <AnimatePresence>
+                              {isExpanded && (
+                                <motion.div
+                                  initial={{ height: 0, opacity: 0 }}
+                                  animate={{ height: "auto", opacity: 1 }}
+                                  exit={{ height: 0, opacity: 0 }}
+                                  transition={{ duration: 0.22, ease: "easeInOut" }}
+                                  className="achievement-expanded-guide"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <div className="guide-divider" />
+                                  <div className="guide-content">
+                                    <span className="guide-label">How to Unlock:</span>
+                                    <p className="guide-text">{ach.tip}</p>
+                                  </div>
+                                </motion.div>
+                              )}
+                            </AnimatePresence>
+                          </motion.div>
+                        );
+                      })}
+                    </motion.div>
+
+                    {/* Inspect Modal Dialog */}
+                    <BadgeInspectModal
+                      badge={inspectingBadge}
+                      isOpen={!!inspectingBadge}
+                      onClose={() => setInspectingBadge(null)}
+                    />
+                  </motion.div>
+                );
+              })()}
+
+              {/* ROOMS & ACTIONS SECTION */}
+              {activeSection === "rooms" && (
+                <motion.div
+                  key="rooms"
+                  {...pageMotionProps}
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className={`rooms-section-container ${mobileRoomsDetailOpen ? "mobile-detail-open" : ""} ${mobileRoomsNavDir ? `mobile-nav-${mobileRoomsNavDir}` : ""}`}>
+                    {/* Mobile Action Buttons (Visible only on Mobile < 768px) */}
+                    <div className="mobile-explore-actions-bar">
+                      <button
+                        type="button"
+                        className="mobile-action-trigger-btn create-btn"
+                        onClick={() => setShowMobileCreateModal(true)}
+                      >
+                        <Plus size={16} /> Create Room
+                      </button>
+                      <button
+                        type="button"
+                        className="mobile-action-trigger-btn join-btn"
+                        onClick={() => setShowMobileJoinModal(true)}
+                      >
+                        <LogIn size={16} /> Join Room
+                      </button>
+                    </div>
+
+                    {/* Mobile-only Full-Width Dashboard Button */}
+                    <button
+                      type="button"
+                      className="mobile-rooms-dashboard-banner"
+                      onClick={() => navigate("/dashboard/progress")}
+                    >
+                      <svg
+                        className="mobile-rooms-dashboard-wave"
+                        viewBox="0 0 320 90"
+                        preserveAspectRatio="none"
+                        aria-hidden="true"
+                      >
+                        <path
+                          d="M150,90 C185,55 215,65 245,32 C270,5 295,18 320,0 L320,90 Z"
+                          fill="url(#mobileDashWaveGrad)"
+                        />
+                        <defs>
+                          <linearGradient id="mobileDashWaveGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                            <stop offset="0%" stopColor="rgba(245, 158, 11, 0.04)" />
+                            <stop offset="60%" stopColor="rgba(245, 158, 11, 0.14)" />
+                            <stop offset="100%" stopColor="rgba(245, 158, 11, 0.28)" />
+                          </linearGradient>
+                        </defs>
+                      </svg>
+                      <span className="mobile-rooms-dashboard-left">
+                        <span className="mobile-rooms-dashboard-icon">
+                          <LayoutDashboard size={19} />
+                        </span>
+                        <span className="mobile-rooms-dashboard-text">
+                          <span className="mobile-rooms-dashboard-title">Dashboard</span>
+                          <span className="mobile-rooms-dashboard-sub">Overview, stats &amp; activity</span>
+                        </span>
+                      </span>
+                      <ChevronRight size={18} className="mobile-rooms-dashboard-chevron" />
+                    </button>
+
+                    <div className="rooms-split-layout">
+                      {/* Left Side: Actions (Desktop Inline Forms) */}
+                      <div className="rooms-actions-sidebar">
+                        {/* CREATE WORKSPACE */}
+                        <div className="action-form-card">
+                          <div className="form-card-header">
+                            <Plus size={18} className="form-icon" />
+                            <h3>Create Workspace Room</h3>
+                          </div>
+                          <form onSubmit={handleCreateRoom} className="compact-form">
+                            <div className="form-field">
+                              <label htmlFor="create-room-title-1">Workspace Title</label>
+                              <input
+                                id="create-room-title-1"
+                                type="text"
+                                placeholder="e.g. DSA Practice Prep"
+                                value={formData.title}
+                                onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                                required
+                                disabled={isCreatingRoom}
+                              />
+                            </div>
+
+                            <div className="form-field">
+                              <label htmlFor="create-room-lang-1">Language</label>
+                              <select
+                                id="create-room-lang-1"
+                                value={formData.language}
+                                onChange={(e) => setFormData({ ...formData, language: e.target.value })}
+                                disabled={isCreatingRoom}
+                              >
+                                <option value="javascript">JavaScript</option>
+                                <option value="python">Python</option>
+                                <option value="cpp">C++</option>
+                                <option value="java">Java</option>
+                                <option value="html">HTML, CSS & JavaScript</option>
+                              </select>
+                            </div>
+
+                            <div className="form-field">
+                              <label htmlFor="create-room-privacy-1">Privacy Type</label>
+                              <select
+                                id="create-room-privacy-1"
+                                value={formData.isPrivate}
+                                onChange={(e) => setFormData({ ...formData, isPrivate: e.target.value === "true" })}
+                                disabled={isCreatingRoom}
+                              >
+                                <option value="false">Public</option>
+                                <option value="true">Private (Requires Approval)</option>
+                              </select>
+                            </div>
+
+                            <button type="submit" className="form-submit-btn" style={{ marginTop: "6px" }} disabled={isCreatingRoom}>
+                              {isCreatingRoom && <span className="btn-spinner"></span>}
+                              {isCreatingRoom ? "Creating Workspace..." : "Create Room Workspace"}
+                            </button>
+                          </form>
+                        </div>
+
+                        {/* JOIN WORKSPACE */}
+                        <div className="action-form-card">
+                          <div className="form-card-header">
+                            <LogIn size={18} className="form-icon" />
+                            <h3>Join Room Workspace</h3>
+                          </div>
+                          <form onSubmit={handleJoinRoom} className="compact-form">
+                            <div className="form-field">
+                              <label>Workspace Room ID Code</label>
+                              <input
+                                type="text"
+                                placeholder="Enter room hash token"
+                                value={roomId}
+                                onChange={(e) => setRoomId(e.target.value)}
+                                required
+                              />
+                            </div>
+
+                            {recentJoinedCodes && recentJoinedCodes.length > 0 && (
+                              <div className="recent-rooms-history-container">
+                                <span className="recent-history-label">Recent Room IDs</span>
+                                <div className="recent-history-chips">
+                                  {recentJoinedCodes.map((code) => (
+                                    <button
+                                      key={code}
+                                      type="button"
+                                      className="recent-history-chip"
+                                      onClick={() => setRoomId(code)}
+                                      title={`Use recent ID: ${code}`}
+                                    >
+                                      {code}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            <button type="submit" className="form-submit-btn secondary" style={{ marginTop: "6px" }}>
+                              Join Workspace Session
+                            </button>
+                          </form>
+                        </div>
+                      </div>
+
+                      {/* MOBILE CREATE ROOM POPUP MODAL */}
+                      {showMobileCreateModal && createPortal(
+                        <div className="mobile-popup-overlay" onClick={() => setShowMobileCreateModal(false)}>
+                          <div className="mobile-popup-card glass-panel" onClick={(e) => e.stopPropagation()}>
+                            <div className="mobile-popup-header">
+                              <div className="mobile-popup-title-group">
+                                <span className="mobile-popup-icon-badge create">
+                                  <Plus size={16} />
+                                </span>
+                                <div>
+                                  <h3 style={{ margin: 0, fontSize: "0.98rem", color: "var(--ce-text-h)" }}>Create Workspace Room</h3>
+                                  <p className="mobile-popup-subtitle">Start a live collaborative session</p>
+                                </div>
+                              </div>
+                              <button type="button" className="mobile-popup-close" onClick={() => setShowMobileCreateModal(false)} aria-label="Close modal">
+                                <X size={16} />
+                              </button>
+                            </div>
+
+                            <form onSubmit={(e) => { handleCreateRoom(e); setShowMobileCreateModal(false); }} className="compact-form" style={{ marginTop: "14px" }}>
+                              <div className="form-field">
+                                <label htmlFor="create-room-title-2">Workspace Title</label>
+                                <input
+                                  id="create-room-title-2"
+                                  type="text"
+                                  placeholder="e.g. DSA Practice Prep"
+                                  value={formData.title}
+                                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                                  required
+                                  disabled={isCreatingRoom}
+                                />
+                              </div>
+
+                              <div className="form-field">
+                                <label htmlFor="create-room-lang-2">Language</label>
+                                <select
+                                  id="create-room-lang-2"
+                                  value={formData.language}
+                                  onChange={(e) => setFormData({ ...formData, language: e.target.value })}
+                                  disabled={isCreatingRoom}
+                                >
+                                  <option value="javascript">JavaScript</option>
+                                  <option value="python">Python</option>
+                                  <option value="cpp">C++</option>
+                                  <option value="java">Java</option>
+                                  <option value="html">HTML, CSS & JavaScript</option>
+                                </select>
+                              </div>
+
+                              <div className="form-field">
+                                <label htmlFor="create-room-privacy-2">Privacy Type</label>
+                                <select
+                                  id="create-room-privacy-2"
+                                  value={formData.isPrivate}
+                                  onChange={(e) => setFormData({ ...formData, isPrivate: e.target.value === "true" })}
+                                  disabled={isCreatingRoom}
+                                >
+                                  <option value="false">Public</option>
+                                  <option value="true">Private (Requires Approval)</option>
+                                </select>
+                              </div>
+
+                              <button type="submit" className="form-submit-btn" style={{ marginTop: "6px", width: "100%" }} disabled={isCreatingRoom}>
+                                {isCreatingRoom && <span className="btn-spinner"></span>}
+                                {isCreatingRoom ? "Creating Workspace..." : "Create Room Workspace"}
+                              </button>
+                            </form>
+                          </div>
+                        </div>,
+                        document.body
+                      )}
+
+                      {/* MOBILE JOIN ROOM POPUP MODAL */}
+                      {showMobileJoinModal && createPortal(
+                        <div className="mobile-popup-overlay" onClick={() => setShowMobileJoinModal(false)}>
+                          <div className="mobile-popup-card glass-panel" onClick={(e) => e.stopPropagation()}>
+                            <div className="mobile-popup-header">
+                              <div className="mobile-popup-title-group">
+                                <span className="mobile-popup-icon-badge join">
+                                  <LogIn size={16} />
+                                </span>
+                                <div>
+                                  <h3 style={{ margin: 0, fontSize: "0.98rem", color: "var(--ce-text-h)" }}>Join Room Workspace</h3>
+                                  <p className="mobile-popup-subtitle">Enter an existing room ID code</p>
+                                </div>
+                              </div>
+                              <button type="button" className="mobile-popup-close" onClick={() => setShowMobileJoinModal(false)} aria-label="Close modal">
+                                <X size={16} />
+                              </button>
+                            </div>
+
+                            <form onSubmit={(e) => { handleJoinRoom(e); setShowMobileJoinModal(false); }} className="compact-form" style={{ marginTop: "14px" }}>
+                              <div className="form-field">
+                                <label>Workspace Room ID Code</label>
+                                <input
+                                  type="text"
+                                  placeholder="Enter room hash token"
+                                  value={roomId}
+                                  onChange={(e) => setRoomId(e.target.value)}
+                                  required
+                                />
+                              </div>
+
+                              <button type="submit" className="form-submit-btn secondary" style={{ marginTop: "6px", width: "100%" }}>
+                                Join Workspace Session
+                              </button>
+                            </form>
+                          </div>
+                        </div>,
+                        document.body
+                      )}
+
+                      {/* Right Side: Explorer tabs */}
+                      <div className={`rooms-explorer-content ${mobileRoomsDetailOpen ? "mobile-detail-open" : ""}`}>
+                        {/* Mobile-only Back Header when viewing a category */}
+                        <div className="mobile-rooms-detail-header">
+                          <button
+                            type="button"
+                            className="mobile-rooms-back-btn"
+                            onClick={closeMobileRoomsDetail}
+                          >
+                            <ArrowLeft size={16} />
+                            <span>Back</span>
+                          </button>
+                          <span className="mobile-rooms-detail-title">
+                            {roomsTab === "public"
+                              ? `Explore Public (${publicRooms.length})`
+                              : roomsTab === "myrooms"
+                                ? `My Rooms (${historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length})`
+                                : roomsTab === "requests"
+                                  ? `My Requests (${mySentRequests.length})`
+                                  : `Room History (${historyRooms.length})`}
+                          </span>
+                        </div>
+
+                        {/* Segmented Pill Switcher with Round Sliding Background & Tab Actions */}
+                        <div className="ce-pill-switcher-container" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "16px", flexWrap: "wrap", marginBottom: "20px" }}>
+                          <div className="ce-pill-switcher" style={{ maxWidth: "780px", flexShrink: 0 }}>
+                            <div
+                              className="ce-pill-bg-slide"
+                              style={{
+                                width: "calc(25% - 2px)",
+                                transform: `translateX(${(roomsTab === "public" ? 0 : roomsTab === "myrooms" ? 1 : roomsTab === "requests" ? 2 : 3) * 100}%)`
+                              }}
+                            />
+                            <button
+                              type="button"
+                              className={`ce-pill-btn ${roomsTab === "public" ? "active" : ""}`}
+                              onClick={() => {
+                                setRoomsTab("public");
+                                setMobileRoomsNavDir("forward");
+                                setMobileRoomsDetailOpen(true);
+                              }}
+                            >
+                              <Code size={20} className="mobile-room-tile-icon" />
+                              <span className="mobile-room-tile-label">
+                                Explore Public <span className="mobile-room-tile-count">({publicRooms.length})</span>
+                              </span>
+                              <ChevronRight size={16} className="mobile-room-tile-chevron" />
+                            </button>
+                            <button
+                              type="button"
+                              className={`ce-pill-btn ${roomsTab === "myrooms" ? "active" : ""}`}
+                              onClick={() => {
+                                setRoomsTab("myrooms");
+                                setMobileRoomsNavDir("forward");
+                                setMobileRoomsDetailOpen(true);
+                              }}
+                            >
+                              <Users size={20} className="mobile-room-tile-icon" />
+                              <span className="mobile-room-tile-label">
+                                My Rooms <span className="mobile-room-tile-count">({historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length})</span>
+                              </span>
+                              <ChevronRight size={16} className="mobile-room-tile-chevron" />
+                            </button>
+                            <button
+                              type="button"
+                              className={`ce-pill-btn ${roomsTab === "requests" ? "active" : ""}`}
+                              onClick={() => {
+                                setRoomsTab("requests");
+                                setMobileRoomsNavDir("forward");
+                                setMobileRoomsDetailOpen(true);
+                              }}
+                            >
+                              <UserPlus size={20} className="mobile-room-tile-icon" />
+                              <span className="mobile-room-tile-label">
+                                My Requests <span className="mobile-room-tile-count">({mySentRequests.length})</span>
+                              </span>
+                              <ChevronRight size={16} className="mobile-room-tile-chevron" />
+                            </button>
+                            <button
+                              type="button"
+                              className={`ce-pill-btn ${roomsTab === "history" ? "active" : ""}`}
+                              onClick={() => {
+                                setRoomsTab("history");
+                                setMobileRoomsNavDir("forward");
+                                setMobileRoomsDetailOpen(true);
+                              }}
+                            >
+                              <HistoryIcon size={20} className="mobile-room-tile-icon" />
+                              <span className="mobile-room-tile-label">
+                                Room History <span className="mobile-room-tile-count">({historyRooms.length})</span>
+                              </span>
+                              <ChevronRight size={16} className="mobile-room-tile-chevron" />
+                            </button>
+                          </div>
+
+                          {/* Mobile-only Live Rooms & Requests Quick Row */}
+                          <div className="mobile-rooms-bottom-quick-row">
+                            <button
+                              type="button"
+                              className="mobile-quick-tile-btn live-btn"
+                              onClick={() => navigate("/dashboard/live-rooms")}
+                            >
+                              <Radio size={18} className="mobile-quick-tile-icon" />
+                              <span className="mobile-quick-tile-label">Live Rooms</span>
+                              <ChevronRight size={16} className="mobile-quick-tile-chevron" />
+                            </button>
+                            <button
+                              type="button"
+                              className="mobile-quick-tile-btn requests-btn"
+                              onClick={() => navigate("/dashboard/room-requests")}
+                            >
+                              <GitPullRequest size={18} className="mobile-quick-tile-icon" />
+                              <span className="mobile-quick-tile-label">Requests</span>
+                              <ChevronRight size={16} className="mobile-quick-tile-chevron" />
+                            </button>
+                          </div>
+
+                          {/* Mobile-only Task Planner & MyVerse Dual Row */}
+                          <div className="mobile-rooms-bottom-dual-row">
+                            <button
+                              type="button"
+                              className="mobile-rooms-planner-banner"
+                              onClick={() => navigate("/dashboard/planner")}
+                            >
+                              <svg
+                                className="mobile-rooms-planner-bg-art"
+                                viewBox="0 0 120 90"
+                                fill="none"
+                                aria-hidden="true"
+                              >
+                                <rect x="18" y="10" width="54" height="70" rx="6" stroke="currentColor" strokeWidth="2.5" />
+                                <line x1="28" y1="10" x2="28" y2="80" stroke="currentColor" strokeWidth="2" />
+                                <line x1="35" y1="26" x2="62" y2="26" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="35" y1="38" x2="62" y2="38" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="35" y1="50" x2="56" y2="50" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                                <line x1="35" y1="62" x2="52" y2="62" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                                <path d="M88 18 L102 32 L68 66 L52 68 L54 52 Z" stroke="#f59e0b" strokeWidth="2.5" strokeLinejoin="round" fill="rgba(245, 158, 11, 0.18)" />
+                                <line x1="81" y1="25" x2="95" y2="39" stroke="#f59e0b" strokeWidth="2" />
+                              </svg>
+                              <span className="mobile-rooms-dual-top">
+                                <span className="mobile-rooms-planner-icon">
+                                  <NotebookPen size={22} />
+                                </span>
+                                <ChevronRight size={20} className="mobile-rooms-planner-chevron" />
+                              </span>
+                              <span className="mobile-rooms-planner-text">
+                                <span className="mobile-rooms-planner-title">Task Planner</span>
+                                <span className="mobile-rooms-planner-sub">Notes &amp; daily tasks</span>
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="mobile-rooms-myverse-banner"
+                              onClick={() => navigate("/dashboard/cp")}
+                            >
+                              <svg
+                                className="mobile-rooms-myverse-bg-art"
+                                viewBox="0 0 120 90"
+                                fill="none"
+                                aria-hidden="true"
+                              >
+                                <path d="M44 24 L22 45 L44 66" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+                                <path d="M76 24 L98 45 L76 66" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+                                <line x1="66" y1="18" x2="54" y2="72" stroke="#818cf8" strokeWidth="3" strokeLinecap="round" />
+                              </svg>
+                              <span className="mobile-rooms-dual-top">
+                                <span className="mobile-rooms-myverse-icon">
+                                  <SquareCode size={22} />
+                                </span>
+                                <ChevronRight size={20} className="mobile-rooms-myverse-chevron" />
+                              </span>
+                              <span className="mobile-rooms-myverse-text">
+                                <span className="mobile-rooms-myverse-title">MyVerse</span>
+                                <span className="mobile-rooms-myverse-sub">CP &amp; Workspace</span>
+                              </span>
+                            </button>
+                          </div>
+
+                          {/* Dynamic Tab Controls (Search / Filters) aligned on the right */}
+                          <div className="tab-level-controls" style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                            {roomsTab === "public" && publicRooms.length > 0 && (
+                              <div className="section-search-container" style={{ margin: 0 }}>
+                                <Search size={13} className="section-search-icon" />
+                                <input
+                                  type="text"
+                                  placeholder="Search public rooms..."
+                                  value={publicRoomsSearch}
+                                  onChange={(e) => setPublicRoomsSearch(e.target.value)}
+                                  className="section-search-input"
+                                  style={{ outline: "none", boxShadow: "none" }}
+                                />
+                              </div>
+                            )}
+
+                            {roomsTab === "myrooms" && historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length > 0 && (
+                              <div className="section-search-container" style={{ margin: 0 }}>
+                                <Search size={13} className="section-search-icon" />
+                                <input
+                                  type="text"
+                                  placeholder="Search your workspaces..."
+                                  value={myRoomsTabSearch}
+                                  onChange={(e) => setMyRoomsTabSearch(e.target.value)}
+                                  className="section-search-input"
+                                  style={{ outline: "none", boxShadow: "none" }}
+                                />
+                              </div>
+                            )}
+
+                            {roomsTab === "history" && historyRooms.length > 0 && (
+                              <div className="history-table-controls" style={{ margin: 0, background: "none", border: "none", padding: 0, display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                                <div className="search-bar-container" style={{ margin: 0 }}>
+                                  <Search size={14} className="control-search-icon" />
+                                  <input
+                                    type="text"
+                                    placeholder="Search room name or ID..."
+                                    value={historySearch}
+                                    onChange={(e) => setHistorySearch(e.target.value)}
+                                    aria-label="Search history room name or ID"
+                                  />
+                                </div>
+
+                                <select
+                                  value={historyFilterLang}
+                                  onChange={(e) => setHistoryFilterLang(e.target.value)}
+                                  style={{ background: activeTheme === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.05)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", padding: "6px 12px", borderRadius: "6px", fontSize: "0.8rem", cursor: "pointer", height: "36px" }}
+                                  aria-label="Filter history list by language"
+                                >
+                                  <option value="all">All Languages</option>
+                                  <option value="javascript">JavaScript</option>
+                                  <option value="python">Python</option>
+                                  <option value="cpp">C++</option>
+                                  <option value="java">Java</option>
+                                  <option value="html">HTML/CSS/JS</option>
+                                </select>
+
+                                <select
+                                  value={historySortBy}
+                                  onChange={(e) => setHistorySortBy(e.target.value)}
+                                  style={{ background: activeTheme === "light" ? "rgba(0,0,0,0.04)" : "rgba(255,255,255,0.05)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", padding: "6px 12px", borderRadius: "6px", fontSize: "0.8rem", cursor: "pointer", height: "36px" }}
+                                  aria-label="Sort history items"
+                                >
+                                  <option value="recent">Sort by: Recent</option>
+                                  <option value="name">Sort by: Name</option>
+                                  <option value="created">Sort by: Date Created</option>
+                                </select>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {roomsTab === "public" && (
+                          <div className="rooms-explorer-tab-content-wrapper" style={{ marginTop: "8px" }}>
+
+                            {isFetchingData ? (
+                              <div className="modal-loader-container" style={{ minHeight: "200px" }}>
+                                <div className="modal-roller-spinner">
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                </div>
+                                <p style={{ color: "var(--ce-text-muted)", fontSize: "0.88rem" }}>Loading public workspaces...</p>
+                              </div>
+                            ) : publicRooms.length === 0 ? (
+                              <div className="empty-state-card">
+                                <Globe size={18} className="empty-state-icon" />
+                                <p>No public workspaces found. Be the first to create one!</p>
+                              </div>
+                            ) : (() => {
+                              const filteredPublic = publicRooms.filter(room => {
+                                const term = String(publicRoomsSearch || "").toLowerCase();
+                                return (room?.title || "").toLowerCase().includes(term) || (room?.roomId || "").toLowerCase().includes(term);
+                              });
+
+                              if (filteredPublic.length === 0) {
+                                return (
+                                  <div className="empty-state-card">
+                                    <Search size={18} className="empty-state-icon" />
+                                    <p>No public rooms match "{publicRoomsSearch}".</p>
+                                  </div>
+                                );
+                              }
+
+                              return (
+                                <div className="public-rooms-scroll-wrapper">
+                                  <div className="rooms-grid-explore">
+                                    {filteredPublic
+                                      .slice(0, showAllPublicRooms ? undefined : 6)
+                                      .map(room => renderRoomCard(room))}
+                                  </div>
+                                  {filteredPublic.length > 6 && (
+                                    <div style={{ display: "flex", justifyContent: "center", width: "100%", marginTop: "16px" }}>
+                                      <button
+                                        onClick={() => setShowAllPublicRooms(!showAllPublicRooms)}
+                                        className="split-column-toggle-btn"
+                                        style={{ margin: "0 auto" }}
+                                      >
+                                        <span>{showAllPublicRooms ? "Show Less" : "Show All"}</span>
+                                        <ChevronDown size={14} style={{ transform: showAllPublicRooms ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
+
+                        {roomsTab === "myrooms" && (
+                          <div className="rooms-explorer-tab-content-wrapper" style={{ marginTop: "8px" }}>
+
+                            {isFetchingData ? (
+                              <div className="modal-loader-container" style={{ minHeight: "200px" }}>
+                                <div className="modal-roller-spinner">
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                </div>
+                                <p style={{ color: "var(--ce-text-muted)", fontSize: "0.88rem" }}>Loading owned workspaces...</p>
+                              </div>
+                            ) : (() => {
+                              const ownedRooms = historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id);
+
+                              if (ownedRooms.length === 0) {
+                                return (
+                                  <div className="empty-state-card">
+                                    <FolderGit size={18} className="empty-state-icon" />
+                                    <p>No owned workspaces found. Create a room on the left to begin!</p>
+                                  </div>
+                                );
+                              }
+
+                              const filteredOwned = ownedRooms.filter(room => {
+                                const term = String(myRoomsTabSearch || "").toLowerCase();
+                                return (room?.title || "").toLowerCase().includes(term) || (room?.roomId || "").toLowerCase().includes(term);
+                              });
+
+                              if (filteredOwned.length === 0) {
+                                return (
+                                  <div className="empty-state-card">
+                                    <Search size={18} className="empty-state-icon" />
+                                    <p>No owned rooms match "{myRoomsTabSearch}".</p>
+                                  </div>
+                                );
+                              }
+
+                              // Split into Active and Offline owned rooms
+                              const activeOwnedTab = filteredOwned.filter(room => {
+                                const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
+                                return roomFromLive && (roomFromLive.activeUsersCount || 0) > 0;
+                              });
+
+                              const offlineOwnedTab = filteredOwned.filter(room => {
+                                const roomFromLive = liveRooms.find(lr => lr.roomId === room.roomId);
+                                return !roomFromLive || (roomFromLive.activeUsersCount || 0) === 0;
+                              });
+
+                              return (
+                                <div className="dashboard-split-layout">
+                                  {/* ACTIVE OWNED ROOMS COLUMN */}
+                                  <div className="split-column">
+                                    <h4 className="split-column-title">
+                                      <span className="live-indicator-dot" />
+                                      Active Rooms ({activeOwnedTab.length})
+                                    </h4>
+                                    {activeOwnedTab.length === 0 ? (
+                                      <div className="empty-state-card compact">
+                                        <p>No active rooms match your search.</p>
+                                      </div>
+                                    ) : (
+                                      <div className="split-column-cards-list">
+                                        {activeOwnedTab
+                                          .slice(0, showAllActiveMyRoomsTab ? undefined : 3)
+                                          .map(room => {
+                                            // Match current dynamic count/users from liveRooms if online
+                                            const liveRoomObj = liveRooms.find(lr => lr.roomId === room.roomId);
+                                            return renderRoomCard(liveRoomObj || room);
+                                          })}
+                                      </div>
+                                    )}
+                                    {activeOwnedTab.length > 3 && (
+                                      <button
+                                        onClick={() => setShowAllActiveMyRoomsTab(!showAllActiveMyRoomsTab)}
+                                        className="split-column-toggle-btn"
+                                        style={{ marginTop: "12px" }}
+                                      >
+                                        <span>{showAllActiveMyRoomsTab ? "Show Less" : "Show All"}</span>
+                                        <ChevronDown size={14} style={{ transform: showAllActiveMyRoomsTab ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
+                                      </button>
+                                    )}
+                                  </div>
+
+                                  {/* OFFLINE OWNED ROOMS COLUMN */}
+                                  <div className="split-column">
+                                    <h4 className="split-column-title">
+                                      <span className="offline-indicator-dot" />
+                                      Offline Rooms ({offlineOwnedTab.length})
+                                    </h4>
+                                    {offlineOwnedTab.length === 0 ? (
+                                      <div className="empty-state-card compact">
+                                        <p>No offline rooms match your search.</p>
+                                      </div>
+                                    ) : (
+                                      <div className="split-column-cards-list">
+                                        {offlineOwnedTab
+                                          .slice(0, showAllOfflineMyRoomsTab ? undefined : 3)
+                                          .map(room => renderRoomCard(room))}
+                                      </div>
+                                    )}
+                                    {offlineOwnedTab.length > 3 && (
+                                      <button
+                                        onClick={() => setShowAllOfflineMyRoomsTab(!showAllOfflineMyRoomsTab)}
+                                        className="split-column-toggle-btn"
+                                        style={{ marginTop: "12px" }}
+                                      >
+                                        <span>{showAllOfflineMyRoomsTab ? "Show Less" : "Show All"}</span>
+                                        <ChevronDown size={14} style={{ transform: showAllOfflineMyRoomsTab ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                          </div>
+                        )}
+
+                        {roomsTab === "requests" && (
+                          <div className="rooms-explorer-tab-content-wrapper" style={{ marginTop: "8px" }}>
+
+                            {isFetchingData ? (
+                              <div className="modal-loader-container" style={{ minHeight: "200px" }}>
+                                <div className="modal-roller-spinner">
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                </div>
+                                <p style={{ color: "var(--ce-text-muted)", fontSize: "0.88rem" }}>Loading requests...</p>
+                              </div>
+                            ) : mySentRequests.length === 0 ? (
+                              <div className="empty-state-card">
+                                <TerminalSquare size={18} className="empty-state-icon" />
+                                <p>You haven't requested to join any private rooms yet.</p>
+                              </div>
+                            ) : (
+                              <div className="rooms-requests-list-container" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                                {mySentRequests.map((req) => (
+                                  <div
+                                    key={req.roomId}
+                                    className="social-activity-card"
+                                    style={{
+                                      padding: "16px",
+                                      background: activeTheme === "light" ? "var(--ce-surface-card)" : "rgba(255, 255, 255, 0.02)",
+                                      border: "1px solid var(--ce-border)",
+                                      borderRadius: "8px",
+                                      display: "flex",
+                                      justifyContent: "space-between",
+                                      alignItems: "center",
+                                      flexWrap: "wrap",
+                                      gap: "16px"
+                                    }}
+                                  >
+                                    <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                        <span className="room-title-text" style={{ fontSize: "0.95rem", fontWeight: "700", color: "var(--ce-text)" }}>
+                                          {req.title}
+                                        </span>
+                                        <span className="lang-badge" style={{ fontSize: "0.65rem", padding: "2px 6px", background: activeTheme === "light" ? "rgba(0, 0, 0, 0.05)" : "rgba(255, 255, 255, 0.05)", borderRadius: "4px", textTransform: "uppercase", color: "var(--ce-text-muted)" }}>
+                                          {req.language}
+                                        </span>
+                                      </div>
+                                      <span style={{ fontSize: "0.78rem", color: "var(--ce-text-muted)" }}>
+                                        Created by <strong>{req.createdBy?.username || "Owner"}</strong> ({req.createdBy?.email})
+                                      </span>
+                                      <span style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)" }}>
+                                        Requested on {new Date(req.updatedAt || req.createdAt).toLocaleDateString()}
+                                      </span>
+                                    </div>
+
+                                    <div style={{ display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap" }}>
+                                      {req.status === "pending" && (
+                                        <span style={{ fontSize: "0.75rem", fontWeight: "600", padding: "4px 10px", background: "rgba(245, 158, 11, 0.1)", color: "#f59e0b", border: "1px solid rgba(245, 158, 11, 0.2)", borderRadius: "12px" }}>
+                                          Pending Approval
+                                        </span>
+                                      )}
+                                      {req.status === "rejected" && (
+                                        <span style={{ fontSize: "0.75rem", fontWeight: "600", padding: "4px 10px", background: "rgba(239, 68, 68, 0.1)", color: "#ef4444", border: "1px solid rgba(239, 68, 68, 0.2)", borderRadius: "12px" }}>
+                                          Request Rejected
+                                        </span>
+                                      )}
+                                      {req.status === "accepted" && (
+                                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                                          <span style={{ fontSize: "0.75rem", fontWeight: "600", padding: "4px 10px", background: "rgba(16, 185, 129, 0.1)", color: "#10b981", border: "1px solid rgba(16, 185, 129, 0.2)", borderRadius: "12px" }}>
+                                            Request Accepted
+                                          </span>
+                                          <button
+                                            onClick={() => handleJoinRoomDirect(req.roomId)}
+                                            className="ce-btn-primary"
+                                            style={{
+                                              padding: "6px 16px",
+                                              fontSize: "0.78rem",
+                                              fontWeight: "700",
+                                              background: "var(--ce-primary)",
+                                              color: "#000000",
+                                              border: "none",
+                                              borderRadius: "6px",
+                                              cursor: "pointer",
+                                              boxShadow: "0 2px 8px rgba(245, 158, 11, 0.35)"
+                                            }}
+                                          >
+                                            Join Workspace
+                                          </button>
+                                        </div>
+                                      )}
+                                    </div>
                                   </div>
                                 ))}
                               </div>
                             )}
                           </div>
+                        )}
+
+                        {roomsTab === "history" && (
+                          <div className="rooms-explorer-tab-content-wrapper" style={{ marginTop: "8px" }}>
+
+                            {isFetchingData ? (
+                              <div className="modal-loader-container" style={{ minHeight: "200px" }}>
+                                <div className="modal-roller-spinner">
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                  <div></div>
+                                </div>
+                                <p style={{ color: "var(--ce-text-muted)", fontSize: "0.88rem" }}>Loading workspace history...</p>
+                              </div>
+                            ) : (
+                              <div className="history-table-wrapper" style={{ overflowX: "auto", background: activeTheme === "light" ? "var(--ce-surface-card)" : "rgba(255,255,255,0.01)", border: "1px solid var(--ce-border)", borderRadius: "12px" }}>
+                                <table className="history-data-table" style={{ width: "100%", borderCollapse: "collapse" }}>
+                                  <thead>
+                                    <tr style={{ borderBottom: "1px solid var(--ce-border)", background: "rgba(255,255,255,0.02)" }}>
+                                      <th style={{ padding: "14px 16px", textAlign: "left", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Room Workspace</th>
+                                      <th style={{ padding: "14px 16px", textAlign: "left", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Language</th>
+                                      <th style={{ padding: "14px 16px", textAlign: "left", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Participants</th>
+                                      <th style={{ padding: "14px 16px", textAlign: "left", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Owner</th>
+                                      <th style={{ padding: "14px 16px", textAlign: "left", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Last Activity</th>
+                                      <th style={{ padding: "14px 16px", textAlign: "right", fontSize: "0.8rem", fontWeight: "600", color: "var(--ce-text-muted)" }}>Action</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {filteredHistory.length === 0 ? (
+                                      <tr>
+                                        <td colSpan="6" style={{ padding: "32px", textAlign: "center", color: "var(--ce-text-muted)", fontSize: "0.85rem" }}>No rooms match your filter.</td>
+                                      </tr>
+                                    ) : (
+                                      filteredHistory.map(room => {
+                                        const isOwner = room.createdBy?._id === user?.id || room.createdBy === user?.id || room.createdBy?._id === user?._id || room.createdBy === user?._id;
+                                        return (
+                                          <tr key={room.roomId} style={{ borderBottom: "1px solid var(--ce-border)", transition: "background 0.2s" }} className="table-row-hover">
+                                            <td style={{ padding: "14px 16px" }}>
+                                              <div className="room-table-item">
+                                                <div className="room-table-icon-badge" title="Workspace Room">
+                                                  <TerminalSquare size={14} strokeWidth={2} />
+                                                </div>
+                                                <div className="room-table-info">
+                                                  <div className="table-room-title">{room.title}</div>
+                                                  <div className="table-room-id">{room.roomId}</div>
+                                                </div>
+                                              </div>
+                                            </td>
+                                            <td style={{ padding: "14px 16px" }}>
+                                              <span style={{ fontSize: "0.7rem", padding: "2px 6px", background: "rgba(255,255,255,0.05)", borderRadius: "4px", textTransform: "uppercase", fontWeight: "600", color: "var(--ce-text-muted)" }}>{room.language?.toUpperCase()}</span>
+                                            </td>
+                                            <td style={{ padding: "14px 16px" }}>
+                                              <span style={{ fontSize: "0.8rem", color: "var(--ce-text)" }}>{room.participants?.length || 1} online</span>
+                                            </td>
+                                            <td style={{ padding: "14px 16px" }}>
+                                              <span style={{ fontSize: "0.8rem", color: "var(--ce-text)" }}>{isOwner ? "You" : room.createdBy?.username || "Collaborator"}</span>
+                                            </td>
+                                            <td style={{ padding: "14px 16px" }}>
+                                              <span style={{ fontSize: "0.78rem", color: "var(--ce-text-muted)" }}>{new Date(room.updatedAt).toLocaleDateString()}</span>
+                                            </td>
+                                            <td style={{ padding: "14px 16px", textAlign: "right" }}>
+                                              <div className="history-card-actions">
+                                                <button
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setSelectedRoomDetails(room);
+                                                  }}
+                                                  className="details-btn-new"
+                                                >
+                                                  Details
+                                                </button>
+                                                <button
+                                                  onClick={() => handleJoinRoomDirect(room.roomId)}
+                                                  className="ce-btn-primary"
+                                                  style={{
+                                                    padding: "6px 16px",
+                                                    fontSize: "0.78rem",
+                                                    fontWeight: "700",
+                                                    background: "var(--ce-primary)",
+                                                    color: "#000000",
+                                                    border: "none",
+                                                    borderRadius: "6px",
+                                                    cursor: "pointer",
+                                                    boxShadow: "0 2px 8px rgba(245, 158, 11, 0.35)"
+                                                  }}
+                                                >
+                                                  Resume
+                                                </button>
+                                              </div>
+                                            </td>
+                                          </tr>
+                                        );
+                                      })
+                                    )}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* ROOM HISTORY SECTION */}
+              {activeSection === "history" && (
+                <motion.div
+                  key="history"
+                  {...pageMotionProps}
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className="history-section-container">
+                    <div className="history-table-controls">
+                      <div className="search-bar-container">
+                        <Search size={14} className="control-search-icon" />
+                        <input
+                          type="text"
+                          placeholder="Search rooms..."
+                          value={historySearch}
+                          onChange={(e) => setHistorySearch(e.target.value)}
+                          aria-label="Search workspace rooms history"
+                        />
+                      </div>
+
+                      <div className="filter-controls">
+                        <SlidersHorizontal size={14} />
+                        <select value={historyFilterLang} onChange={(e) => setHistoryFilterLang(e.target.value)} aria-label="Filter history list by language">
+                          <option value="all">All Languages</option>
+                          <option value="javascript">JavaScript</option>
+                          <option value="python">Python</option>
+                          <option value="cpp">C++</option>
+                          <option value="java">Java</option>
+                          <option value="html">HTML/CSS/JS</option>
+                        </select>
+
+                        <select value={historySortBy} onChange={(e) => setHistorySortBy(e.target.value)} aria-label="Sort history list items">
+                          <option value="recent">Sort by: Recent</option>
+                          <option value="name">Sort by: Name</option>
+                          <option value="created">Sort by: Date Created</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="history-table-wrapper">
+                      <table className="history-data-table">
+                        <thead>
+                          <tr>
+                            <th>Room Workspace</th>
+                            <th>Language</th>
+                            <th>Participants</th>
+                            <th>Owner</th>
+                            <th>Last Activity</th>
+                            <th className="text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredHistory.length === 0 ? (
+                            <tr>
+                              <td colSpan="6" style={{ textAlign: "center", color: "var(--ce-text-muted)" }}>No rooms match your filter.</td>
+                            </tr>
+                          ) : (
+                            filteredHistory.map(room => {
+                              const isOwner = room.createdBy?._id === user?.id || room.createdBy === user?.id;
+                              return (
+                                <tr key={room.roomId}>
+                                  <td>
+                                    <div className="room-table-item">
+                                      <div className="room-table-icon-badge" title="Workspace Room">
+                                        <TerminalSquare size={14} strokeWidth={2} />
+                                      </div>
+                                      <div className="room-table-info">
+                                        <div className="table-room-title">{room.title}</div>
+                                        <div className="table-room-id">{room.roomId}</div>
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span className="lang-badge-small">{room.language?.toUpperCase()}</span>
+                                  </td>
+                                  <td>
+                                    <span className="participants-count">{room.participants?.length || 1} online</span>
+                                  </td>
+                                  <td>
+                                    <span className="participants-count">{isOwner ? "You" : room.createdBy?.username || "Collaborator"}</span>
+                                  </td>
+                                  <td>
+                                    {new Date(room.updatedAt).toLocaleDateString()}
+                                  </td>
+                                  <td className="text-right">
+                                    <div className="history-card-actions">
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setSelectedRoomDetails(room);
+                                        }}
+                                        className="details-btn-new"
+                                      >
+                                        Details
+                                      </button>
+                                      <button
+                                        onClick={() => handleJoinRoomDirect(room.roomId)}
+                                        className="history-resume-btn"
+                                      >
+                                        Resume
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* WHITEBOARDS TAB SECTION */}
+              {activeSection === "whiteboards" && (
+                <motion.div
+                  key="whiteboards"
+                  {...pageMotionProps}
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className="history-section-container">
+                    <div className="section-header" style={{ marginBottom: "16px" }}>
+                      <Palette size={16} className="brand-logo" />
+                      <h3 className="section-title">Collaborative Whiteboards</h3>
+                    </div>
+                    <p style={{ fontSize: "0.78rem", color: "var(--ce-text-muted)", marginBottom: "16px" }}>
+                      Click any workspace below to open directly into collaborative whiteboard canvas mode.
+                    </p>
+                    <div className="whiteboards-list">
+                      {historyRooms.length === 0 ? (
+                        <div className="empty-state-card">
+                          <p>No active workspaces found. Create a room first to access the whiteboard canvas.</p>
+                        </div>
+                      ) : (
+                        historyRooms.map(room => (
+                          <div key={room.roomId} className="whiteboard-item">
+                            <div className="whiteboard-item-left">
+                              <Palette size={16} style={{ color: "var(--ce-primary)" }} />
+                              <div>
+                                <div className="wb-title">{room.title} Whiteboard Canvas</div>
+                                <div className="wb-desc">Associated Room ID: {room.roomId} • {room.language}</div>
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => triggerGateAndNavigate(room.roomId)}
+                              onMouseEnter={prefetchEditor}
+                              className="history-resume-btn"
+                            >
+                              Open Canvas
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* DIRECT MESSAGES SECTION */}
+              {activeSection === "messages" && (
+                <motion.div
+                  key="messages"
+                  {...pageMotionProps}
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <DirectMessages
+                    preselectedUser={preselectedChatPartner}
+                    onChatLoaded={() => setPreselectedChatPartner(null)}
+                    onViewProfile={handleViewUserProfile}
+                    addToast={addToast}
+                  />
+                </motion.div>
+              )}
+
+              {/* NOTIFICATIONS FEED SECTION */}
+              {activeSection === "notifications" && (
+                <motion.div
+                  key="notifications"
+                  {...pageMotionProps}
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className="history-section-container">
+                    <div className="section-header" style={{ marginBottom: "16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <Bell size={16} style={{ color: "var(--ce-primary)" }} />
+                        <h3 className="section-title">System & Social Notifications</h3>
+                      </div>
+                      {unreadNotificationsCount > 0 && (
+                        <button onClick={handleMarkAllNotificationsRead} className="history-resume-btn" style={{ fontSize: "0.75rem", padding: "4px 12px", background: "rgba(245, 158, 11, 0.12)", color: "var(--ce-primary)", border: "1px solid rgba(245, 158, 11, 0.3)", borderRadius: "6px", cursor: "pointer" }}>
+                          Mark all as read
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Premium Category Filter Tabs */}
+                    <div className="notif-filter-tabs-container" style={{ marginBottom: "20px" }}>
+                      <div className="achievements-filter-tabs">
+                        <button
+                          className={`ach-filter-tab ${notifFilter === "all" ? "active" : ""}`}
+                          onClick={() => setNotifFilter("all")}
+                        >
+                          <span>All</span>
+                          <span className="ach-filter-count">{notificationsList.length}</span>
+                        </button>
+                        <button
+                          className={`ach-filter-tab ${notifFilter === "unread" ? "active" : ""}`}
+                          onClick={() => setNotifFilter("unread")}
+                        >
+                          <span>Unread</span>
+                          <span className="ach-filter-count">{unreadNotificationsCount}</span>
+                        </button>
+                        <button
+                          className={`ach-filter-tab ${notifFilter === "workspaces" ? "active" : ""}`}
+                          onClick={() => setNotifFilter("workspaces")}
+                        >
+                          <span>Workspaces</span>
+                          <span className="ach-filter-count">
+                            {notificationsList.filter(n => ["LIKE", "BOOKMARK", "JOIN"].includes(n.type)).length}
+                          </span>
+                        </button>
+                        <button
+                          className={`ach-filter-tab ${notifFilter === "social" ? "active" : ""}`}
+                          onClick={() => setNotifFilter("social")}
+                        >
+                          <span>Social</span>
+                          <span className="ach-filter-count">
+                            {notificationsList.filter(n => n.type === "FOLLOW").length}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="notifications-list">
+                      {/* Render Action Required / Pending Join Requests at the top if All or Workspaces is selected */}
+                      {(notifFilter === "all" || notifFilter === "workspaces") && joinRequests.length > 0 && joinRequests.map(req => (
+                        <div key={req.requestId} className="notification-item join-request-pending notif-type-join-pending" style={{ borderColor: "rgba(245, 158, 11, 0.4)", borderLeft: "4px solid var(--ce-primary)" }}>
+                          <div className="notif-left-content">
+                            <div className="notif-category-icon-container">
+                              <ShieldAlert size={16} style={{ color: "var(--ce-primary)" }} />
+                            </div>
+                            <div className="notif-main-info">
+                              <div className="notif-text-message">
+                                <strong>Join Request Approval Pending</strong>
+                              </div>
+                              <div className="notif-desc" style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)" }}>
+                                <strong>{req.username}</strong> requested to access private room <strong>{req.roomTitle}</strong>.
+                              </div>
+                            </div>
+                          </div>
+                          <div className="notif-right-content" style={{ display: "flex", gap: "8px" }}>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRespondRequest(req.roomId, req.user?._id || req.user, "accept");
+                              }}
+                              className="history-resume-btn notif-action-btn accept"
+                              style={{
+                                fontSize: "0.72rem",
+                                padding: "4px 10px",
+                                background: "rgba(16, 185, 129, 0.12)",
+                                color: "#10b981",
+                                border: "1px solid rgba(16, 185, 129, 0.3)",
+                                borderRadius: "8px",
+                                cursor: "pointer"
+                              }}
+                            >
+                              Accept
+                            </button>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRespondRequest(req.roomId, req.user?._id || req.user, "reject");
+                              }}
+                              className="history-resume-btn notif-action-btn reject"
+                              style={{
+                                fontSize: "0.72rem",
+                                padding: "4px 10px",
+                                background: "rgba(239, 68, 68, 0.12)",
+                                color: "#ef4444",
+                                border: "1px solid rgba(239, 68, 68, 0.3)",
+                                borderRadius: "8px",
+                                cursor: "pointer"
+                              }}
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+
+                      {(() => {
+                        const filteredNotifs = notificationsList.filter(notif => {
+                          if (notifFilter === "unread") return !notif.isRead;
+                          if (notifFilter === "social") return notif.category === "SOCIAL" || notif.type === "FOLLOW";
+                          if (notifFilter === "workspaces") return notif.category === "ROOMS" || notif.category === "COLLABORATION" || ["LIKE", "BOOKMARK", "JOIN", "INVITE"].includes(notif.type);
+                          return true;
+                        });
+
+                        if (filteredNotifs.length === 0) {
+                          return (
+                            <div className="empty-state-card" style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "32px", textAlign: "center" }}>
+                              <Bell size={28} style={{ color: "var(--ce-text-muted)", marginBottom: "12px" }} />
+                              <h4 style={{ color: "var(--ce-text-h)", margin: "0 0 4px 0", fontSize: "0.95rem" }}>No notifications found</h4>
+                              <p style={{ color: "var(--ce-text-muted)", fontSize: "0.82rem", margin: 0 }}>
+                                {notifFilter === "all"
+                                  ? "You have no notifications yet."
+                                  : `No ${notifFilter} notifications were found matching your criteria.`}
+                              </p>
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <>
+                            {filteredNotifs.map(notif => {
+                              const isRead = notif.isRead;
+                              const senderName = notif.sender?.username || "Someone";
+                              const senderAvatar = notif.sender?.avatar;
+                              const roomTitle = notif.targetRoom?.title || "workspace";
+                              const roomLink = notif.targetRoom?.roomId;
+
+                              let notifIcon = <Bell size={14} style={{ color: "var(--ce-primary)" }} />;
+                              let actionText = "";
+                              let typeClass = "notif-type-general";
+
+                              if (notif.type === "FOLLOW") {
+                                notifIcon = <Users size={14} style={{ color: "var(--ce-primary)" }} />;
+                                actionText = "followed you";
+                                typeClass = "notif-type-follow";
+                              } else if (notif.type === "LIKE") {
+                                if (notif.targetPost) {
+                                  notifIcon = <Heart size={14} style={{ color: "var(--ce-primary)" }} />;
+                                  actionText = `liked your post "${getPostSnippet(notif.targetPost)}"`;
+                                  typeClass = "notif-type-like";
+                                } else {
+                                  notifIcon = <Heart size={14} style={{ color: "var(--ce-primary)" }} />;
+                                  actionText = `liked your room "${roomTitle}"`;
+                                  typeClass = "notif-type-room-like";
+                                }
+                              } else if (notif.type === "COMMENT") {
+                                notifIcon = <MessageSquare size={14} style={{ color: "var(--ce-primary)" }} />;
+                                actionText = `commented on your post "${getPostSnippet(notif.targetPost)}"`;
+                                typeClass = "notif-type-comment";
+                              } else if (notif.type === "BOOKMARK") {
+                                notifIcon = <Bookmark size={14} style={{ color: "var(--ce-primary)" }} />;
+                                actionText = `bookmarked your room "${roomTitle}"`;
+                                typeClass = "notif-type-bookmark";
+                              } else if (notif.type === "JOIN") {
+                                notifIcon = <ShieldAlert size={14} style={{ color: "var(--ce-primary)" }} />;
+                                actionText = `wants to join "${roomTitle}"`;
+                                typeClass = "notif-type-join";
+                              } else if (notif.type === "INVITE") {
+                                notifIcon = <Mail size={14} style={{ color: "var(--ce-primary)" }} />;
+                                actionText = `invited you to join workspace "${roomTitle}"`;
+                                typeClass = "notif-type-invite";
+                              } else if (notif.type === "JOIN_APPROVED") {
+                                notifIcon = <ShieldCheck size={14} style={{ color: "var(--ce-primary)" }} />;
+                                actionText = `approved your join request to "${roomTitle}"`;
+                                typeClass = "notif-type-invite";
+                              } else if (notif.type === "MODERATION_ACTION") {
+                                notifIcon = <ShieldAlert size={14} style={{ color: "#ef4444" }} />;
+                                actionText = notif.message || "sent you a moderation alert";
+                                typeClass = "notif-type-moderation";
+                              }
+
+                              // Follow status mapping for social notifications
+                              const isFollowingSender = followingList.some(f => String(f._id || f) === String(notif.sender?._id || notif.sender));
+
+                              // Access request lookup
+                              const pendingReq = joinRequests.find(req =>
+                                String(req.roomId) === String(notif.targetRoom?.roomId || notif.targetRoom?._id) &&
+                                String(req.user?._id || req.user) === String(notif.sender?._id)
+                              );
+
+                              return (
+                                <div
+                                  key={notif._id}
+                                  className={`notification-item ${isRead ? "read" : "unread"} ${typeClass}`}
+                                  onClick={() => !isRead && handleMarkOneNotificationRead(notif._id)}
+                                >
+                                  <div className="notif-left-content">
+                                    <div className="notif-category-icon-container">
+                                      {notifIcon}
+                                    </div>
+                                    <div
+                                      className="notif-sender-avatar-container"
+                                      style={{ backgroundColor: senderAvatar ? "transparent" : getAvatarColor(senderName), cursor: "pointer" }}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const senderId = notif.sender?._id || notif.sender?.id;
+                                        if (senderId) handleViewUserProfile(senderId);
+                                      }}
+                                    >
+                                      {senderAvatar ? (
+                                        <img src={senderAvatar} alt={senderName} className="notif-sender-img" />
+                                      ) : (
+                                        <span className="notif-sender-initial">{(senderName || "D").charAt(0).toUpperCase()}</span>
+                                      )}
+                                    </div>
+                                    <div className="notif-main-info">
+                                      <div className="notif-text-message">
+                                        {notif.type === "MODERATION_ACTION" ? (
+                                          <span>{notif.message}</span>
+                                        ) : (
+                                          <>
+                                            <strong
+                                              className="notif-sender-name-link"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                const senderId = notif.sender?._id || notif.sender?.id;
+                                                if (senderId) handleViewUserProfile(senderId);
+                                              }}
+                                            >
+                                              {senderName}
+                                            </strong> {actionText}
+                                          </>
+                                        )}
+                                      </div>
+
+                                      {/* Context-aware inline actions inside the details block */}
+                                      {notif.type === "FOLLOW" && (
+                                        <div style={{ marginTop: "4px" }}>
+                                          {isFollowingSender ? (
+                                            <span className="notif-action-status-label" style={{ fontSize: "0.68rem", color: "var(--ce-primary)", display: "inline-flex", alignItems: "center", gap: "3px", fontWeight: "600" }}>
+                                              <Check size={11} /> Following
+                                            </span>
+                                          ) : (
+                                            <button
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleFollowToggle(notif.sender?._id || notif.sender);
+                                              }}
+                                              className="history-resume-btn notif-action-btn follow-back"
+                                              style={{
+                                                fontSize: "0.68rem",
+                                                padding: "3px 8px",
+                                                borderRadius: "6px",
+                                                background: "rgba(245, 158, 11, 0.12)",
+                                                color: "var(--ce-primary)",
+                                                border: "1px solid rgba(245, 158, 11, 0.3)",
+                                                cursor: "pointer",
+                                                display: "inline-flex",
+                                                alignItems: "center",
+                                                gap: "3px"
+                                              }}
+                                            >
+                                              <UserPlus size={10} /> Follow Back
+                                            </button>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {notif.type === "JOIN" && (
+                                        <div style={{ marginTop: "4px" }}>
+                                          {pendingReq ? (
+                                            <div style={{ display: "flex", gap: "8px" }}>
+                                              <button
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  handleRespondRequest(pendingReq.roomId, pendingReq.user?._id || pendingReq.user, "accept");
+                                                }}
+                                                className="history-resume-btn notif-action-btn accept"
+                                                style={{
+                                                  fontSize: "0.68rem",
+                                                  padding: "3px 8px",
+                                                  borderRadius: "6px",
+                                                  background: "rgba(16, 185, 129, 0.12)",
+                                                  color: "#10b981",
+                                                  border: "1px solid rgba(16, 185, 129, 0.25)",
+                                                  cursor: "pointer"
+                                                }}
+                                              >
+                                                Accept
+                                              </button>
+                                              <button
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  handleRespondRequest(pendingReq.roomId, pendingReq.user?._id || pendingReq.user, "reject");
+                                                }}
+                                                className="history-resume-btn notif-action-btn reject"
+                                                style={{
+                                                  fontSize: "0.68rem",
+                                                  padding: "3px 8px",
+                                                  borderRadius: "6px",
+                                                  background: "rgba(239, 68, 68, 0.12)",
+                                                  color: "#ef4444",
+                                                  border: "1px solid rgba(239, 68, 68, 0.25)",
+                                                  cursor: "pointer"
+                                                }}
+                                              >
+                                                Reject
+                                              </button>
+                                            </div>
+                                          ) : (
+                                            <span className="notif-action-status-label" style={{ fontSize: "0.68rem", color: "var(--ce-text-muted)" }}>
+                                              Request processed
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {notif.type === "INVITE" && (
+                                        <div style={{ marginTop: "4px" }}>
+                                          {!notif.isUsed ? (
+                                            <div style={{ display: "flex", gap: "8px" }}>
+                                              <button
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  handleAcceptInvite(roomLink, notif._id);
+                                                }}
+                                                className="history-resume-btn notif-action-btn accept"
+                                                style={{
+                                                  fontSize: "0.68rem",
+                                                  padding: "3px 8px",
+                                                  borderRadius: "6px",
+                                                  background: "rgba(16, 185, 129, 0.12)",
+                                                  color: "#10b981",
+                                                  border: "1px solid rgba(16, 185, 129, 0.25)",
+                                                  cursor: "pointer"
+                                                }}
+                                              >
+                                                Join Workspace
+                                              </button>
+                                              <button
+                                                onClick={(e) => {
+                                                  e.stopPropagation();
+                                                  handleIgnoreInvite(notif._id);
+                                                }}
+                                                className="history-resume-btn notif-action-btn reject"
+                                                style={{
+                                                  fontSize: "0.68rem",
+                                                  padding: "3px 8px",
+                                                  borderRadius: "6px",
+                                                  background: "rgba(239, 68, 68, 0.12)",
+                                                  color: "#ef4444",
+                                                  border: "1px solid rgba(239, 68, 68, 0.25)",
+                                                  cursor: "pointer"
+                                                }}
+                                              >
+                                                Ignore
+                                              </button>
+                                            </div>
+                                          ) : (
+                                            <span className="notif-action-status-label" style={{ fontSize: "0.68rem", color: "var(--ce-text-muted)" }}>
+                                              Invite processed
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      {notif.type === "JOIN_APPROVED" && (
+                                        <div style={{ marginTop: "4px" }}>
+                                          {!notif.isUsed ? (
+                                            <div style={{ display: "flex", gap: "8px" }}>
+                                              <button
+                                                onClick={async (e) => {
+                                                  e.stopPropagation();
+                                                  try {
+                                                    await proceedJoinRoom(roomLink);
+                                                    // Mark locally as used/read
+                                                    setNotificationsList(prev => prev.map(n => n._id === notif._id ? { ...n, isRead: true, isUsed: true } : n));
+                                                  } catch (err) {
+                                                    console.error(err);
+                                                  }
+                                                }}
+                                                className="history-resume-btn notif-action-btn accept"
+                                                style={{
+                                                  fontSize: "0.68rem",
+                                                  padding: "3px 8px",
+                                                  borderRadius: "6px",
+                                                  background: "rgba(16, 185, 129, 0.12)",
+                                                  color: "#10b981",
+                                                  border: "1px solid rgba(16, 185, 129, 0.25)",
+                                                  cursor: "pointer"
+                                                }}
+                                              >
+                                                Join Workspace
+                                              </button>
+                                            </div>
+                                          ) : (
+                                            <span className="notif-action-status-label" style={{ fontSize: "0.68rem", color: "var(--ce-text-muted)" }}>
+                                              Request processed
+                                            </span>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      <div className="notif-meta-tags" style={{ marginTop: "2px" }}>
+                                        <span className="notif-tag-badge">{notif.category}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="notif-right-content">
+                                    <span className="notif-time-badge">{formatLastActive(notif.createdAt)}</span>
+                                    {roomLink && notif.type !== "JOIN" && !notif.isUsed && (
+                                      <button
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          triggerGateAndNavigate(roomLink);
+                                        }}
+                                        className="history-resume-btn notif-view-btn"
+                                      >
+                                        View Room
+                                      </button>
+                                    )}
+                                    {!isRead && <span className="notif-unread-dot" />}
+                                  </div>
+                                </div>
+                              );
+                            })}
+
+                            {notifPage < notifTotalPages && (
+                              <div className="notif-load-more-container" style={{ display: "flex", justifyContent: "center", marginTop: "20px" }}>
+                                <button
+                                  onClick={handleLoadMoreNotifications}
+                                  disabled={notifLoading}
+                                  className="notif-load-more-btn"
+                                >
+                                  {notifLoading ? "Loading..." : "Load More Notifications"}
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* PROFILE SECTION */}
+              {activeSection === "profile" && (
+                <motion.div
+                  key="profile"
+                  {...pageMotionProps}
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className={`profile-section-container ${mobileProfileDetail ? "mobile-detail-open" : ""} ${mobileProfileDetail === "heatmap" ? "mobile-heatmap-open" : ""} ${mobileProfileNavDir ? `mobile-nav-${mobileProfileNavDir}` : ""}`}>
+                    {isPublicProfileLoading ? (
+                      <div className="profile-loader-container" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "400px", gap: "16px" }}>
+                        <div className="modal-roller-spinner">
+                          <div></div><div></div><div></div><div></div>
+                          <div></div><div></div><div></div><div></div>
+                        </div>
+                        <h4 style={{ color: "var(--ce-text)", fontWeight: "500", letterSpacing: "0.5px" }}>Loading Developer Profile...</h4>
+                        <p style={{ color: "var(--ce-text-muted)", fontSize: "0.8rem", marginTop: "-8px" }}>Fetching portfolios, stats, and workspaces</p>
+                      </div>
+                    ) : (
+                      <div className="github-profile-layout">
+
+                        {/* Profile Card Header / Sidebar */}
+                        <div className="profile-sidebar-card" style={{ padding: 0, overflow: "hidden" }}>
+
+                          {/* Cover Banner */}
+                          <div
+                            className="profile-cover-banner"
+                            style={{
+                              background: (viewingUserProfile ? viewingUserProfile.coverBanner : user?.coverBanner)
+                                ? `url(${optimizeCloudinaryUrl(viewingUserProfile ? viewingUserProfile.coverBanner : user.coverBanner, { quality: "best", width: 1200 })}) center/cover no-repeat`
+                                : "linear-gradient(135deg, rgba(139, 92, 246, 0.4) 0%, rgba(6, 182, 212, 0.4) 100%)",
+                              height: "100px",
+                              width: "100%",
+                              position: "relative",
+                              cursor: !viewingUserProfile ? "pointer" : "default"
+                            }}
+                            onClick={() => {
+                              if (!viewingUserProfile) {
+                                document.getElementById("banner-upload-input").click();
+                              }
+                            }}
+                          >
+                            {viewingUserProfile ? (
+                              <button
+                                onClick={handleReturnToMyProfile}
+                                style={{
+                                  position: "absolute",
+                                  top: "10px",
+                                  right: "10px",
+                                  background: "rgba(15, 23, 42, 0.88)",
+                                  backdropFilter: "blur(8px)",
+                                  color: "#ffffff",
+                                  border: "1px solid rgba(255, 255, 255, 0.25)",
+                                  borderRadius: "20px",
+                                  padding: "6px 14px",
+                                  fontSize: "0.75rem",
+                                  fontWeight: "600",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  gap: "6px",
+                                  cursor: "pointer",
+                                  zIndex: 10,
+                                  boxShadow: "0 4px 12px rgba(0,0,0,0.3)"
+                                }}
+                              >
+                                <User size={13} />
+                                <span>Return to My Profile</span>
+                              </button>
+                            ) : (
+                              <>
+                                <div className="banner-edit-overlay" style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.4)", display: "flex", alignItems: "center", justifyContent: "center", opacity: 0, transition: "opacity 0.2s ease", color: "#fff", fontSize: "0.7rem", fontWeight: "600" }}>
+                                  Change Banner
+                                </div>
+                                {user?.coverBanner && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleCoverBannerDelete();
+                                    }}
+                                    style={{
+                                      position: "absolute",
+                                      top: "10px",
+                                      right: "10px",
+                                      background: "rgba(239, 68, 68, 0.9)",
+                                      color: "#ffffff",
+                                      border: "none",
+                                      borderRadius: "50%",
+                                      width: "28px",
+                                      height: "28px",
+                                      display: "flex",
+                                      alignItems: "center",
+                                      justifyContent: "center",
+                                      cursor: "pointer",
+                                      zIndex: 11,
+                                      boxShadow: "0 2px 6px rgba(0,0,0,0.3)",
+                                      transition: "all 0.2s ease"
+                                    }}
+                                    title="Delete cover banner"
+                                    onMouseEnter={(e) => e.currentTarget.style.transform = "scale(1.1)"}
+                                    onMouseLeave={(e) => e.currentTarget.style.transform = "scale(1.0)"}
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                            <style>{`
+                    .profile-cover-banner:hover .banner-edit-overlay {
+                      opacity: 1 !important;
+                    }
+                  `}</style>
+                          </div>
+
+                          {!viewingUserProfile && (
+                            <input
+                              type="file"
+                              id="banner-upload-input"
+                              accept="image/*"
+                              style={{ display: "none" }}
+                              onChange={handleCoverBannerUpload}
+                            />
+                          )}
+
+                          {/* Main Card Content Wrapper (with padding) */}
+                          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", padding: "0 24px 24px 24px" }}>
+
+                            {/* Avatar overlapped over the banner */}
+                            <div style={{ marginTop: "-40px", zIndex: 2, position: "relative" }}>
+                              {viewingUserProfile ? (
+                                <div
+                                  onClick={() => {
+                                    if (window.showAvatarPreview) {
+                                      window.showAvatarPreview(viewingUserProfile.avatar || "", viewingUserProfile.username);
+                                    }
+                                  }}
+                                  title={`View @${viewingUserProfile.username}'s profile`}
+                                  style={{ width: "80px", height: "80px", borderRadius: "50%", overflow: "hidden", display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: viewingUserProfile.avatar ? "transparent" : getAvatarColor(viewingUserProfile.username), fontSize: "1.8rem", color: "#fff", fontWeight: "600", border: "4px solid var(--ce-surface-card)", cursor: "pointer" }}
+                                >
+                                  {viewingUserProfile.avatar ? (
+                                    <img src={optimizeCloudinaryUrl(viewingUserProfile.avatar, { quality: "best", width: 160, height: 160, crop: "fill" })} alt={viewingUserProfile.username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                  ) : (
+                                    (viewingUserProfile.username || "D").charAt(0).toUpperCase()
+                                  )}
+                                </div>
+                              ) : (
+                                <div>
+                                  <ProfileAvatar />
+                                </div>
+                              )}
+                            </div>
+
+                            <h2 style={{ display: "inline-flex", alignItems: "center" }}>
+                              {viewingUserProfile ? viewingUserProfile.username : user?.username}
+                              {renderSubscriptionBadge(viewingUserProfile || user)}
+                            </h2>
+                            <span className="profile-email">{!viewingUserProfile ? user?.email : ""}</span>
+                            {(viewingUserProfile ? viewingUserProfile.location : user?.location) && (
+                              <div style={{ display: "flex", alignItems: "center", gap: "4px", fontSize: "0.75rem", color: "var(--ce-text-muted)", marginTop: "4px", marginBottom: "4px" }}>
+                                <MapPin size={12} style={{ color: "var(--ce-accent)" }} />
+                                <span>{viewingUserProfile ? viewingUserProfile.location : user?.location}</span>
+                              </div>
+                            )}
+                            <span
+                              className="profile-badge"
+                              style={getBadgeStyle(viewingUserProfile ? viewingUserProfile.title : user?.title)}
+                            >
+                              {viewingUserProfile ? viewingUserProfile.title : user?.title || "Developer"}
+                            </span>
+
+                            {/* Followers & Following Statistics Count */}
+                            <div className="profile-stats-bar">
+                              <div className="profile-stat-item" onClick={() => { setLoadingModalData(true); setShowFollowersModal(true); }}>
+                                <strong>{viewingUserProfile ? viewingUserProfile.followersCount : user?.followersCount || 0}</strong>
+                                <span>Followers</span>
+                              </div>
+                              <div className="profile-stat-item" onClick={() => { setLoadingModalData(true); setShowFollowingModal(true); }}>
+                                <strong>{viewingUserProfile ? viewingUserProfile.followingCount : user?.followingCount || 0}</strong>
+                                <span>Following</span>
+                              </div>
+                            </div>
+
+                            {/* Profile Bio Details & Update Form */}
+                            {isEditingProfile && !viewingUserProfile ? (
+                              <div className="profile-edit-form-card" style={{ display: "flex", flexDirection: "column", gap: "12px", width: "100%", marginTop: "12px" }}>
+                                <div className="form-field" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                                  <label style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)", fontWeight: "600" }}>Bio</label>
+                                  <textarea
+                                    value={bioInput}
+                                    onChange={(e) => setBioInput(e.target.value)}
+                                    placeholder="Write a bio..."
+                                    className="profile-edit-textarea"
+                                    style={{ width: "100%", minHeight: "60px", background: "var(--ce-surface-card)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", borderRadius: "4px", padding: "8px", fontSize: "0.8rem", resize: "none" }}
+                                  />
+                                </div>
+                                <div className="form-field" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                                  <label style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)", fontWeight: "600" }}>Professional Title</label>
+                                  <input
+                                    type="text"
+                                    value={titleInput}
+                                    onChange={(e) => setTitleInput(e.target.value)}
+                                    placeholder="e.g. Full Stack Developer, UI Designer"
+                                    className="profile-edit-input"
+                                    style={{ width: "100%", background: "var(--ce-surface-card)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", borderRadius: "4px", padding: "8px", fontSize: "0.8rem" }}
+                                  />
+                                </div>
+                                <div className="form-field" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                                  <label style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)", fontWeight: "600" }}>Languages</label>
+                                  <input
+                                    type="text"
+                                    value={langsInput}
+                                    onChange={(e) => setLangsInput(e.target.value)}
+                                    placeholder="e.g. JavaScript, Python"
+                                    className="profile-edit-input"
+                                    style={{ width: "100%", background: "var(--ce-surface-card)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", borderRadius: "4px", padding: "8px", fontSize: "0.8rem" }}
+                                  />
+                                </div>
+                                <div className="form-field" style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
+                                  <label style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)", fontWeight: "600" }}>Location</label>
+                                  <div style={{ display: "flex", gap: "8px" }}>
+                                    <input
+                                      type="text"
+                                      value={locationInput}
+                                      onChange={(e) => setLocationInput(e.target.value)}
+                                      placeholder="e.g. Bengaluru, Karnataka"
+                                      className="profile-edit-input"
+                                      style={{ flex: 1, minWidth: 0, background: "var(--ce-surface-card)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", borderRadius: "4px", padding: "8px", fontSize: "0.8rem" }}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={handleAutoLocate}
+                                      style={{
+                                        padding: "8px 12px",
+                                        background: "var(--ce-accent)",
+                                        color: "#fff",
+                                        border: "none",
+                                        borderRadius: "4px",
+                                        cursor: "pointer",
+                                        fontSize: "0.72rem",
+                                        fontWeight: "600",
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "4px",
+                                        flexShrink: 0
+                                      }}
+                                    >
+                                      <MapPin size={12} /> Locate
+                                    </button>
+                                  </div>
+                                  {/* Interactive SVG India Picker Map with State Borders and names */}
+                                  <div style={{ position: "relative", width: "100%", height: "180px", background: activeTheme === "light" ? "rgba(0,0,0,0.01)" : "rgba(255,255,255,0.01)", border: "1px solid var(--ce-border)", borderRadius: "4px", overflow: "hidden", marginTop: "4px" }}>
+                                    <span style={{ position: "absolute", top: "4px", left: "6px", fontSize: "0.55rem", fontWeight: "750", color: "var(--ce-text-muted)" }}>
+                                      CLICK A HUB ON INDIA MAP
+                                    </span>
+                                    <svg viewBox="120 10 220 200" style={{ width: "100%", height: "100%" }}>
+                                      {/* Indian States with Borders */}
+                                      {INDIA_STATES.map((state) => (
+                                        <path
+                                          key={state.name}
+                                          d={state.d}
+                                          fill={activeTheme === "light" ? "rgba(15, 23, 42, 0.04)" : "rgba(255, 255, 255, 0.02)"}
+                                          stroke={activeTheme === "light" ? "rgba(15, 23, 42, 0.15)" : "rgba(255, 255, 255, 0.12)"}
+                                          strokeWidth="0.8"
+                                        />
+                                      ))}
+                                      {/* Indian States Labels */}
+                                      {INDIA_STATES.map((state) => (
+                                        <text
+                                          key={state.name}
+                                          x={state.labelX}
+                                          y={state.labelY}
+                                          fill={activeTheme === "light" ? "rgba(15, 23, 42, 0.35)" : "rgba(255, 255, 255, 0.25)"}
+                                          fontSize="5"
+                                          fontWeight="650"
+                                          textAnchor="middle"
+                                          pointerEvents="none"
+                                        >
+                                          {state.name}
+                                        </text>
+                                      ))}
+                                      {/* Cities */}
+                                      {INDIA_CITIES.map(city => {
+                                        const isSelected = String(locationInput || "").toLowerCase().includes(String(city?.name || "").toLowerCase());
+                                        return (
+                                          <g key={city.name} style={{ cursor: "pointer" }} onClick={() => setLocationInput(`${city.name}, India`)}>
+                                            <circle
+                                              cx={city.x}
+                                              cy={city.y}
+                                              r={isSelected ? "5" : "3"}
+                                              fill={isSelected ? "var(--ce-accent)" : (activeTheme === "light" ? "rgba(15, 23, 42, 0.4)" : "rgba(255, 255, 255, 0.4)")}
+                                              style={{ transition: "all 0.2s" }}
+                                            />
+                                            {isSelected && (
+                                              <circle cx={city.x} cy={city.y} r="10" fill="var(--ce-accent)" opacity="0.2">
+                                                <animate attributeName="r" values="5;11" dur="1.2s" repeatCount="indefinite" />
+                                                <animate attributeName="opacity" values="0.6;0" dur="1.2s" repeatCount="indefinite" />
+                                              </circle>
+                                            )}
+                                          </g>
+                                        );
+                                      })}
+                                    </svg>
+                                  </div>
+                                </div>
+                                <div style={{ display: "flex", gap: "8px" }}>
+                                  <button className="profile-edit-save-btn" onClick={handleSaveProfile} disabled={isSavingProfile} style={{ flex: 1, padding: "6px", background: "var(--ce-primary)", color: "var(--ce-primary-text)", border: "none", borderRadius: "4px", cursor: "pointer", fontSize: "0.78rem", fontWeight: "600" }}>
+                                    {isSavingProfile ? "Saving..." : "Save"}
+                                  </button>
+                                  <button className="profile-edit-cancel-btn" onClick={() => setIsEditingProfile(false)} style={{ flex: 1, padding: "6px", background: "var(--ce-surface-card)", color: "var(--ce-text)", border: "1px solid var(--ce-border)", borderRadius: "4px", cursor: "pointer", fontSize: "0.78rem" }}>
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div style={{ width: "100%" }}>
+                                <p className="profile-bio-text" style={{ fontSize: "0.78rem", color: "var(--ce-text-muted)", marginTop: "12px", textAlign: "center", fontStyle: "italic", lineHeight: "1.4" }}>
+                                  {viewingUserProfile ? viewingUserProfile.bio || "No bio yet." : user?.bio || "No bio set yet. Click Edit Profile below to tell developers about yourself!"}
+                                </p>
+                                {((viewingUserProfile ? viewingUserProfile.programmingLanguages : user?.programmingLanguages) || []).length > 0 && (
+                                  <div className="profile-languages-chips" style={{ display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "12px", justifyContent: "center" }}>
+                                    {(viewingUserProfile ? viewingUserProfile.programmingLanguages : user.programmingLanguages).map(lang => (
+                                      <span key={lang} className="lang-chip-badge" style={{ fontSize: "0.62rem", padding: "2px 6px", background: "var(--ce-primary-glow)", color: "var(--ce-primary)", borderRadius: "4px", border: "1px solid var(--ce-border)", fontWeight: "600" }}>
+                                        {lang}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {/* Social / Professional Links */}
+                                {Boolean(
+                                  (viewingUserProfile ? viewingUserProfile.githubUrl : user?.githubUrl) ||
+                                  (viewingUserProfile ? viewingUserProfile.linkedinUrl : user?.linkedinUrl) ||
+                                  (viewingUserProfile ? viewingUserProfile.portfolioUrl : user?.portfolioUrl)
+                                ) && (
+                                    <div className="profile-socials-row" style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "12px", justifyContent: "center", flexWrap: "wrap" }}>
+                                      {(viewingUserProfile ? viewingUserProfile.githubUrl : user?.githubUrl) && (
+                                        <a
+                                          href={viewingUserProfile ? viewingUserProfile.githubUrl : user.githubUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="profile-social-badge"
+                                          title="GitHub Profile"
+                                        >
+                                          <DashboardGithubIcon size={12} />
+                                          <span>GitHub</span>
+                                        </a>
+                                      )}
+                                      {(viewingUserProfile ? viewingUserProfile.linkedinUrl : user?.linkedinUrl) && (
+                                        <a
+                                          href={viewingUserProfile ? viewingUserProfile.linkedinUrl : user.linkedinUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="profile-social-badge"
+                                          title="LinkedIn Profile"
+                                        >
+                                          <DashboardLinkedinIcon size={12} />
+                                          <span>LinkedIn</span>
+                                        </a>
+                                      )}
+                                      {(viewingUserProfile ? viewingUserProfile.portfolioUrl : user?.portfolioUrl) && (
+                                        <a
+                                          href={viewingUserProfile ? viewingUserProfile.portfolioUrl : user.portfolioUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="profile-social-badge"
+                                          title="Portfolio Website"
+                                        >
+                                          <Globe size={12} />
+                                          <span>Portfolio</span>
+                                        </a>
+                                      )}
+                                    </div>
+                                  )}
+                                {viewingUserProfile && String(viewingUserProfile._id) !== String(user?.id || user?._id) && (() => {
+                                  const targetFollowers = viewingUserProfile.followers || [];
+                                  const targetFollowing = viewingUserProfile.following || [];
+                                  const realMutuals = followingList.filter(f => {
+                                    const fId = String(f._id || f);
+                                    return targetFollowers.some(id => String(id) === fId) || targetFollowing.some(id => String(id) === fId);
+                                  });
+                                  if (realMutuals.length === 0) return null;
+                                  const displayList = realMutuals.slice(0, 3);
+                                  const remainingCount = realMutuals.length - displayList.length;
+                                  return (
+                                    <div className="profile-mutual-connections-container" style={{ display: "flex", flexDirection: "column", gap: "6px", width: "100%", marginTop: "16px", padding: "10px", background: "rgba(139, 92, 246, 0.03)", border: "1px solid var(--ce-border)", borderRadius: "4px" }}>
+                                      <span style={{ fontSize: "0.68rem", fontWeight: "750", color: "var(--ce-primary)", textTransform: "uppercase", letterSpacing: "0.5px" }}>Mutual Connections</span>
+                                      <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                                        <div style={{ display: "flex", alignItems: "center", position: "relative", flexShrink: 0 }}>
+                                          {displayList.map((mUser, mIdx) => {
+                                            const username = mUser.username || "Developer";
+                                            return (
+                                              <div
+                                                key={mUser._id || mIdx}
+                                                style={{
+                                                  width: "22px",
+                                                  height: "22px",
+                                                  borderRadius: "50%",
+                                                  overflow: "hidden",
+                                                  border: "1.5px solid var(--ce-surface-card)",
+                                                  background: mUser.avatar ? "transparent" : getAvatarColor(username),
+                                                  marginLeft: mIdx === 0 ? 0 : "-8px",
+                                                  display: "flex",
+                                                  alignItems: "center",
+                                                  justifyContent: "center",
+                                                  fontSize: "0.62rem",
+                                                  fontWeight: "700",
+                                                  color: "#fff",
+                                                  zIndex: 4 - mIdx
+                                                }}
+                                                title={`@${username}`}
+                                              >
+                                                {mUser.avatar ? (
+                                                  <img src={mUser.avatar} alt={username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                                                ) : (
+                                                  username.charAt(0).toUpperCase()
+                                                )}
+                                              </div>
+                                            );
+                                          })}
+                                          {remainingCount > 0 && (
+                                            <div
+                                              style={{
+                                                width: "22px",
+                                                height: "22px",
+                                                borderRadius: "50%",
+                                                background: "var(--ce-hover)",
+                                                border: "1.5px solid var(--ce-surface-card)",
+                                                display: "flex",
+                                                alignItems: "center",
+                                                justifyContent: "center",
+                                                fontSize: "0.62rem",
+                                                fontWeight: "750",
+                                                color: "var(--ce-primary)",
+                                                marginLeft: "-8px",
+                                                zIndex: 0
+                                              }}
+                                            >
+                                              +{remainingCount}
+                                            </div>
+                                          )}
+                                        </div>
+                                        <span style={{ fontSize: "0.72rem", color: "var(--ce-text-muted)", lineHeight: "1.3", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }} title={realMutuals.map(m => `@${m.username}`).join(", ")}>
+                                          Followed by{" "}
+                                          <strong>
+                                            {displayList.map(m => `@${m.username}`).join(", ")}
+                                          </strong>
+                                          {remainingCount > 0 ? ` and ${remainingCount} others` : ""}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                                {viewingUserProfile ? (
+                                  <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "16px" }}>
+                                    {String(viewingUserProfile._id) !== String(user?.id || user?._id) && (
+                                      <div style={{ display: "flex", gap: "8px", width: "100%" }}>
+                                        {followingList.some(f => String(f._id || f) === String(viewingUserProfile._id)) ? (
+                                          <button
+                                            className="profile-follow-btn unfollow"
+                                            onClick={() => handleFollowToggle(viewingUserProfile._id)}
+                                            style={{ flex: 1 }}
+                                          >
+                                            Unfollow
+                                          </button>
+                                        ) : (
+                                          <button
+                                            className="profile-follow-btn follow"
+                                            onClick={() => handleFollowToggle(viewingUserProfile._id)}
+                                            style={{ flex: 1 }}
+                                          >
+                                            Follow
+                                          </button>
+                                        )}
+                                        <button
+                                          className="profile-message-btn"
+                                          onClick={() => {
+                                            setPreselectedChatPartner({
+                                              _id: viewingUserProfile._id,
+                                              username: viewingUserProfile.username,
+                                              displayName: viewingUserProfile.displayName,
+                                              avatar: viewingUserProfile.avatar,
+                                              bio: viewingUserProfile.bio || "Developer"
+                                            });
+                                            navigate(`/dashboard/messages?user=${viewingUserProfile._id}`);
+                                          }}
+                                          style={{ flex: 1 }}
+                                        >
+                                          <MessageSquare size={14} /> Message
+                                        </button>
+                                      </div>
+                                    )}
+                                    <button
+                                      className="profile-back-btn"
+                                      onClick={() => navigate("/dashboard/profile")}
+                                      style={{ width: "100%", padding: "8px", background: "var(--ce-surface-card)", border: "1px solid var(--ce-border)", borderRadius: "6px", color: "var(--ce-text)", cursor: "pointer", fontSize: "0.8rem", fontWeight: "600", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px" }}
+                                    >
+                                      <ArrowLeft size={13} /> Back to My Profile
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button className="profile-edit-trigger-btn" onClick={startEditingProfile} style={{ width: "100%", marginTop: "16px", padding: "8px", background: "var(--ce-surface-card)", border: "1px solid var(--ce-border)", borderRadius: "6px", color: "var(--ce-text)", cursor: "pointer", fontSize: "0.8rem", fontWeight: "600", transition: "all 0.2s" }}>
+                                    Edit Profile
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
 
-                        <div className="settings-divider-horizontal" />
+                        {/* Profile Main Content */}
+                        <div className="profile-main-body" style={{ display: "flex", flexDirection: "column", gap: "20px", opacity: isLoadingStats ? 0.6 : 1, transition: "opacity 0.22s ease", pointerEvents: isLoadingStats ? "none" : "auto" }}>
+                          {(() => {
+                            const profileTitleMap = {
+                              heatmap: "Activity Heatmap",
+                              rooms: viewingUserProfile ? "Rooms" : "My Rooms",
+                              liked: "Liked Rooms",
+                              saved: "Saved Rooms",
+                              posts: "Posts",
+                              saved_posts: "Saved Posts",
+                              activity: "Activity Logs"
+                            };
+                            const openProfileSection = (key) => {
+                              if (key !== "heatmap") {
+                                setProfileTab(key);
+                              }
+                              setMobileProfileNavDir("forward");
+                              setMobileProfileDetail(key);
+                            };
+                            const myRoomsCount = viewingUserProfile
+                              ? viewingUserRooms.length
+                              : historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length;
+                            const likedCount = viewingUserProfile ? viewingUserLikedRooms.length : likedRooms.length;
+                            const savedPostsCount = allFeedPosts.filter(post => savedPostIds.has(post._id)).length;
+                            const primaryHubTiles = [
+                              { id: "rooms", label: viewingUserProfile ? "Rooms" : "My Rooms", count: myRoomsCount, icon: <LayoutGrid size={20} className="mobile-profile-tile-icon" /> },
+                              { id: "posts", label: "Posts", count: profilePosts.length, icon: <Image size={20} className="mobile-profile-tile-icon" /> }
+                            ];
+                            const secondaryHubTiles = [
+                              ...(!viewingUserProfile ? [{ id: "saved", label: "Saved", count: savedRooms.length, icon: <Bookmark size={18} className="mobile-profile-tile-icon" /> }] : []),
+                              { id: "liked", label: "Liked", count: likedCount, icon: <Heart size={18} className="mobile-profile-tile-icon" /> },
+                              ...(!viewingUserProfile ? [
+                                { id: "saved_posts", label: "Saved Posts", count: savedPostsCount, icon: <Bookmark size={18} className="mobile-profile-tile-icon" /> },
+                                { id: "activity", label: "Logs", count: null, icon: <Activity size={18} className="mobile-profile-tile-icon" /> }
+                              ] : [])
+                            ];
 
-                        {/* Code-Expo CLI Connection Center */}
-                        <div className="integration-card-wrapper cli-integration-card">
-                          <div className="cli-header-row">
-                            <Terminal size={18} className="cli-icon-neon" />
-                            <div>
-                              <h4>CODE-EXPO Command Line Interface (CLI)</h4>
-                              <span className="integration-desc-small" style={{ display: "block", marginTop: "2px" }}>
-                                Synchronize local folders, run compilers, and connect your terminal environment directly to workspaces.
-                              </span>
+                            return (
+                              <>
+                                <div className="mobile-profile-detail-header">
+                                  <button
+                                    type="button"
+                                    className="mobile-rooms-back-btn"
+                                    onClick={closeMobileProfileDetail}
+                                  >
+                                    <ArrowLeft size={16} />
+                                    <span>Back</span>
+                                  </button>
+                                  <span className="mobile-rooms-detail-title">
+                                    {profileTitleMap[mobileProfileDetail] || "Profile"}
+                                  </span>
+                                </div>
+
+                                <div className="mobile-profile-hub">
+                                  <button
+                                    type="button"
+                                    className="mobile-profile-heatmap-btn"
+                                    onClick={() => openProfileSection("heatmap")}
+                                  >
+                                    <span className="mobile-profile-heatmap-left">
+                                      <span className="mobile-profile-heatmap-icon">
+                                        <Flame size={22} />
+                                      </span>
+                                      <span className="mobile-profile-heatmap-text">
+                                        <span className="mobile-profile-heatmap-title">Contribution Heatmap</span>
+                                        <span className="mobile-profile-heatmap-sub">Yearly coding activity &amp; streaks</span>
+                                      </span>
+                                    </span>
+                                    <ChevronRight size={20} className="mobile-profile-tile-chevron" />
+                                  </button>
+
+                                  <div className="mobile-profile-hub-grid">
+                                    {primaryHubTiles.map(tile => (
+                                      <button
+                                        key={tile.id}
+                                        type="button"
+                                        className="mobile-profile-tile-btn"
+                                        onClick={() => openProfileSection(tile.id)}
+                                      >
+                                        {tile.icon}
+                                        <span className="mobile-profile-tile-label">
+                                          {tile.label}{tile.count !== null ? ` (${tile.count})` : ""}
+                                        </span>
+                                        <ChevronRight size={16} className="mobile-profile-tile-chevron" />
+                                      </button>
+                                    ))}
+                                  </div>
+
+                                  <div className={`mobile-profile-secondary-row ${secondaryHubTiles.length >= 4 ? "cols-4" : "cols-1"}`}>
+                                    {secondaryHubTiles.map(tile => (
+                                      <button
+                                        key={tile.id}
+                                        type="button"
+                                        className="mobile-profile-mini-tile-btn"
+                                        onClick={() => openProfileSection(tile.id)}
+                                      >
+                                        {tile.icon}
+                                        <span className="mobile-profile-mini-tile-label">
+                                          {tile.label}{tile.count !== null ? ` (${tile.count})` : ""}
+                                        </span>
+                                      </button>
+                                    ))}
+                                  </div>
+
+                                  {!viewingUserProfile && (
+                                    <div className="mobile-profile-bottom-square-row">
+                                      <button
+                                        type="button"
+                                        className="mobile-profile-square-btn settings-btn"
+                                        onClick={() => navigate("/dashboard/settings")}
+                                      >
+                                        <SettingsIcon size={34} className="mobile-profile-square-icon" />
+                                        <span className="mobile-profile-square-label">Settings</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="mobile-profile-square-btn helpdesk-btn"
+                                        onClick={() => navigate("/dashboard/helpdesk")}
+                                      >
+                                        <HelpCircle size={34} className="mobile-profile-square-icon" />
+                                        <span className="mobile-profile-square-label">Help Desk</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="mobile-profile-square-btn feed-action-btn"
+                                        onClick={() => navigate("/dashboard/feed-action")}
+                                      >
+                                        <ShieldCheck size={34} className="mobile-profile-square-icon" />
+                                        <span className="mobile-profile-square-label">Feed Action</span>
+                                      </button>
+                                    </div>
+                                  )}
+
+                                  <div className="mobile-profile-featured-trio dropdown-grid-menu">
+                                    <button
+                                      type="button"
+                                      className="grid-menu-item"
+                                      onClick={() => navigate("/dashboard/leaderboard")}
+                                    >
+                                      <div className="custom-leaderboard-graphic">
+                                        <Trophy size={20} className="trophy-main-icon" />
+                                        <div className="podium-container">
+                                          <div className="podium-bar bar-2">2</div>
+                                          <div className="podium-bar bar-1">1</div>
+                                          <div className="podium-bar bar-3">3</div>
+                                        </div>
+                                      </div>
+                                      <span className="grid-item-label">Leaderboard</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      className="grid-menu-item"
+                                      onClick={() => navigate("/dashboard/achievements")}
+                                    >
+                                      <div className="custom-achievements-graphic">
+                                        <Award size={20} className="award-main-icon" />
+                                        <div className="progress-lines-container">
+                                          <div className="progress-line-row">
+                                            <span className="progress-badge badge-blue" />
+                                            <div className="progress-track"><div className="progress-fill fill-blue" style={{ width: "65%" }} /></div>
+                                          </div>
+                                          <div className="progress-line-row">
+                                            <span className="progress-badge badge-yellow" />
+                                            <div className="progress-track"><div className="progress-fill fill-yellow" style={{ width: "80%" }} /></div>
+                                          </div>
+                                        </div>
+                                      </div>
+                                      <span className="grid-item-label">Badges</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      className="grid-menu-item"
+                                      onClick={() => navigate("/dashboard/subscription")}
+                                    >
+                                      <div className="custom-subscription-graphic">
+                                        <Gem size={20} className="gem-main-icon" />
+                                        <div className="premium-glow-container">
+                                          <span className="premium-badge-tag">PRO</span>
+                                        </div>
+                                      </div>
+                                      <span className="grid-item-label">Premium</span>
+                                    </button>
+                                  </div>
+
+                                  <div className="mobile-profile-support-row">
+                                    <button
+                                      type="button"
+                                      className="mobile-profile-support-btn rate-btn"
+                                      onClick={() => window.dispatchEvent(new CustomEvent("ce-open-rating-modal"))}
+                                    >
+                                      <svg className="mobile-profile-support-bg" viewBox="0 0 80 60" fill="none" aria-hidden="true">
+                                        <path d="M52 12 L55 20 L64 20 L57 25 L60 33 L52 28 L44 33 L47 25 L40 20 L49 20 Z" stroke="currentColor" strokeWidth="2" fill="rgba(245, 158, 11, 0.16)" />
+                                        <circle cx="28" cy="40" r="2.5" fill="currentColor" />
+                                        <circle cx="68" cy="44" r="2" fill="currentColor" />
+                                      </svg>
+                                      <span className="mobile-profile-support-icon">
+                                        <Star size={20} fill="currentColor" />
+                                      </span>
+                                      <span className="mobile-profile-support-text">
+                                        <span className="mobile-profile-support-title">Rate Us</span>
+                                        <span className="mobile-profile-support-sub">Share feedback</span>
+                                      </span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      className="mobile-profile-support-btn guide-btn"
+                                      onClick={() => window.dispatchEvent(new CustomEvent("ce-open-app-guide"))}
+                                    >
+                                      <svg className="mobile-profile-support-bg" viewBox="0 0 80 60" fill="none" aria-hidden="true">
+                                        <path d="M26 14 C34 14 40 17 40 21 L40 46 C40 42 34 39 26 39 Z" stroke="currentColor" strokeWidth="2" fill="rgba(56, 189, 248, 0.12)" />
+                                        <path d="M54 14 C46 14 40 17 40 21 L40 46 C40 42 46 39 54 39 Z" stroke="currentColor" strokeWidth="2" fill="rgba(56, 189, 248, 0.12)" />
+                                      </svg>
+                                      <span className="mobile-profile-support-icon">
+                                        <BookOpen size={20} />
+                                      </span>
+                                      <span className="mobile-profile-support-text">
+                                        <span className="mobile-profile-support-title">App Guide</span>
+                                        <span className="mobile-profile-support-sub">Quick tour</span>
+                                      </span>
+                                    </button>
+                                  </div>
+
+                                  {!viewingUserProfile && (
+                                    <button
+                                      type="button"
+                                      className="mobile-profile-logout-btn"
+                                      onClick={() => window.dispatchEvent(new CustomEvent("ce-trigger-logout"))}
+                                    >
+                                      <LogOut size={18} />
+                                      <span>Logout</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            );
+                          })()}
+
+                          <div className="profile-heatmap-wrapper">
+                            <ContributionHeatmap
+                              rawHeatmap={viewingUserProfile ? (viewingUserStats?.heatmap || []) : (heatmap || [])}
+                              selectedYear={selectedYear}
+                              onYearChange={viewingUserProfile ? handleTargetYearChange : handleYearChange}
+                              availableYears={viewingUserProfile ? (viewingUserStats?.years || [new Date().getFullYear()]) : ownYears}
+                            />
+                          </div>
+
+
+
+                          {/* Dynamic Tab Panels for Liked/Saved Rooms, created Rooms & Logs */}
+                          <div className="profile-tabs-container">
+                            <div className="profile-switchers-row" style={{ display: "flex", flexWrap: "wrap", gap: "24px", marginBottom: "20px" }}>
+
+                              {/* Switcher 1: Rooms Hub */}
+                              <div style={{ flex: "1 1 300px", minWidth: "280px" }}>
+                                <h4 style={{ fontSize: "0.82rem", fontWeight: "700", textTransform: "uppercase", color: "var(--ce-text-muted)", letterSpacing: "1px", marginBottom: "10px", display: "flex", alignItems: "center", gap: "6px" }}>
+                                  <Laptop size={14} style={{ color: "var(--ce-primary)" }} /> Rooms Hub
+                                </h4>
+                                {(() => {
+                                  const roomsTabs = [
+                                    { id: "rooms", label: viewingUserProfile ? "Rooms" : "My Rooms", count: viewingUserProfile ? viewingUserRooms.length : historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id).length },
+                                    { id: "liked", label: "Liked", count: viewingUserProfile ? viewingUserLikedRooms.length : likedRooms.length }
+                                  ];
+                                  if (!viewingUserProfile) {
+                                    roomsTabs.push({ id: "saved", label: "Saved", count: savedRooms.length });
+                                  }
+                                  const isActive = roomsTabs.some(t => t.id === profileTab);
+                                  const activeIdx = Math.max(0, roomsTabs.findIndex(t => t.id === profileTab));
+                                  const tabWidth = 100 / roomsTabs.length;
+
+                                  const getTabIcon = (id, active) => {
+                                    switch (id) {
+                                      case "rooms": return <LayoutGrid size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px" }} />;
+                                      case "liked": return <Heart size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px", fill: active ? "currentColor" : "none" }} />;
+                                      case "saved": return <Bookmark size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px", fill: active ? "currentColor" : "none" }} />;
+                                      default: return null;
+                                    }
+                                  };
+
+                                  return (
+                                    <div className="ce-pill-switcher-container" style={{ margin: 0, padding: 0, width: "100%" }}>
+                                      <div className="ce-pill-switcher" style={{ width: "100%" }}>
+                                        {isActive && (
+                                          <div
+                                            className="ce-pill-bg-slide"
+                                            style={{
+                                              width: `calc(${tabWidth}% - ${8 / roomsTabs.length}px)`,
+                                              transform: `translateX(${activeIdx * 100}%)`,
+                                              background: "var(--ce-primary)"
+                                            }}
+                                          />
+                                        )}
+                                        {roomsTabs.map((tab) => (
+                                          <button
+                                            key={tab.id}
+                                            type="button"
+                                            className={`ce-pill-btn ${profileTab === tab.id ? "active" : ""}`}
+                                            onClick={() => setProfileTab(tab.id)}
+                                            style={{ flex: 1, textAlign: "center" }}
+                                          >
+                                            {getTabIcon(tab.id, profileTab === tab.id)} {tab.label} {tab.count !== null ? `(${tab.count})` : ""}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                              </div>
+
+                              {/* Switcher 2: Feed Activity */}
+                              <div style={{ flex: "1 1 300px", minWidth: "280px" }}>
+                                <h4 style={{ fontSize: "0.82rem", fontWeight: "700", textTransform: "uppercase", color: "var(--ce-text-muted)", letterSpacing: "1px", marginBottom: "10px", display: "flex", alignItems: "center", gap: "6px" }}>
+                                  <Megaphone size={14} style={{ color: "var(--ce-primary)" }} /> Feed & Social
+                                </h4>
+                                {(() => {
+                                  const feedTabs = [
+                                    { id: "posts", label: "Posts", count: profilePosts.length }
+                                  ];
+                                  if (!viewingUserProfile) {
+                                    const savedPostsCount = allFeedPosts.filter(post => savedPostIds.has(post._id)).length;
+                                    feedTabs.push(
+                                      { id: "saved_posts", label: "Saved Posts", count: savedPostsCount },
+                                      { id: "activity", label: "Logs", count: null }
+                                    );
+                                  }
+                                  const isActive = feedTabs.some(t => t.id === profileTab);
+                                  const activeIdx = Math.max(0, feedTabs.findIndex(t => t.id === profileTab));
+                                  const tabWidth = 100 / feedTabs.length;
+
+                                  const getTabIcon = (id, active) => {
+                                    switch (id) {
+                                      case "posts": return <Image size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px" }} />;
+                                      case "saved_posts": return <Bookmark size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px", fill: active ? "currentColor" : "none" }} />;
+                                      case "activity": return <Activity size={14} className="ce-pill-tab-icon" style={{ marginRight: "6px" }} />;
+                                      default: return null;
+                                    }
+                                  };
+
+                                  return (
+                                    <div className="ce-pill-switcher-container" style={{ margin: 0, padding: 0, width: "100%" }}>
+                                      <div className="ce-pill-switcher" style={{ width: "100%" }}>
+                                        {isActive && (
+                                          <div
+                                            className="ce-pill-bg-slide"
+                                            style={{
+                                              width: `calc(${tabWidth}% - ${8 / feedTabs.length}px)`,
+                                              transform: `translateX(${activeIdx * 100}%)`,
+                                              background: "var(--ce-primary)"
+                                            }}
+                                          />
+                                        )}
+                                        {feedTabs.map((tab) => (
+                                          <button
+                                            key={tab.id}
+                                            type="button"
+                                            className={`ce-pill-btn ${profileTab === tab.id ? "active" : ""}`}
+                                            onClick={() => setProfileTab(tab.id)}
+                                            style={{ flex: 1, textAlign: "center" }}
+                                          >
+                                            {getTabIcon(tab.id, profileTab === tab.id)} {tab.label} {tab.count !== null ? `(${tab.count})` : ""}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
+                              </div>
+
+                            </div>
+
+                            <div className="profile-tab-content">
+                              {profileTab === "rooms" && (() => {
+                                const filteredCreatedRooms = (viewingUserProfile ? viewingUserRooms : historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id));
+                                const displayedCreatedRooms = createdRoomsExpanded ? filteredCreatedRooms : filteredCreatedRooms.slice(0, 9);
+                                return (
+                                  <>
+                                    <div className="profile-rooms-grid">
+                                      {displayedCreatedRooms.length === 0 ? (
+                                        <p className="profile-rooms-empty-text">No rooms created yet.</p>
+                                      ) : (
+                                        displayedCreatedRooms.map(room => {
+                                          const langConfig = getPremiumLangIconConfig(room.language);
+                                          return (
+                                            <div key={room.roomId} className="premium-room-card" onClick={() => handleJoinRoomDirect(room.roomId)}>
+                                              {/* Header Premium */}
+                                              <div className="profile-room-card-header-premium">
+                                                <div className="profile-room-card-header-left">
+                                                  <div className="premium-lang-icon-box" style={{ backgroundColor: langConfig.bg, color: langConfig.color, borderColor: langConfig.border, borderWidth: "1px", borderStyle: "solid" }}>
+                                                    {langConfig.text}
+                                                  </div>
+                                                  <div className="premium-room-title-wrapper">
+                                                    <h4 className="profile-room-card-title">{room.title}</h4>
+                                                  </div>
+                                                </div>
+
+                                                <div className="premium-room-card-header-right" onClick={e => e.stopPropagation()}>
+                                                  <div className={`premium-privacy-badge ${room.isPrivate ? "private" : "public"}`}>
+                                                    {room.isPrivate ? <Lock size={11} /> : <Globe size={11} />}
+                                                    <span>{room.isPrivate ? "Private" : "Public"}</span>
+                                                  </div>
+                                                  {isRoomOwner(room) && (
+                                                    <>
+                                                      <button
+                                                        type="button"
+                                                        className="premium-card-edit-icon-btn"
+                                                        onClick={(e) => {
+                                                          e.stopPropagation();
+                                                          setEditingRoomTarget(room);
+                                                        }}
+                                                        title="Edit Workspace"
+                                                      >
+                                                        <Edit3 size={13} />
+                                                      </button>
+                                                      <button
+                                                        type="button"
+                                                        className="premium-card-delete-icon-btn"
+                                                        onClick={(e) => {
+                                                          e.stopPropagation();
+                                                          handleDeleteRoomClick(room.roomId || room._id, room.title);
+                                                        }}
+                                                        title="Delete Workspace"
+                                                      >
+                                                        <Trash2 size={13} />
+                                                      </button>
+                                                    </>
+                                                  )}
+                                                </div>
+                                              </div>
+
+                                              {/* Card Body Premium */}
+                                              <div className="profile-room-card-body-premium">
+                                                <div className="profile-room-card-tag-row">
+                                                  <span className={`room-lang-badge ${room.language?.toLowerCase()}`}>{room.language?.toUpperCase()}</span>
+                                                </div>
+                                                <p className="profile-room-card-id">ID: {room.roomId}</p>
+                                              </div>
+
+                                              <hr className="premium-card-divider" />
+
+                                              {/* Creator Info */}
+                                              <div className="premium-card-creator-row">
+                                                <div className="premium-creator-avatar-wrapper">
+                                                  {room.createdBy?.avatar ? (
+                                                    <img src={room.createdBy.avatar} alt={room.createdBy.username} className="premium-creator-avatar" />
+                                                  ) : (
+                                                    <div className="premium-creator-avatar-fallback" style={{ backgroundColor: getAvatarColor(room.createdBy?.username || "D") }}>
+                                                      {(room.createdBy?.username || "D").charAt(0).toUpperCase()}
+                                                    </div>
+                                                  )}
+                                                </div>
+                                                <div className="premium-creator-text">
+                                                  <p className="premium-creator-name">Created by <span>{room.createdBy?.username || "Developer"}</span></p>
+                                                  <p className="premium-creator-date">{new Date(room.createdAt).toLocaleDateString()}</p>
+                                                </div>
+                                              </div>
+
+                                              <hr className="premium-card-divider" />
+
+                                              {/* Footer Premium */}
+                                              <div className="profile-room-card-footer-premium" onClick={e => e.stopPropagation()}>
+
+                                                <div className="premium-footer-actions">
+                                                  {/* Likes count button/pill */}
+                                                  <button
+                                                    type="button"
+                                                    className={`premium-action-pill like-pill ${isRoomLiked(room.roomId || room._id) ? "liked" : ""}`}
+                                                    onClick={() => handleLikeRoom(room.roomId || room._id)}
+                                                    title="Like Room"
+                                                  >
+                                                    <Heart size={13} fill={isRoomLiked(room.roomId || room._id) ? "currentColor" : "transparent"} />
+                                                    <span>{room.likesCount || 0}</span>
+                                                  </button>
+
+                                                  {/* Participants count pill */}
+                                                  <div className="premium-action-pill participants-pill" title="Active Participants">
+                                                    <Users size={13} />
+                                                    <span>{room.participants?.length || 1}</span>
+                                                  </div>
+
+                                                  {/* Details button */}
+                                                  <button
+                                                    type="button"
+                                                    className="premium-action-btn details-btn"
+                                                    onClick={() => setSelectedRoomDetails(room)}
+                                                    title="View Details"
+                                                  >
+                                                    Details
+                                                  </button>
+
+                                                  {/* Bookmark button */}
+                                                  <button
+                                                    type="button"
+                                                    className={`premium-action-pill bookmark-pill ${savedRooms && savedRooms.some(r => r.roomId === room.roomId) ? "active" : ""}`}
+                                                    onClick={() => handleBookmarkRoom(room.roomId)}
+                                                    title="Bookmark Room"
+                                                  >
+                                                    <Bookmark size={13} fill={savedRooms && savedRooms.some(r => r.roomId === room.roomId) ? "currentColor" : "transparent"} />
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            </div>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+                                    {filteredCreatedRooms.length > 9 && (
+                                      <div className="premium-expand-btn-wrapper">
+                                        <button
+                                          type="button"
+                                          className="premium-expand-grid-btn"
+                                          onClick={() => setCreatedRoomsExpanded(!createdRoomsExpanded)}
+                                        >
+                                          {createdRoomsExpanded ? "Show Less" : `View All (${filteredCreatedRooms.length})`}
+                                        </button>
+                                      </div>
+                                    )}
+                                  </>
+                                );
+                              })()}
+
+                              {profileTab === "posts" && (
+                                <div style={{ width: "100%" }}>
+                                  {isProfilePostsLoading ? (
+                                    <p className="profile-rooms-empty-text">Loading posts...</p>
+                                  ) : profilePosts.length === 0 ? (
+                                    <p className="profile-rooms-empty-text">No posts shared yet.</p>
+                                  ) : (
+                                    <div className="profile-post-card-grid">
+                                      {profilePosts.map(post => {
+                                        const postAuthorId = post.author?._id || post.author?.id || post.author || viewingUserProfile?._id || viewingUserProfile?.id || user?._id || user?.id;
+                                        const isMyPost = String(postAuthorId) === String(user?._id || user?.id);
+                                        const showDelete = isMyPost || user?.role === "admin" || user?.role === "moderator";
+                                        return (
+                                          <ProfilePostCard
+                                            key={post._id}
+                                            post={post}
+                                            onOpen={() => handleOpenPostModal(post)}
+                                            user={viewingUserProfile || user}
+                                            onDelete={showDelete ? (e) => {
+                                              e.stopPropagation();
+                                              handleDeleteProfilePost(post._id);
+                                            } : null}
+                                            onReport={!isMyPost ? () => {
+                                              setReportedTargetUser({
+                                                _id: postAuthorId,
+                                                username: post.author?.username || viewingUserProfile?.username || "developer"
+                                              });
+                                              setReportEvidenceType("POST");
+                                              setReportEvidenceId(post._id);
+                                              setReportModalOpen(true);
+                                            } : null}
+                                          />
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {profileTab === "saved_posts" && (
+                                <div style={{ width: "100%" }}>
+                                  {(() => {
+                                    const savedPostsList = allFeedPosts.filter(post => savedPostIds.has(post._id));
+                                    if (savedPostsList.length === 0) {
+                                      return <p className="profile-rooms-empty-text">No saved posts yet.</p>;
+                                    }
+                                    return (
+                                      <div className="profile-post-card-grid">
+                                        {savedPostsList.map(post => {
+                                          const postAuthorId = post.author?._id || post.author?.id || post.author;
+                                          const isMyPost = String(postAuthorId) === String(user?._id || user?.id);
+                                          const showDelete = isMyPost || user?.role === "admin" || user?.role === "moderator";
+                                          return (
+                                            <ProfilePostCard
+                                              key={post._id}
+                                              post={post}
+                                              onOpen={() => handleOpenPostModal(post)}
+                                              user={post.author}
+                                              onDelete={showDelete ? (e) => {
+                                                e.stopPropagation();
+                                                handleDeleteProfilePost(post._id);
+                                              } : null}
+                                              onReport={!isMyPost ? () => {
+                                                setReportedTargetUser({
+                                                  _id: postAuthorId,
+                                                  username: post.author?.username || "developer"
+                                                });
+                                                setReportEvidenceType("POST");
+                                                setReportEvidenceId(post._id);
+                                                setReportModalOpen(true);
+                                              } : null}
+                                            />
+                                          );
+                                        })}
+                                      </div>
+                                    );
+                                  })()}
+                                </div>
+                              )}
+
+                              {profileTab === "liked" && (() => {
+                                const filteredLikedRooms = (viewingUserProfile ? viewingUserLikedRooms : likedRooms);
+                                const displayedLikedRooms = likedRoomsExpanded ? filteredLikedRooms : filteredLikedRooms.slice(0, 9);
+                                return (
+                                  <>
+                                    <div className="profile-rooms-grid">
+                                      {displayedLikedRooms.length === 0 ? (
+                                        <p className="profile-rooms-empty-text">No liked rooms.</p>
+                                      ) : (
+                                        displayedLikedRooms.map(room => {
+                                          const langConfig = getPremiumLangIconConfig(room.language);
+                                          return (
+                                            <div key={room.roomId} className="premium-room-card" onClick={() => handleJoinRoomDirect(room.roomId)}>
+                                              {/* Header Premium */}
+                                              <div className="profile-room-card-header-premium">
+                                                <div className="profile-room-card-header-left">
+                                                  <div className="premium-lang-icon-box" style={{ backgroundColor: langConfig.bg, color: langConfig.color, borderColor: langConfig.border, borderWidth: "1px", borderStyle: "solid" }}>
+                                                    {langConfig.text}
+                                                  </div>
+                                                  <div className="premium-room-title-wrapper">
+                                                    <h4 className="profile-room-card-title">{room.title}</h4>
+                                                  </div>
+                                                </div>
+
+                                                <div className="premium-room-card-header-right" onClick={e => e.stopPropagation()}>
+                                                  <div className={`premium-privacy-badge ${room.isPrivate ? "private" : "public"}`}>
+                                                    {room.isPrivate ? <Lock size={11} /> : <Globe size={11} />}
+                                                    <span>{room.isPrivate ? "Private" : "Public"}</span>
+                                                  </div>
+                                                  {isRoomOwner(room) && (
+                                                    <>
+                                                      <button
+                                                        type="button"
+                                                        className="premium-card-edit-icon-btn"
+                                                        onClick={(e) => {
+                                                          e.stopPropagation();
+                                                          setEditingRoomTarget(room);
+                                                        }}
+                                                        title="Edit Workspace"
+                                                      >
+                                                        <Edit3 size={13} />
+                                                      </button>
+                                                      <button
+                                                        type="button"
+                                                        className="premium-card-delete-icon-btn"
+                                                        onClick={(e) => {
+                                                          e.stopPropagation();
+                                                          handleDeleteRoomClick(room.roomId || room._id, room.title);
+                                                        }}
+                                                        title="Delete Workspace"
+                                                      >
+                                                        <Trash2 size={13} />
+                                                      </button>
+                                                    </>
+                                                  )}
+                                                </div>
+                                              </div>
+
+                                              {/* Card Body Premium */}
+                                              <div className="profile-room-card-body-premium">
+                                                <div className="profile-room-card-tag-row">
+                                                  <span className={`room-lang-badge ${room.language?.toLowerCase()}`}>{room.language?.toUpperCase()}</span>
+                                                </div>
+                                                <p className="profile-room-card-id">ID: {room.roomId}</p>
+                                              </div>
+
+                                              <hr className="premium-card-divider" />
+
+                                              {/* Creator Info */}
+                                              <div className="premium-card-creator-row">
+                                                <div className="premium-creator-avatar-wrapper">
+                                                  {room.createdBy?.avatar ? (
+                                                    <img src={room.createdBy.avatar} alt={room.createdBy.username} className="premium-creator-avatar" />
+                                                  ) : (
+                                                    <div className="premium-creator-avatar-fallback" style={{ backgroundColor: getAvatarColor(room.createdBy?.username || "D") }}>
+                                                      {(room.createdBy?.username || "D").charAt(0).toUpperCase()}
+                                                    </div>
+                                                  )}
+                                                </div>
+                                                <div className="premium-creator-text">
+                                                  <p className="premium-creator-name">Created by <span>{room.createdBy?.username || "Developer"}</span></p>
+                                                  <p className="premium-creator-date">{new Date(room.createdAt).toLocaleDateString()}</p>
+                                                </div>
+                                              </div>
+
+                                              <hr className="premium-card-divider" />
+
+                                              {/* Footer Premium */}
+                                              <div className="profile-room-card-footer-premium" onClick={e => e.stopPropagation()}>
+
+                                                <div className="premium-footer-actions">
+                                                  {/* Likes count button/pill */}
+                                                  <button
+                                                    type="button"
+                                                    className={`premium-action-pill like-pill ${isRoomLiked(room.roomId || room._id) ? "liked" : ""}`}
+                                                    onClick={() => handleLikeRoom(room.roomId || room._id)}
+                                                    title="Like Room"
+                                                  >
+                                                    <Heart size={13} fill={isRoomLiked(room.roomId || room._id) ? "currentColor" : "transparent"} />
+                                                    <span>{room.likesCount || 0}</span>
+                                                  </button>
+
+                                                  {/* Participants count pill */}
+                                                  <div className="premium-action-pill participants-pill" title="Active Participants">
+                                                    <Users size={13} />
+                                                    <span>{room.participants?.length || 1}</span>
+                                                  </div>
+
+                                                  {/* Details button */}
+                                                  <button
+                                                    type="button"
+                                                    className="premium-action-btn details-btn"
+                                                    onClick={() => setSelectedRoomDetails(room)}
+                                                    title="View Details"
+                                                  >
+                                                    Details
+                                                  </button>
+
+                                                  {/* Bookmark button */}
+                                                  <button
+                                                    type="button"
+                                                    className={`premium-action-pill bookmark-pill ${savedRooms && savedRooms.some(r => r.roomId === room.roomId) ? "active" : ""}`}
+                                                    onClick={() => handleBookmarkRoom(room.roomId)}
+                                                    title="Bookmark Room"
+                                                  >
+                                                    <Bookmark size={13} fill={savedRooms && savedRooms.some(r => r.roomId === room.roomId) ? "currentColor" : "transparent"} />
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            </div>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+                                    {filteredLikedRooms.length > 9 && (
+                                      <div className="premium-expand-btn-wrapper">
+                                        <button
+                                          type="button"
+                                          className="premium-expand-grid-btn"
+                                          onClick={() => setLikedRoomsExpanded(!likedRoomsExpanded)}
+                                        >
+                                          {likedRoomsExpanded ? "Show Less" : `View All (${filteredLikedRooms.length})`}
+                                        </button>
+                                      </div>
+                                    )}
+                                  </>
+                                );
+                              })()}
+
+                              {!viewingUserProfile && profileTab === "saved" && (() => {
+                                const filteredSavedRooms = savedRooms;
+                                const displayedSavedRooms = savedRoomsExpanded ? filteredSavedRooms : filteredSavedRooms.slice(0, 9);
+                                return (
+                                  <>
+                                    <div className="profile-rooms-grid">
+                                      {displayedSavedRooms.length === 0 ? (
+                                        <p className="profile-rooms-empty-text">No bookmarked rooms.</p>
+                                      ) : (
+                                        displayedSavedRooms.map(room => {
+                                          const langConfig = getPremiumLangIconConfig(room.language);
+                                          return (
+                                            <div key={room.roomId} className="premium-room-card" onClick={() => handleJoinRoomDirect(room.roomId)}>
+                                              {/* Header Premium */}
+                                              <div className="profile-room-card-header-premium">
+                                                <div className="profile-room-card-header-left">
+                                                  <div className="premium-lang-icon-box" style={{ backgroundColor: langConfig.bg, color: langConfig.color, borderColor: langConfig.border, borderWidth: "1px", borderStyle: "solid" }}>
+                                                    {langConfig.text}
+                                                  </div>
+                                                  <div className="premium-room-title-wrapper">
+                                                    <h4 className="profile-room-card-title">{room.title}</h4>
+                                                  </div>
+                                                </div>
+
+                                                <div className="premium-room-card-header-right" onClick={e => e.stopPropagation()}>
+                                                  <div className={`premium-privacy-badge ${room.isPrivate ? "private" : "public"}`}>
+                                                    {room.isPrivate ? <Lock size={11} /> : <Globe size={11} />}
+                                                    <span>{room.isPrivate ? "Private" : "Public"}</span>
+                                                  </div>
+                                                  {isRoomOwner(room) && (
+                                                    <>
+                                                      <button
+                                                        type="button"
+                                                        className="premium-card-edit-icon-btn"
+                                                        onClick={(e) => {
+                                                          e.stopPropagation();
+                                                          setEditingRoomTarget(room);
+                                                        }}
+                                                        title="Edit Workspace"
+                                                      >
+                                                        <Edit3 size={13} />
+                                                      </button>
+                                                      <button
+                                                        type="button"
+                                                        className="premium-card-delete-icon-btn"
+                                                        onClick={(e) => {
+                                                          e.stopPropagation();
+                                                          handleDeleteRoomClick(room.roomId || room._id, room.title);
+                                                        }}
+                                                        title="Delete Workspace"
+                                                      >
+                                                        <Trash2 size={13} />
+                                                      </button>
+                                                    </>
+                                                  )}
+                                                </div>
+                                              </div>
+
+                                              {/* Card Body Premium */}
+                                              <div className="profile-room-card-body-premium">
+                                                <div className="profile-room-card-tag-row">
+                                                  <span className={`room-lang-badge ${room.language?.toLowerCase()}`}>{room.language?.toUpperCase()}</span>
+                                                </div>
+                                                <p className="profile-room-card-id">ID: {room.roomId}</p>
+                                              </div>
+
+                                              <hr className="premium-card-divider" />
+
+                                              {/* Creator Info */}
+                                              <div className="premium-card-creator-row">
+                                                <div className="premium-creator-avatar-wrapper">
+                                                  {room.createdBy?.avatar ? (
+                                                    <img src={room.createdBy.avatar} alt={room.createdBy.username} className="premium-creator-avatar" />
+                                                  ) : (
+                                                    <div className="premium-creator-avatar-fallback" style={{ backgroundColor: getAvatarColor(room.createdBy?.username || "D") }}>
+                                                      {(room.createdBy?.username || "D").charAt(0).toUpperCase()}
+                                                    </div>
+                                                  )}
+                                                </div>
+                                                <div className="premium-creator-text">
+                                                  <p className="premium-creator-name">Created by <span>{room.createdBy?.username || "Developer"}</span></p>
+                                                  <p className="premium-creator-date">{new Date(room.createdAt).toLocaleDateString()}</p>
+                                                </div>
+                                              </div>
+
+                                              <hr className="premium-card-divider" />
+
+                                              {/* Footer Premium */}
+                                              <div className="profile-room-card-footer-premium" onClick={e => e.stopPropagation()}>
+
+                                                <div className="premium-footer-actions">
+                                                  {/* Likes count button/pill */}
+                                                  <button
+                                                    type="button"
+                                                    className={`premium-action-pill like-pill ${isRoomLiked(room.roomId || room._id) ? "liked" : ""}`}
+                                                    onClick={() => handleLikeRoom(room.roomId || room._id)}
+                                                    title="Like Room"
+                                                  >
+                                                    <Heart size={13} fill={isRoomLiked(room.roomId || room._id) ? "currentColor" : "transparent"} />
+                                                    <span>{room.likesCount || 0}</span>
+                                                  </button>
+
+                                                  {/* Participants count pill */}
+                                                  <div className="premium-action-pill participants-pill" title="Active Participants">
+                                                    <Users size={13} />
+                                                    <span>{room.participants?.length || 1}</span>
+                                                  </div>
+
+                                                  {/* Details button */}
+                                                  <button
+                                                    type="button"
+                                                    className="premium-action-btn details-btn"
+                                                    onClick={() => setSelectedRoomDetails(room)}
+                                                    title="View Details"
+                                                  >
+                                                    Details
+                                                  </button>
+
+                                                  {/* Bookmark button */}
+                                                  <button
+                                                    type="button"
+                                                    className="premium-action-pill bookmark-pill active"
+                                                    onClick={() => handleBookmarkRoom(room.roomId)}
+                                                    title="Bookmark Room"
+                                                  >
+                                                    <Bookmark size={13} fill="currentColor" />
+                                                  </button>
+                                                </div>
+                                              </div>
+                                            </div>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+                                    {filteredSavedRooms.length > 9 && (
+                                      <div className="premium-expand-btn-wrapper">
+                                        <button
+                                          type="button"
+                                          className="premium-expand-grid-btn"
+                                          onClick={() => setSavedRoomsExpanded(!savedRoomsExpanded)}
+                                        >
+                                          {savedRoomsExpanded ? "Show Less" : `View All (${filteredSavedRooms.length})`}
+                                        </button>
+                                      </div>
+                                    )}
+                                  </>
+                                );
+                              })()}
+
+                              {!viewingUserProfile && profileTab === "activity" && (
+                                <div className="profile-activity-list">
+                                  {activities.filter(a => String(a.username) === String(user?.username)).length === 0 ? (
+                                    <p className="profile-rooms-empty-text">No recent activity logged.</p>
+                                  ) : (
+                                    activities.filter(a => String(a.username) === String(user?.username)).slice(0, 10).map(act => (
+                                      <div key={act._id} className="profile-activity-item">
+                                        <span>You {act.action} room <strong>{act.roomTitle}</strong></span>
+                                        <span className="profile-activity-time">{formatLastActive(act.timestamp)}</span>
+                                      </div>
+                                    ))
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </div>
 
-                          <div className="cli-guideline-steps">
-                            <div className="cli-step-item">
-                              <div className="step-num-title-row">
-                                <span className="step-badge">Step 1</span>
-                                <span className="step-title">Install the CLI global runner</span>
-                              </div>
-                              <div className="terminal-code-block">
-                                <code>npm install -g code-expo-cli</code>
-                                <button
-                                  type="button"
-                                  className="cli-copy-btn"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText("npm install -g code-expo-cli");
-                                    addToast("CLI install command copied", "success");
-                                  }}
-                                >
-                                  <Copy size={12} />
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="cli-step-item">
-                              <div className="step-num-title-row">
-                                <span className="step-badge">Step 2</span>
-                                <span className="step-title">Authenticate using an API key generated above</span>
-                              </div>
-                              <div className="terminal-code-block">
-                                <code>code-expo login --token &lt;YOUR_API_KEY&gt;</code>
-                                <button
-                                  type="button"
-                                  className="cli-copy-btn"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText("code-expo login --token <YOUR_API_KEY>");
-                                    addToast("CLI login command copied", "success");
-                                  }}
-                                >
-                                  <Copy size={12} />
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="cli-step-item">
-                              <div className="step-num-title-row">
-                                <span className="step-badge">Step 3</span>
-                                <span className="step-title">Sync local directory to a live coding session</span>
-                              </div>
-                              <div className="terminal-code-block">
-                                <code>code-expo sync --room &lt;ROOM_ID&gt; --path ./src</code>
-                                <button
-                                  type="button"
-                                  className="cli-copy-btn"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText("code-expo sync --room <ROOM_ID> --path ./src");
-                                    addToast("CLI sync command copied", "success");
-                                  }}
-                                >
-                                  <Copy size={12} />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
                         </div>
+
                       </div>
                     )}
                   </div>
-                </div>
-              </div>
-            </motion.div>
-          )}
+                </motion.div>
+              )}
 
-          {activeSection === "helpdesk" && (
-            <motion.div
-              key="helpdesk"
-              {...pageMotionProps}
-              className="mobile-subpage-slide"
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="mobile-subpage-back-header">
-                <button
-                  type="button"
-                  className="mobile-rooms-back-btn"
-                  onClick={() => navigate("/dashboard/profile")}
-                >
-                  <ArrowLeft size={16} />
-                  <span>Back</span>
-                </button>
-                <span className="mobile-rooms-detail-title">Help Desk</span>
-              </div>
-              <HelpDesk />
-            </motion.div>
-          )}
 
-          {activeSection === "planner" && (
-            <motion.div
-              key="planner"
-              {...pageMotionProps}
-              className="mobile-subpage-slide"
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="mobile-subpage-back-header">
-                <button
-                  type="button"
-                  className="mobile-rooms-back-btn"
-                  onClick={() => navigate("/dashboard/rooms")}
+              {/* SETTINGS SECTION */}
+              {activeSection === "settings" && (
+                <motion.div
+                  key="settings"
+                  {...pageMotionProps}
+                  style={{ width: "100%", height: "100%" }}
                 >
-                  <ArrowLeft size={16} />
-                  <span>Back</span>
-                </button>
-                <span className="mobile-rooms-detail-title">Task Planner</span>
-              </div>
-              <TaskPlanner />
-            </motion.div>
-          )}
+                  <div className="settings-section-container mobile-subpage-slide">
+                    <div className="mobile-subpage-back-header">
+                      <button
+                        type="button"
+                        className="mobile-rooms-back-btn"
+                        onClick={() => handleMobileBack("/dashboard/profile")}
+                      >
+                        <ArrowLeft size={16} />
+                        <span>Back</span>
+                      </button>
+                      <span className="mobile-rooms-detail-title">Settings</span>
+                    </div>
+                    <div className="settings-tabbed-layout">
+                      <aside className="settings-tabs-sidebar">
+                        <button
+                          onClick={() => setSettingsTab("account")}
+                          className={`settings-tab-btn ${settingsTab === "account" ? "active" : ""}`}
+                        >
+                          <User size={14} /> Account Details
+                        </button>
+                        <button
+                          onClick={() => setSettingsTab("appearance")}
+                          className={`settings-tab-btn ${settingsTab === "appearance" ? "active" : ""}`}
+                        >
+                          <Laptop size={14} /> Theme & Appearance
+                        </button>
+                        <button
+                          onClick={() => setSettingsTab("editor")}
+                          className={`settings-tab-btn ${settingsTab === "editor" ? "active" : ""}`}
+                        >
+                          <BookOpen size={14} /> Editor Prefs
+                        </button>
+                        <button
+                          onClick={() => setSettingsTab("notifications")}
+                          className={`settings-tab-btn ${settingsTab === "notifications" ? "active" : ""}`}
+                        >
+                          <BellRing size={14} /> Notifications
+                        </button>
+                        <button
+                          onClick={() => setSettingsTab("security")}
+                          className={`settings-tab-btn ${settingsTab === "security" ? "active" : ""}`}
+                        >
+                          <Key size={14} /> Security
+                        </button>
+                        <button
+                          onClick={() => setSettingsTab("integrations")}
+                          className={`settings-tab-btn ${settingsTab === "integrations" ? "active" : ""}`}
+                        >
+                          <FolderGit size={14} /> Integrations & APIs
+                        </button>
+                      </aside>
 
-          {activeSection === "subscription" && (
-            <motion.div
-              key="subscription"
-              {...pageMotionProps}
-              className="mobile-subpage-slide"
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="mobile-subpage-back-header">
-                <button
-                  type="button"
-                  className="mobile-rooms-back-btn"
-                  onClick={() => navigate("/dashboard/profile")}
-                >
-                  <ArrowLeft size={16} />
-                  <span>Back</span>
-                </button>
-                <span className="mobile-rooms-detail-title">Premium Plans</span>
-              </div>
-              <SubscriptionPlans user={user} addToast={addToast} />
-            </motion.div>
-          )}
+                      <div className="settings-pane-content">
+                        {settingsTab === "account" && (
+                          <AccountSettings user={user} setUser={setUser} addToast={addToast} />
+                        )}
 
-          {(activeSection === "trust-safety" || activeSection === "feed-action") && (
-            <motion.div
-              key="trust-safety"
-              {...pageMotionProps}
-              className="mobile-subpage-slide"
-              style={{ width: "100%", height: "100%" }}
-            >
-              <div className="mobile-subpage-back-header">
-                <button
-                  type="button"
-                  className="mobile-rooms-back-btn"
-                  onClick={() => navigate("/dashboard/profile")}
+                        {settingsTab === "appearance" && (
+                          <div className="settings-pane-form">
+                            <h3>Theme & Appearance</h3>
+                            <p>Customize the look and feel of your workspace.</p>
+                            <div className="appearance-themes-grid">
+                              <div
+                                className={`appearance-theme-card ${(currentThemeMode === "system" || (!currentThemeMode && activeTheme === "system")) ? "active" : ""}`}
+                                onClick={() => handleThemeChange("system")}
+                              >
+                                <div className="theme-preview system">
+                                  <div className="theme-preview-half dark-half">
+                                    <div className="preview-decor-sidebar" />
+                                    <div className="preview-decor-editor">
+                                      <div className="decor-line code-blue" style={{ width: "65%" }} />
+                                      <div className="decor-line code-purple" style={{ width: "45%" }} />
+                                    </div>
+                                  </div>
+                                  <div className="theme-preview-half light-half">
+                                    <div className="preview-decor-editor">
+                                      <div className="decor-line code-yellow" style={{ width: "70%" }} />
+                                      <div className="decor-line code-green" style={{ width: "50%" }} />
+                                    </div>
+                                    <div className="preview-decor-chat" />
+                                  </div>
+                                </div>
+                                <span>System Default</span>
+                              </div>
+
+                              <div
+                                className={`appearance-theme-card ${currentThemeMode === "dark" ? "active" : ""}`}
+                                onClick={() => handleThemeChange("dark")}
+                              >
+                                <div className="theme-preview dark">
+                                  <div className="preview-decor-sidebar" />
+                                  <div className="preview-decor-editor">
+                                    <div className="decor-line code-blue" style={{ width: "60%" }} />
+                                    <div className="decor-line code-purple" style={{ width: "40%" }} />
+                                    <div className="decor-line code-yellow" style={{ width: "75%" }} />
+                                    <div className="decor-line code-green" style={{ width: "50%" }} />
+                                  </div>
+                                  <div className="preview-decor-chat" />
+                                </div>
+                                <span>Dark Mode</span>
+                              </div>
+
+                              <div
+                                className={`appearance-theme-card ${currentThemeMode === "light" ? "active" : ""}`}
+                                onClick={() => handleThemeChange("light")}
+                              >
+                                <div className="theme-preview light">
+                                  <div className="preview-decor-sidebar" />
+                                  <div className="preview-decor-editor">
+                                    <div className="decor-line code-blue" style={{ width: "60%" }} />
+                                    <div className="decor-line code-purple" style={{ width: "40%" }} />
+                                    <div className="decor-line code-yellow" style={{ width: "75%" }} />
+                                    <div className="decor-line code-green" style={{ width: "50%" }} />
+                                  </div>
+                                  <div className="preview-decor-chat" />
+                                </div>
+                                <span>Light Mode</span>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {settingsTab === "editor" && (
+                          <div className="settings-pane-form">
+                            <h3>Editor & Workspace Settings</h3>
+                            <p>Customize the Monaco code compiler and workspace canvas preferences.</p>
+
+                            <div className="settings-form-row">
+                              <div className="settings-form-field flex-1">
+                                <label htmlFor="pref-editor-fontsize">Font Size (px)</label>
+                                <input id="pref-editor-fontsize" type="number" value={dashEditorFontSize} onChange={handleEditorFontSizeChange} min="12" max="24" />
+                              </div>
+                              <div className="settings-form-field flex-1">
+                                <label htmlFor="pref-editor-tabsize">Tab Size</label>
+                                <select id="pref-editor-tabsize" value={dashEditorTabSize} onChange={handleEditorTabSizeChange}>
+                                  <option value={2}>2 spaces</option>
+                                  <option value={4}>4 spaces</option>
+                                  <option value={8}>8 spaces</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="settings-form-row">
+                              <div className="settings-form-field flex-1">
+                                <label htmlFor="pref-editor-roomlang">Default Room Language</label>
+                                <select id="pref-editor-roomlang" value={dashDefaultLanguage} onChange={handleDefaultLanguageChange}>
+                                  <option value="javascript">JavaScript</option>
+                                  <option value="python">Python</option>
+                                  <option value="cpp">C++</option>
+                                  <option value="java">Java</option>
+                                  <option value="html">HTML, CSS & JavaScript</option>
+                                </select>
+                              </div>
+                              <div className="settings-form-field flex-1">
+                                <label htmlFor="pref-editor-wbgrid">Default Whiteboard Grid</label>
+                                <select id="pref-editor-wbgrid" value={dashWhiteboardGrid} onChange={handleWhiteboardGridChange}>
+                                  <option value="dots">Dots</option>
+                                  <option value="lines">Grid Lines</option>
+                                  <option value="none">None</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="settings-form-row">
+                              <div className="settings-form-field flex-1">
+                                <label htmlFor="pref-editor-autocomplete">AI IntelliSense Autocomplete</label>
+                                <select id="pref-editor-autocomplete" value={dashEditorSuggestions} onChange={handleEditorSuggestionsChange}>
+                                  <option value="ai">AI-Powered (Smart Autocomplete) ✨</option>
+                                  <option value="standard">Standard Autocomplete</option>
+                                  <option value="disabled">Disabled</option>
+                                </select>
+                              </div>
+                              <div className="settings-form-field flex-1">
+                                <label htmlFor="pref-editor-autosave">Auto-Save Frequency</label>
+                                <select id="pref-editor-autosave" value={dashEditorAutoSave} onChange={handleEditorAutoSaveChange}>
+                                  <option value="off">Manual Save Only</option>
+                                  <option value="5">Every 5 Seconds</option>
+                                  <option value="30">Every 30 Seconds</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            <div className="settings-toggle-row">
+                              <div className="toggle-info">
+                                <span className="toggle-label">Minimap Preview</span>
+                                <span className="toggle-desc">Show mini outline code map on the right side of the canvas</span>
+                              </div>
+                              <label className="ce-switch">
+                                <input type="checkbox" checked={dashEditorMinimap} onChange={handleEditorMinimapChange} />
+                                <span className="ce-switch-slider" />
+                              </label>
+                            </div>
+
+                            <div className="settings-toggle-row">
+                              <div className="toggle-info">
+                                <span className="toggle-label">Word Wrap</span>
+                                <span className="toggle-desc">Auto-wrap long code lines to fit the viewport boundary</span>
+                              </div>
+                              <label className="ce-switch">
+                                <input type="checkbox" checked={dashEditorWordWrap} onChange={handleEditorWordWrapChange} />
+                                <span className="ce-switch-slider" />
+                              </label>
+                            </div>
+
+                            <div className="settings-toggle-row">
+                              <div className="toggle-info">
+                                <span className="toggle-label">Line Numbers</span>
+                                <span className="toggle-desc">Display line numbers in the editor margin gutter</span>
+                              </div>
+                              <label className="ce-switch">
+                                <input type="checkbox" checked={dashEditorLineNumbers} onChange={handleEditorLineNumbersChange} />
+                                <span className="ce-switch-slider" />
+                              </label>
+                            </div>
+                          </div>
+                        )}
+
+                        {settingsTab === "notifications" && (
+                          <div className="settings-pane-form">
+                            <h3>Notification Settings</h3>
+                            <p>Manage when you want to receive real-time dashboard notifications.</p>
+
+                            <div className="settings-toggle-row">
+                              <div className="toggle-info">
+                                <span className="toggle-label">Room Join Request Alerts</span>
+                                <span className="toggle-desc">Get notified immediately when someone requests to join your room</span>
+                              </div>
+                              <label className="ce-switch">
+                                <input type="checkbox" checked={notifApprovalAlerts} onChange={handleApprovalAlertsChange} />
+                                <span className="ce-switch-slider" />
+                              </label>
+                            </div>
+
+                            <div className="settings-toggle-row">
+                              <div className="toggle-info">
+                                <span className="toggle-label">Direct Message Tones</span>
+                                <span className="toggle-desc">Receive popups when other developers ping you in DM chats</span>
+                              </div>
+                              <label className="ce-switch">
+                                <input type="checkbox" checked={notifMentionAlerts} onChange={handleMentionAlertsChange} />
+                                <span className="ce-switch-slider" />
+                              </label>
+                            </div>
+
+                            <div className="settings-toggle-row">
+                              <div className="toggle-info">
+                                <div className="toggle-title-with-icon" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                  {notifSoundEnabled ? (
+                                    <Volume2 className={`toggle-icon-audio ${isSoundTesting ? "audio-pulse" : ""}`} size={18} style={{ color: "var(--ce-accent, #f59e0b)" }} />
+                                  ) : (
+                                    <VolumeX className="toggle-icon-audio muted" size={18} style={{ color: "var(--ce-text-muted, #9ca3af)" }} />
+                                  )}
+                                  <span className="toggle-label" style={{ margin: 0 }}>Notification Sound Effects</span>
+                                </div>
+                                <span className="toggle-desc">Play the signature Code-Expo alert sound for notifications and room join requests</span>
+                              </div>
+                              <div className="toggle-actions-wrapper" style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                                {notifSoundEnabled && (
+                                  <button
+                                    className={`ce-sound-test-btn ${isSoundTesting ? "playing" : ""}`}
+                                    onClick={handleTestSound}
+                                    title="Play Test Sound"
+                                    type="button"
+                                  >
+                                    {isSoundTesting ? (
+                                      <div className="soundwave-container">
+                                        <span className="stroke"></span>
+                                        <span className="stroke"></span>
+                                        <span className="stroke"></span>
+                                        <span className="stroke"></span>
+                                      </div>
+                                    ) : (
+                                      <Play size={10} fill="currentColor" style={{ marginRight: "2px" }} />
+                                    )}
+                                    <span>{isSoundTesting ? "Testing" : "Test"}</span>
+                                  </button>
+                                )}
+                                <label className="ce-switch">
+                                  <input type="checkbox" checked={notifSoundEnabled} onChange={handleSoundEnabledChange} />
+                                  <span className="ce-switch-slider" />
+                                </label>
+                              </div>
+                            </div>
+
+                            <div className="settings-toggle-row">
+                              <div className="toggle-info">
+                                <div className="toggle-title-with-icon" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                                  {sendMessageNotification ? (
+                                    <Volume2 className="toggle-icon-audio" size={18} style={{ color: "var(--ce-accent, #f59e0b)" }} />
+                                  ) : (
+                                    <VolumeX className="toggle-icon-audio muted" size={18} style={{ color: "var(--ce-text-muted, #9ca3af)" }} />
+                                  )}
+                                  <span className="toggle-label" style={{ margin: 0 }}>Message Sound Effects</span>
+                                </div>
+                                <span className="toggle-desc">Play satisfying audio tones when sending or receiving direct chat messages</span>
+                              </div>
+                              <label className="ce-switch">
+                                <input type="checkbox" checked={sendMessageNotification} onChange={handleSendMessageNotificationChange} />
+                                <span className="ce-switch-slider" />
+                              </label>
+                            </div>
+                          </div>
+                        )}
+
+                        {settingsTab === "security" && (
+                          <SecuritySettings user={user} addToast={addToast} />
+                        )}
+
+                        {settingsTab === "integrations" && (
+                          <div className="settings-pane-form integrations-pane">
+                            <h3>Integrations & API Services</h3>
+                            <p>Connect your account to third-party services and generate personal API tokens for CLI tool access.</p>
+
+                            {/* GitHub Integration Section */}
+                            <div className="integration-card-wrapper">
+                              <div className="integration-card-header">
+                                <div className="integration-service-meta">
+                                  <div className="integration-icon-bg github">
+                                    <Code size={18} style={{ color: "#fff" }} />
+                                  </div>
+                                  <div>
+                                    <h4>GitHub Integration</h4>
+                                    <span className="integration-desc-small">Link repositories, push files, and collaborate.</span>
+                                  </div>
+                                </div>
+                                {gitConnectionInfo ? (
+                                  <span className="badge-status-new success">Connected</span>
+                                ) : (
+                                  <span className="badge-status-new danger">Disconnected</span>
+                                )}
+                              </div>
+
+                              {gitConnectionInfo ? (
+                                <div className="git-connected-container">
+                                  <div className="git-user-profile">
+                                    <img src={gitConnectionInfo.avatar_url} alt={gitConnectionInfo.login} className="git-avatar" />
+                                    <div className="git-user-details">
+                                      <strong>{gitConnectionInfo.name}</strong>
+                                      <a href={gitConnectionInfo.html_url} target="_blank" rel="noopener noreferrer" className="git-profile-link">
+                                        @{gitConnectionInfo.login}
+                                      </a>
+                                    </div>
+                                  </div>
+                                  <div className="git-connected-actions">
+                                    <div className="settings-form-field flex-1" style={{ maxWidth: "240px" }}>
+                                      <label>Default Repo Branch</label>
+                                      <div style={{ display: "flex", gap: "8px" }}>
+                                        <input
+                                          type="text"
+                                          value={gitDefaultBranch}
+                                          onChange={(e) => setGitDefaultBranch(e.target.value)}
+                                          placeholder="main"
+                                        />
+                                        <button className="settings-save-btn" onClick={handleSaveGitBranch} style={{ padding: "0 12px" }}>Save</button>
+                                      </div>
+                                    </div>
+                                    <button className="settings-btn-revoke danger" onClick={handleDisconnectGitHub}>
+                                      Disconnect GitHub
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <form onSubmit={handleVerifyGitHubToken} className="git-disconnected-form">
+                                  <div className="settings-form-field">
+                                    <label>GitHub Personal Access Token (PAT)</label>
+                                    <div className="input-with-action-wrapper">
+                                      <input
+                                        type={showGitToken ? "text" : "password"}
+                                        placeholder="ghp_..."
+                                        value={gitHubToken}
+                                        onChange={(e) => setGitHubToken(e.target.value)}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="input-action-btn"
+                                        onClick={() => setShowGitToken(!showGitToken)}
+                                      >
+                                        {showGitToken ? <EyeOff size={16} /> : <Eye size={16} />}
+                                      </button>
+                                    </div>
+                                    <span className="field-help-hint">
+                                      Create a classic token with `read:user` scope on GitHub settings to sync user stats.
+                                    </span>
+                                  </div>
+
+                                  <div className="settings-form-row">
+                                    <div className="settings-form-field flex-1">
+                                      <label>Default Branch</label>
+                                      <input
+                                        type="text"
+                                        value={gitDefaultBranch}
+                                        onChange={(e) => setGitDefaultBranch(e.target.value)}
+                                        placeholder="main"
+                                      />
+                                    </div>
+                                    <div className="settings-form-field flex-1" style={{ justifyContent: "flex-end" }}>
+                                      <button
+                                        type="submit"
+                                        className="settings-save-btn"
+                                        disabled={isVerifyingGit}
+                                        style={{ width: "100%", alignSelf: "unset" }}
+                                      >
+                                        {isVerifyingGit ? "Verifying..." : "Verify & Connect"}
+                                      </button>
+                                    </div>
+                                  </div>
+                                </form>
+                              )}
+                            </div>
+
+                            <div className="settings-divider-horizontal" />
+
+                            {/* Personal API Keys Section */}
+                            <div className="integration-card-wrapper api-keys-section">
+                              <h4>Personal Access Keys</h4>
+                              <p className="section-desc-sub text-muted" style={{ marginTop: "-10px", marginBottom: "16px", fontSize: "0.78rem" }}>
+                                Generate secure tokens to interface with the CODE-EXPO command line tools and automated runners.
+                              </p>
+
+                              <div className="generate-api-key-form">
+                                <div className="settings-form-field">
+                                  <label>New Key Identifier / Name</label>
+                                  <div style={{ display: "flex", gap: "12px" }}>
+                                    <input
+                                      type="text"
+                                      placeholder="e.g. VSCode-Local-Dev"
+                                      value={apiKeyName}
+                                      onChange={(e) => setApiKeyName(e.target.value)}
+                                      style={{ flex: 1 }}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="settings-save-btn"
+                                      onClick={() => {
+                                        handleGenerateApiKey(apiKeyName);
+                                        setApiKeyName("");
+                                      }}
+                                    >
+                                      Generate Key
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {newlyGeneratedKey && (
+                                <div className="generated-key-alert success">
+                                  <div className="alert-content">
+                                    <strong>New API Key Created!</strong>
+                                    <p>Copy this key now. For security reasons, it will not be displayed again.</p>
+                                    <div className="key-display-copy-row">
+                                      <code className="raw-key-code">{newlyGeneratedKey}</code>
+                                      <button
+                                        className="copy-key-btn"
+                                        onClick={(e) => {
+                                          navigator.clipboard.writeText(newlyGeneratedKey);
+                                          addToast("API Key copied to clipboard", "success");
+                                        }}
+                                      >
+                                        <Check size={14} /> Copy
+                                      </button>
+                                    </div>
+                                    <button className="btn-close-alert" onClick={() => setNewlyGeneratedKey(null)}>
+                                      I've Copied the Key
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              <div className="active-keys-table-container">
+                                <h5>Active Keys</h5>
+                                {apiKeys.length === 0 ? (
+                                  <p className="no-active-keys-hint">No active API keys found. Generate one above to get started.</p>
+                                ) : (
+                                  <div className="keys-list-container">
+                                    {apiKeys.map(key => (
+                                      <div key={key.id} className="key-list-row-item">
+                                        <div className="key-info-meta">
+                                          <strong className="key-item-name">{key.name}</strong>
+                                          <div className="key-item-details">
+                                            <code className="key-prefix-hint">{key.prefix}</code>
+                                            <span className="dot-divider" />
+                                            <span>Created: {new Date(key.createdAt).toLocaleDateString()}</span>
+                                          </div>
+                                        </div>
+                                        <button
+                                          className="key-revoke-btn"
+                                          title="Revoke Key"
+                                          onClick={() => handleRevokeApiKey(key.id)}
+                                        >
+                                          Delete
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="settings-divider-horizontal" />
+
+                            {/* Code-Expo CLI Connection Center */}
+                            <div className="integration-card-wrapper cli-integration-card">
+                              <div className="cli-header-row">
+                                <Terminal size={18} className="cli-icon-neon" />
+                                <div>
+                                  <h4>CODE-EXPO Command Line Interface (CLI)</h4>
+                                  <span className="integration-desc-small" style={{ display: "block", marginTop: "2px" }}>
+                                    Synchronize local folders, run compilers, and connect your terminal environment directly to workspaces.
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="cli-guideline-steps">
+                                <div className="cli-step-item">
+                                  <div className="step-num-title-row">
+                                    <span className="step-badge">Step 1</span>
+                                    <span className="step-title">Install the CLI global runner</span>
+                                  </div>
+                                  <div className="terminal-code-block">
+                                    <code>npm install -g code-expo-cli</code>
+                                    <button
+                                      type="button"
+                                      className="cli-copy-btn"
+                                      onClick={() => {
+                                        navigator.clipboard.writeText("npm install -g code-expo-cli");
+                                        addToast("CLI install command copied", "success");
+                                      }}
+                                    >
+                                      <Copy size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="cli-step-item">
+                                  <div className="step-num-title-row">
+                                    <span className="step-badge">Step 2</span>
+                                    <span className="step-title">Authenticate using an API key generated above</span>
+                                  </div>
+                                  <div className="terminal-code-block">
+                                    <code>code-expo login --token &lt;YOUR_API_KEY&gt;</code>
+                                    <button
+                                      type="button"
+                                      className="cli-copy-btn"
+                                      onClick={() => {
+                                        navigator.clipboard.writeText("code-expo login --token <YOUR_API_KEY>");
+                                        addToast("CLI login command copied", "success");
+                                      }}
+                                    >
+                                      <Copy size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="cli-step-item">
+                                  <div className="step-num-title-row">
+                                    <span className="step-badge">Step 3</span>
+                                    <span className="step-title">Sync local directory to a live coding session</span>
+                                  </div>
+                                  <div className="terminal-code-block">
+                                    <code>code-expo sync --room &lt;ROOM_ID&gt; --path ./src</code>
+                                    <button
+                                      type="button"
+                                      className="cli-copy-btn"
+                                      onClick={() => {
+                                        navigator.clipboard.writeText("code-expo sync --room <ROOM_ID> --path ./src");
+                                        addToast("CLI sync command copied", "success");
+                                      }}
+                                    >
+                                      <Copy size={12} />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {activeSection === "helpdesk" && (
+                <motion.div
+                  key="helpdesk"
+                  {...pageMotionProps}
+                  className="mobile-subpage-slide"
+                  style={{ width: "100%", height: "100%" }}
                 >
-                  <ArrowLeft size={16} />
-                  <span>Back</span>
-                </button>
-                <span className="mobile-rooms-detail-title">Feed Action</span>
-              </div>
-              <TrustSafety user={user} addToast={addToast} />
-            </motion.div>
-          )}
+                  <div className="mobile-subpage-back-header">
+                    <button
+                      type="button"
+                      className="mobile-rooms-back-btn"
+                      onClick={() => handleMobileBack("/dashboard/profile")}
+                    >
+                      <ArrowLeft size={16} />
+                      <span>Back</span>
+                    </button>
+                    <span className="mobile-rooms-detail-title">Help Desk</span>
+                  </div>
+                  <HelpDesk />
+                </motion.div>
+              )}
+
+              {activeSection === "planner" && (
+                <motion.div
+                  key="planner"
+                  {...pageMotionProps}
+                  className="mobile-subpage-slide"
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className="mobile-subpage-back-header">
+                    <button
+                      type="button"
+                      className="mobile-rooms-back-btn"
+                      onClick={() => handleMobileBack("/dashboard/rooms")}
+                    >
+                      <ArrowLeft size={16} />
+                      <span>Back</span>
+                    </button>
+                    <span className="mobile-rooms-detail-title">Task Planner</span>
+                  </div>
+                  <TaskPlanner />
+                </motion.div>
+              )}
+
+              {activeSection === "subscription" && (
+                <motion.div
+                  key="subscription"
+                  {...pageMotionProps}
+                  className="mobile-subpage-slide"
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className="mobile-subpage-back-header">
+                    <button
+                      type="button"
+                      className="mobile-rooms-back-btn"
+                      onClick={() => handleMobileBack("/dashboard/profile")}
+                    >
+                      <ArrowLeft size={16} />
+                      <span>Back</span>
+                    </button>
+                    <span className="mobile-rooms-detail-title">Premium Plans</span>
+                  </div>
+                  <SubscriptionPlans user={user} addToast={addToast} />
+                </motion.div>
+              )}
+
+              {(activeSection === "trust-safety" || activeSection === "feed-action") && (
+                <motion.div
+                  key="trust-safety"
+                  {...pageMotionProps}
+                  className="mobile-subpage-slide"
+                  style={{ width: "100%", height: "100%" }}
+                >
+                  <div className="mobile-subpage-back-header">
+                    <button
+                      type="button"
+                      className="mobile-rooms-back-btn"
+                      onClick={() => handleMobileBack("/dashboard/profile")}
+                    >
+                      <ArrowLeft size={16} />
+                      <span>Back</span>
+                    </button>
+                    <span className="mobile-rooms-detail-title">Feed Action</span>
+                  </div>
+                  <TrustSafety user={user} addToast={addToast} />
+                </motion.div>
+              )}
             </>
           );
           return isMobileTransition ? (

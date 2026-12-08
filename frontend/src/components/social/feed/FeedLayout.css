@@ -35,16 +35,15 @@ body.light,
   --feed-btn-following-color: #0f172a;
 }
 
-/* Base Feed Layout Container */
+/* Base Feed Layout Container (Desktop Independent Column Scroll) */
 .rebuilt-feed-root {
   background-color: var(--feed-bg);
   color: var(--feed-text);
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   width: 100%;
-  height: auto;
-  min-height: 100vh;
-  overflow-y: auto;
-  overflow-x: hidden;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
   -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
 }
@@ -58,7 +57,7 @@ body.light,
   gap: 20px;
   justify-content: center;
   align-items: start;
-  height: auto;
+  height: 100%;
   box-sizing: border-box;
 }
 
@@ -66,9 +65,9 @@ body.light,
 .rebuilt-left-column,
 .rebuilt-center-column,
 .rebuilt-right-column {
-  height: auto;
-  max-height: none;
-  overflow-y: visible;
+  height: 100%;
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
   overflow-x: hidden;
   scroll-behavior: auto !important;
   -webkit-overflow-scrolling: touch;

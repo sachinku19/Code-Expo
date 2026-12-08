@@ -21039,9 +21039,13 @@ select option {
     }
   }
 
+  @keyframes mobileSmoothFade {
+    from { opacity: 0.72; transform: translate3d(0, 6px, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+  }
+
   .rooms-section-container.mobile-detail-open.mobile-nav-forward .rooms-explorer-content {
-    animation: mobileRoomsSlideInFromRight 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    will-change: transform, opacity;
+    animation: mobileSmoothFade 0.14s ease-out forwards;
   }
 
   .rooms-section-container.mobile-nav-back:not(.mobile-detail-open) .mobile-explore-actions-bar,
@@ -21050,8 +21054,7 @@ select option {
   .rooms-section-container.mobile-nav-back:not(.mobile-detail-open) .mobile-rooms-bottom-quick-row,
   .rooms-section-container.mobile-nav-back:not(.mobile-detail-open) .mobile-rooms-bottom-dual-row,
   .rooms-section-container.mobile-nav-back:not(.mobile-detail-open) .mobile-rooms-planner-banner {
-    animation: mobileRoomsSlideInFromLeft 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    will-change: transform, opacity;
+    animation: none !important;
   }
 
   .rooms-section-container.mobile-detail-open .mobile-rooms-detail-header,
@@ -21135,13 +21138,11 @@ select option {
   }
 
   .profile-section-container.mobile-detail-open.mobile-nav-forward .profile-main-body {
-    animation: mobileRoomsSlideInFromRight 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    will-change: transform, opacity;
+    animation: mobileSmoothFade 0.14s ease-out forwards;
   }
 
   .profile-section-container.mobile-nav-back:not(.mobile-detail-open) .github-profile-layout {
-    animation: mobileRoomsSlideInFromLeft 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    will-change: transform, opacity;
+    animation: none !important;
   }
 
   .profile-section-container:not(.mobile-detail-open) .mobile-profile-hub {
@@ -22167,13 +22168,25 @@ select option {
   }
 
   .mobile-subpage-slide {
-    animation: mobileRoomsSlideInFromRight 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    will-change: transform, opacity;
+    animation: mobileSmoothFade 0.14s ease-out forwards;
   }
 
-  /* Mobile Rooms Hub: smooth slight vertical scroll with clean card proportions */
+  /* Eliminate Android WebView backdrop-filter scroll/transition lag */
+  .ce-direct-messages-layout,
+  .ce-card,
+  .glass-card,
+  .premium-glass-card,
+  .mobile-rooms-planner-banner,
+  .mobile-rooms-dashboard-banner {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* Mobile Rooms Hub: dynamically fills phone display height while remaining scrollable on compact screens */
   .ce-dashboard-container:has(.rooms-section-container:not(.mobile-detail-open)) {
-    padding: 16px 12px 26px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: clamp(12px, 1.8vh, 18px) 12px clamp(14px, 2vh, 22px) !important;
     height: auto !important;
     max-height: none !important;
     min-height: 100% !important;
@@ -22182,14 +22195,20 @@ select option {
   }
 
   .ce-dashboard-container:has(.rooms-section-container:not(.mobile-detail-open))>div {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
     height: auto !important;
-    min-height: 0 !important;
+    min-height: 100% !important;
   }
 
   .rooms-section-container:not(.mobile-detail-open) {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
     height: auto !important;
-    min-height: 0 !important;
-    gap: 14px !important;
+    min-height: 100% !important;
+    gap: clamp(10px, 1.8vh, 16px) !important;
     overflow: visible !important;
     touch-action: pan-y !important;
   }
@@ -22202,7 +22221,7 @@ select option {
 
   .rooms-section-container:not(.mobile-detail-open) .mobile-action-trigger-btn {
     flex-direction: column !important;
-    min-height: 104px !important;
+    min-height: clamp(92px, 13.5vh, 124px) !important;
     padding: 14px 12px !important;
     border-radius: 16px !important;
     gap: 9px !important;
@@ -22216,7 +22235,7 @@ select option {
 
   .rooms-section-container:not(.mobile-detail-open) .mobile-rooms-dashboard-banner {
     flex: none !important;
-    min-height: 104px !important;
+    min-height: clamp(92px, 13.5vh, 120px) !important;
     margin: 0 !important;
     padding: 14px 16px !important;
     border-radius: 16px !important;
@@ -22232,12 +22251,15 @@ select option {
   }
 
   .rooms-section-container:not(.mobile-detail-open) .rooms-split-layout {
-    flex: none !important;
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
     min-height: 0 !important;
     height: auto !important;
   }
 
   .rooms-section-container:not(.mobile-detail-open) .rooms-explorer-content {
+    flex: 1 1 auto !important;
     padding-left: 0 !important;
     padding-right: 0 !important;
     height: auto !important;
@@ -22247,10 +22269,10 @@ select option {
   }
 
   .rooms-section-container:not(.mobile-detail-open) .rooms-explorer-content .ce-pill-switcher-container {
-    flex: none !important;
+    flex: 1 1 auto !important;
     min-height: 0 !important;
     margin: 0 !important;
-    gap: 14px !important;
+    gap: clamp(10px, 1.8vh, 16px) !important;
     display: flex !important;
     flex-direction: column !important;
     flex-wrap: nowrap !important;
@@ -22258,14 +22280,14 @@ select option {
 
   .rooms-section-container:not(.mobile-detail-open) .rooms-explorer-content .ce-pill-switcher {
     grid-template-rows: none !important;
-    gap: 10px !important;
+    gap: clamp(8px, 1.4vh, 12px) 10px !important;
     flex: none !important;
     min-height: 0 !important;
   }
 
   .rooms-section-container:not(.mobile-detail-open) .rooms-explorer-content .ce-pill-btn,
   .rooms-section-container:not(.mobile-detail-open) .rooms-explorer-content .ce-pill-btn.active {
-    min-height: 76px !important;
+    min-height: clamp(68px, 10vh, 92px) !important;
     height: auto !important;
     padding: 12px 10px !important;
   }
@@ -22277,7 +22299,7 @@ select option {
   }
 
   .rooms-section-container:not(.mobile-detail-open) .mobile-quick-tile-btn {
-    min-height: 50px !important;
+    min-height: clamp(48px, 6.6vh, 62px) !important;
     padding: 10px 12px !important;
     border-radius: 14px !important;
   }
@@ -22287,15 +22309,15 @@ select option {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 10px !important;
     width: 100% !important;
-    flex: none !important;
-    min-height: 0 !important;
+    flex: 1 1 auto !important;
+    min-height: clamp(128px, 18vh, 176px) !important;
     align-items: stretch !important;
   }
 
   .rooms-section-container:not(.mobile-detail-open) .mobile-rooms-planner-banner {
     flex: none !important;
-    height: auto !important;
-    min-height: 132px !important;
+    height: 100% !important;
+    min-height: clamp(128px, 18vh, 176px) !important;
     margin: 0 !important;
     padding: 14px 14px 16px !important;
     border-radius: 16px !important;
