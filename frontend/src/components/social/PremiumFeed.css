@@ -2279,10 +2279,60 @@ html {
   scroll-behavior: smooth;
 }
 
-/* Hide desktop story viewer navigation arrows on small mobile viewports */
+/* Instagram-style full-page Story Viewer on mobile (<= 768px) — desktop unchanged */
 @media (max-width: 768px) {
   .story-viewer-nav-btn {
     display: none !important;
+  }
+
+  .story-viewer-overlay,
+  .light .story-viewer-overlay,
+  .light-mode .story-viewer-overlay,
+  .light-theme .story-viewer-overlay,
+  body.light .story-viewer-overlay {
+    width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #000000 !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    overscroll-behavior: none !important;
+    touch-action: manipulation !important;
+  }
+
+  .story-viewer-card {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    max-height: 100vh !important;
+    max-height: 100dvh !important;
+    aspect-ratio: auto !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    touch-action: none !important;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .story-viewer-progress-wrap {
+    top: calc(10px + env(safe-area-inset-top, 0px)) !important;
+    left: max(10px, env(safe-area-inset-left, 0px)) !important;
+    right: max(10px, env(safe-area-inset-right, 0px)) !important;
+    width: auto !important;
+  }
+
+  .story-viewer-top-header {
+    top: calc(22px + env(safe-area-inset-top, 0px)) !important;
+    left: max(12px, env(safe-area-inset-left, 0px)) !important;
+    right: max(12px, env(safe-area-inset-right, 0px)) !important;
+  }
+
+  .story-viewer-bottom-bar {
+    padding: 16px max(14px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px)) !important;
   }
 }
 

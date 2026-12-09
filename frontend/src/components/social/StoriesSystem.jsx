@@ -141,6 +141,26 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
   const mediaInputRef = useRef(null);
   const scrollContainerRef = useRef(null);
   const previewCardRef = useRef(null);
+  const storyPressRef = useRef({
+    active: false,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    isPausedByHold: false
+  });
+  const holdTimerRef = useRef(null);
+  const lastTouchTimeRef = useRef(0);
+
+  const clearStoryHoldTimer = () => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearStoryHoldTimer();
+  }, []);
 
   // Smooth & Stable Pointer Dragging Algorithm
   const handlePointerDownText = (e) => {
@@ -242,6 +262,126 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
       } catch (e) { }
       return updated;
     });
+  };
+
+  const openStoryGroup = (group, startIdx = null) => {
+    if (!group || !group.stories?.length) return;
+    clearStoryHoldTimer();
+    const firstUnreadIdx = group.stories.findIndex((s) => !readStories.has(s._id));
+    const resolvedIdx = startIdx !== null ? startIdx : (firstUnreadIdx >= 0 ? firstUnreadIdx : 0);
+    const safeIdx = Math.max(0, Math.min(resolvedIdx, group.stories.length - 1));
+    setActiveStoryGroup(group);
+    setActiveStoryIndex(safeIdx);
+    markStoryAsRead(group.stories[safeIdx]?._id);
+    setStoryProgress(0);
+    setShowStoryComments(false);
+    setPollVote(null);
+    setQuestionAnswer("");
+    setIsPaused(false);
+  };
+
+  const jumpToStoryGroup = (delta) => {
+    if (!activeStoryGroup) return;
+    const currentGroupIdx = storyGroups.findIndex((g) => g.username === activeStoryGroup.username);
+    const targetIdx = currentGroupIdx + delta;
+    if (targetIdx >= 0 && targetIdx < storyGroups.length) {
+      const targetGroup = storyGroups[targetIdx];
+      openStoryGroup(targetGroup, delta < 0 ? 0 : null);
+    } else {
+      setActiveStoryGroup(null);
+    }
+  };
+
+  const handleSelectStorySegment = (index) => {
+    if (!activeStoryGroup || index < 0 || index >= activeStoryGroup.stories.length) return;
+    setActiveStoryIndex(index);
+    markStoryAsRead(activeStoryGroup.stories[index]?._id);
+    setStoryProgress(0);
+    setShowStoryComments(false);
+    setPollVote(null);
+    setQuestionAnswer("");
+  };
+
+  const handleViewerPressStart = (e, clientX, clientY, isTouch) => {
+    e.stopPropagation();
+    if (isTouch) {
+      lastTouchTimeRef.current = Date.now();
+    } else if (Date.now() - lastTouchTimeRef.current < 500) {
+      return;
+    }
+    if (showStoryComments || showOptionsDropdown || storyToDelete) return;
+
+    clearStoryHoldTimer();
+    storyPressRef.current = {
+      active: true,
+      startX: clientX,
+      startY: clientY,
+      startTime: Date.now(),
+      isPausedByHold: false
+    };
+
+    holdTimerRef.current = setTimeout(() => {
+      if (storyPressRef.current.active) {
+        storyPressRef.current.isPausedByHold = true;
+        setIsPaused(true);
+      }
+    }, 180);
+  };
+
+  const handleViewerPressEnd = (e, clientX, clientY, isTouch) => {
+    e.stopPropagation();
+    clearStoryHoldTimer();
+    if (!isTouch && Date.now() - lastTouchTimeRef.current < 500) {
+      return;
+    }
+
+    const press = storyPressRef.current;
+    storyPressRef.current.active = false;
+    setIsPaused(false);
+
+    if (!press?.active || showStoryComments || showOptionsDropdown || storyToDelete) {
+      return;
+    }
+
+    if (press.isPausedByHold) {
+      return;
+    }
+
+    const dx = clientX - press.startX;
+    const dy = clientY - press.startY;
+    const absX = Math.abs(dx);
+    const absY = Math.abs(dy);
+
+    // Swipe down closes story viewer (Instagram gesture)
+    if (dy > 90 && dy > absX * 1.4) {
+      setActiveStoryGroup(null);
+      return;
+    }
+
+    // Horizontal swipe jumps to next / previous user's story group
+    if (absX > 48 && absX > absY * 1.35) {
+      if (dx < 0) jumpToStoryGroup(1);
+      else jumpToStoryGroup(-1);
+      return;
+    }
+
+    // Quick tap: left 30% goes previous story part, right 70% goes next story part
+    if (absX < 18 && absY < 18 && Date.now() - press.startTime < 280) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const relX = rect.width ? (clientX - rect.left) / rect.width : 0.5;
+      if (relX < 0.3) {
+        handlePrevStory();
+      } else {
+        handleNextStory();
+      }
+    }
+  };
+
+  const handleViewerPressCancel = (e) => {
+    e.stopPropagation();
+    clearStoryHoldTimer();
+    storyPressRef.current.active = false;
+    setIsPaused(false);
   };
 
   const handleNextStory = () => {
@@ -691,15 +831,7 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
             return (
               <div 
                 className="premium-story-bubble self" 
-                onClick={() => {
-                  setActiveStoryGroup(selfGroup);
-                  setActiveStoryIndex(0);
-                  markStoryAsRead(selfGroup.stories[0]?._id);
-                  setStoryProgress(0);
-                  setShowStoryComments(false);
-                  setPollVote(null);
-                  setQuestionAnswer("");
-                }}
+                onClick={() => openStoryGroup(selfGroup)}
               >
                 <div className="premium-story-ring">
                   <svg className="story-ring-svg" viewBox="0 0 68 68">
@@ -812,15 +944,7 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
               <div
                 key={group.username}
                 className="premium-story-bubble"
-                onClick={() => {
-                  setActiveStoryGroup(group);
-                  setActiveStoryIndex(0);
-                  markStoryAsRead(group.stories[0]?._id);
-                  setStoryProgress(0);
-                  setShowStoryComments(false);
-                  setPollVote(null);
-                  setQuestionAnswer("");
-                }}
+                onClick={() => openStoryGroup(group)}
               >
                 <div className="premium-story-ring">
                   <svg className="story-ring-svg" viewBox="0 0 68 68">
@@ -1220,30 +1344,19 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                   cursor: "pointer"
                 }}
                 onClick={(e) => e.stopPropagation()}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  setIsPaused((prev) => !prev);
-                }}
-                onMouseDown={(e) => {
-                  e.stopPropagation();
-                  setIsPaused(true);
-                }}
-                onMouseUp={(e) => {
-                  e.stopPropagation();
-                  setIsPaused(false);
-                }}
-                onMouseLeave={(e) => {
-                  e.stopPropagation();
-                  setIsPaused(false);
-                }}
+                onMouseDown={(e) => handleViewerPressStart(e, e.clientX, e.clientY, false)}
+                onMouseUp={(e) => handleViewerPressEnd(e, e.clientX, e.clientY, false)}
+                onMouseLeave={handleViewerPressCancel}
                 onTouchStart={(e) => {
-                  e.stopPropagation();
-                  setIsPaused(true);
+                  const t = e.touches?.[0];
+                  if (t) handleViewerPressStart(e, t.clientX, t.clientY, true);
                 }}
                 onTouchEnd={(e) => {
-                  e.stopPropagation();
-                  setIsPaused(false);
+                  const t = e.changedTouches?.[0];
+                  if (t) handleViewerPressEnd(e, t.clientX, t.clientY, true);
+                  else handleViewerPressCancel(e);
                 }}
+                onTouchCancel={handleViewerPressCancel}
               >
                 {/* Keyframe animation for story spinner */}
                 <style>{`
@@ -1319,19 +1432,22 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                 }} />
 
                 {/* Progress bars indicator grid - absolute overlay on top */}
-                <div style={{
-                  display: "flex",
-                  gap: "4px",
-                  width: "calc(100% - 24px)",
-                  position: "absolute",
-                  top: "12px",
-                  left: "12px",
-                  right: "12px",
-                  zIndex: 10,
-                  opacity: isPaused ? 0 : 1,
-                  pointerEvents: isPaused ? "none" : "auto",
-                  transition: "opacity 0.2s ease-in-out"
-                }}>
+                <div
+                  className="story-viewer-progress-wrap"
+                  style={{
+                    display: "flex",
+                    gap: "4px",
+                    width: "calc(100% - 24px)",
+                    position: "absolute",
+                    top: "12px",
+                    left: "12px",
+                    right: "12px",
+                    zIndex: 10,
+                    opacity: isPaused ? 0 : 1,
+                    pointerEvents: isPaused ? "none" : "auto",
+                    transition: "opacity 0.2s ease-in-out"
+                  }}
+                >
                   {activeStoryGroup.stories.map((s, index) => {
                     let fillWidth = "0%";
                     if (index < activeStoryIndex) fillWidth = "100%";
@@ -1340,16 +1456,24 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                     return (
                       <div
                         key={s._id}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectStorySegment(index);
+                        }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onMouseUp={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onTouchEnd={(e) => {
+                          e.stopPropagation();
+                          handleSelectStorySegment(index);
+                        }}
                         style={{
                           height: "4px",
                           flex: 1,
-                          background: "rgba(0, 0, 0, 0.45)",
-                          backdropFilter: "blur(4px)",
-                          WebkitBackdropFilter: "blur(4px)",
-                          border: "1px solid rgba(255, 255, 255, 0.2)",
+                          background: "rgba(255, 255, 255, 0.28)",
                           borderRadius: "3px",
                           overflow: "hidden",
-                          boxShadow: "0 1px 4px rgba(0, 0, 0, 0.7)"
+                          cursor: "pointer"
                         }}
                       >
                         <div
@@ -1358,7 +1482,6 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                             background: "linear-gradient(90deg, #ffffff 0%, #e0e7ff 100%)",
                             width: fillWidth,
                             borderRadius: "3px",
-                            boxShadow: "0 0 8px rgba(255, 255, 255, 0.9)",
                             transition: index === activeStoryIndex ? "width 0.1s linear" : "none"
                           }}
                         />
@@ -1368,20 +1491,23 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                 </div>
 
                 {/* Story Header - absolute overlay on top */}
-                <div style={{
-                  display: "flex",
-                  justify: "space-between",
-                  alignItems: "center",
-                  position: "absolute",
-                  top: "20px",
-                  left: "14px",
-                  right: "14px",
-                  zIndex: 10,
-                  gap: "12px",
-                  opacity: isPaused ? 0 : 1,
-                  pointerEvents: isPaused ? "none" : "auto",
-                  transition: "opacity 0.2s ease-in-out"
-                }}>
+                <div
+                  className="story-viewer-top-header"
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    position: "absolute",
+                    top: "22px",
+                    left: "14px",
+                    right: "14px",
+                    zIndex: 10,
+                    gap: "12px",
+                    opacity: isPaused ? 0 : 1,
+                    pointerEvents: isPaused ? "none" : "auto",
+                    transition: "opacity 0.2s ease-in-out"
+                  }}
+                >
                   <div
                     onClick={(e) => {
                       e.stopPropagation();
@@ -1551,7 +1677,14 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                       const poll = parsePollData(currentActiveStory.text);
                       if (!poll) return null;
                       return (
-                        <div style={{ width: "100%", background: "rgba(0,0,0,0.6)", padding: "16px", borderRadius: "12px", border: "1px solid rgba(255,255,255,0.1)", textAlign: "center" }}>
+                        <div
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onMouseUp={(e) => e.stopPropagation()}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onTouchEnd={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ width: "100%", background: "rgba(0,0,0,0.6)", padding: "16px", borderRadius: "12px", border: "1px solid rgba(255,255,255,0.1)", textAlign: "center" }}
+                        >
                           <span style={{ fontSize: "0.72rem", color: "#8b5cf6", fontWeight: "700", textTransform: "uppercase", letterSpacing: "1px", display: "block", marginBottom: "6px" }}>Developer Poll</span>
                           <h4 style={{ color: "#fff", margin: "0 0 14px 0", fontSize: "0.95rem" }}>{poll.question}</h4>
                           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
@@ -1594,7 +1727,14 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                     {currentActiveStory.text.startsWith("[QUESTION]") && (() => {
                       const prompt = parseQuestionData(currentActiveStory.text);
                       return (
-                        <div style={{ width: "100%", background: "rgba(0,0,0,0.6)", padding: "16px", borderRadius: "12px", border: "1px solid rgba(255,255,255,0.1)", textAlign: "center" }}>
+                        <div
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onMouseUp={(e) => e.stopPropagation()}
+                          onTouchStart={(e) => e.stopPropagation()}
+                          onTouchEnd={(e) => e.stopPropagation()}
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ width: "100%", background: "rgba(0,0,0,0.6)", padding: "16px", borderRadius: "12px", border: "1px solid rgba(255,255,255,0.1)", textAlign: "center" }}
+                        >
                           <span style={{ fontSize: "0.72rem", color: "#ec4899", fontWeight: "700", textTransform: "uppercase", letterSpacing: "1px", display: "block", marginBottom: "6px" }}>Q&A Section</span>
                           <h4 style={{ color: "#fff", margin: "0 0 12px 0", fontSize: "0.95rem" }}>{prompt}</h4>
                           <input
@@ -1645,6 +1785,7 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
 
                 {/* Interactive Story comments drawer / likes panel - bottom absolute overlay */}
                 <div
+                  className="story-viewer-bottom-bar"
                   onMouseDown={(e) => e.stopPropagation()}
                   onMouseUp={(e) => e.stopPropagation()}
                   onTouchStart={(e) => e.stopPropagation()}

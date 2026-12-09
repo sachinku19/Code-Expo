@@ -6,7 +6,7 @@ import { logoutUser } from "../services/authService";
 import {
   LayoutDashboard, Code2, DoorOpen, History, User, Settings,
   Pin, Search, Bell, Sun, Moon, LogOut, Terminal, Palette,
-  Hash, Copy, Check, Share2, UserPlus, Layers, ChevronDown, ChevronRight, Menu, X,
+  Hash, Copy, Check, Share2, UserPlus, Layers, ArrowLeft, ChevronDown, ChevronRight, Menu, X,
   FolderOpen, BookOpen, Activity, Phone, Video, Star, Shield, HelpCircle, ShieldAlert,
   Globe, Bookmark, UserCheck, Trophy, Award, MessageSquare, Mail, Radio, CreditCard,
   Gem, Sparkles, FolderKanban, NotebookPen, PanelRightOpen, PanelRightClose, Edit3, Lock, GitPullRequest,
@@ -955,7 +955,6 @@ export default function MainLayout({
   // Hide mobile bottom nav while software keyboard is open so it never floats above keyboard
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
-    let focusInsideInput = false;
 
     const isTextInputElement = (el) => {
       if (!el || !(el instanceof Element)) return false;
@@ -973,9 +972,12 @@ export default function MainLayout({
         document.body.classList.remove("ce-keyboard-open");
         return;
       }
+      const activeEl = document.activeElement;
+      const activeVisibleInput =
+        isTextInputElement(activeEl) && !activeEl.closest(".ce-mobile-tab-pane.is-hidden");
       const vv = window.visualViewport;
       const viewportShrunk = vv ? window.innerHeight - vv.height > 140 : false;
-      if (focusInsideInput || viewportShrunk) {
+      if (activeVisibleInput || viewportShrunk) {
         document.body.classList.add("ce-keyboard-open");
       } else {
         document.body.classList.remove("ce-keyboard-open");
@@ -984,14 +986,12 @@ export default function MainLayout({
 
     const handleFocusIn = (e) => {
       if (isTextInputElement(e.target)) {
-        focusInsideInput = true;
         syncKeyboardClass();
       }
     };
 
     const handleFocusOut = () => {
       setTimeout(() => {
-        focusInsideInput = isTextInputElement(document.activeElement);
         syncKeyboardClass();
       }, 60);
     };
@@ -1010,6 +1010,19 @@ export default function MainLayout({
     };
   }, []);
 
+  // Ensure hidden keep-alive tab inputs or route transitions never leave ce-keyboard-open stuck
+  useEffect(() => {
+    const activeEl = document.activeElement;
+    if (activeEl instanceof HTMLElement && activeEl.closest(".ce-mobile-tab-pane.is-hidden")) {
+      activeEl.blur();
+    }
+    const vv = window.visualViewport;
+    const viewportShrunk = vv ? window.innerHeight - vv.height > 140 : false;
+    if (!viewportShrunk) {
+      document.body.classList.remove("ce-keyboard-open");
+    }
+  }, [location.pathname]);
+
   const handleMenuClick = (item) => {
     const isMobileViewport = typeof window !== "undefined" && window.innerWidth <= 768;
     const isAlreadyActive =
@@ -1020,6 +1033,11 @@ export default function MainLayout({
     if (isMobileViewport && isAlreadyActive) {
       window.dispatchEvent(new CustomEvent("ce:mobile-tab-reselect", { detail: { id: item.id, path: item.path } }));
       return;
+    }
+
+    if (isMobileViewport && document.activeElement instanceof HTMLElement && document.activeElement.closest(".ce-main-content")) {
+      document.activeElement.blur();
+      document.body.classList.remove("ce-keyboard-open");
     }
 
     setLocalActiveItem(item.id);
@@ -2339,14 +2357,31 @@ export default function MainLayout({
 
       {/* Website Rating & Review Modal */}
       {isRatingModalOpen && (
-        <div className="ce-modal-overlay" style={{ zIndex: 99999 }}>
-          <div className="ce-modal-card" style={{ maxWidth: "500px", width: "90%", maxHeight: "85vh", display: "flex", flexDirection: "column", background: "var(--ce-bg-card)", border: "1px solid var(--ce-border)", color: "var(--ce-text)" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--ce-border)", paddingBottom: "12px", marginBottom: "16px" }}>
-              <h2 style={{ fontSize: "1.2rem", fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: "8px", color: "var(--ce-text)" }}>
+        <div
+          className="ce-modal-overlay ce-rating-modal-overlay"
+          style={{ zIndex: 99999 }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsRatingModalOpen(false);
+          }}
+        >
+          <div className="ce-modal-card ce-rating-modal-card" style={{ maxWidth: "500px", width: "90%", maxHeight: "85vh", display: "flex", flexDirection: "column", background: "var(--ce-bg-card)", border: "1px solid var(--ce-border)", color: "var(--ce-text)" }}>
+            <div className="ce-rating-modal-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--ce-border)", paddingBottom: "12px", marginBottom: "16px" }}>
+              <button
+                type="button"
+                className="ce-rating-mobile-back"
+                onClick={() => setIsRatingModalOpen(false)}
+                aria-label="Go back"
+              >
+                <ArrowLeft size={16} />
+                <span>Back</span>
+              </button>
+              <h2 className="ce-rating-modal-title" style={{ fontSize: "1.2rem", fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: "8px", color: "var(--ce-text)" }}>
                 <Star size={16} style={{ color: "#f59e0b" }} fill="#f59e0b" />
                 <span>Rate CodeExpo Platform</span>
               </h2>
               <button
+                type="button"
+                className="ce-rating-desktop-close"
                 onClick={() => setIsRatingModalOpen(false)}
                 style={{ background: "transparent", border: "none", color: "var(--ce-text-muted)", cursor: "pointer", display: "flex", alignItems: "center" }}
               >
@@ -2356,39 +2391,41 @@ export default function MainLayout({
 
             <div className="rating-modal-scroll-body" style={{ overflowY: "auto", flex: 1, paddingRight: "4px" }}>
               {/* Average Score Header */}
-              <div style={{ display: "flex", alignItems: "center", gap: "16px", backgroundColor: "rgba(255, 255, 255, 0.03)", padding: "12px 16px", borderRadius: "8px", marginBottom: "20px", border: "1px solid var(--ce-border)" }}>
-                <div style={{ fontSize: "2rem", fontWeight: 800, color: "#f59e0b", lineHeight: 1 }}>
+              <div className="ce-rating-summary-card" style={{ display: "flex", alignItems: "center", gap: "16px", backgroundColor: "rgba(255, 255, 255, 0.03)", padding: "12px 16px", borderRadius: "8px", marginBottom: "20px", border: "1px solid var(--ce-border)" }}>
+                <div className="ce-rating-score-value" style={{ fontSize: "2rem", fontWeight: 800, color: "#f59e0b", lineHeight: 1 }}>
                   {averageRating > 0 ? averageRating : "N/A"}
                 </div>
-                <div>
-                  <div style={{ display: "flex", gap: "2px", marginBottom: "2px" }}>
+                <div className="ce-rating-summary-meta">
+                  <div className="ce-rating-summary-stars" style={{ display: "flex", gap: "2px", marginBottom: "2px" }}>
                     {[1, 2, 3, 4, 5].map((star) => (
                       <span key={star} style={{ color: star <= Math.round(averageRating) ? "#f59e0b" : "var(--ce-text-muted)", fontSize: "1.1rem" }}>
                         ★
                       </span>
                     ))}
                   </div>
-                  <div style={{ fontSize: "0.75rem", color: "var(--ce-text-muted)" }}>
+                  <div className="ce-rating-summary-count" style={{ fontSize: "0.75rem", color: "var(--ce-text-muted)" }}>
                     Overall rating ({ratingsCount} review{ratingsCount === 1 ? "" : "s"})
                   </div>
                 </div>
               </div>
 
               {/* Submitting form */}
-              <form onSubmit={handleSubmitRating} style={{ marginBottom: "24px", paddingBottom: "20px", borderBottom: "1px solid var(--ce-border)" }}>
-                <h3 style={{ fontSize: "0.9rem", fontWeight: 600, marginBottom: "8px", color: "var(--ce-text)" }}>Your Review</h3>
+              <form className="ce-rating-form-card" onSubmit={handleSubmitRating} style={{ marginBottom: "24px", paddingBottom: "20px", borderBottom: "1px solid var(--ce-border)" }}>
+                <h3 className="ce-rating-section-heading" style={{ fontSize: "0.9rem", fontWeight: 600, marginBottom: "8px", color: "var(--ce-text)" }}>Your Review</h3>
 
                 {/* Stars select */}
-                <div style={{ display: "flex", gap: "6px", marginBottom: "16px", alignItems: "center" }}>
+                <div className="ce-rating-stars-row" style={{ display: "flex", gap: "6px", marginBottom: "16px", alignItems: "center" }}>
                   {[1, 2, 3, 4, 5].map((star) => {
                     const fillStar = hoverRating ? star <= hoverRating : star <= userRating;
                     return (
                       <button
                         key={star}
                         type="button"
+                        className={`ce-rating-star-btn ${fillStar ? "filled" : ""}`}
                         onMouseEnter={() => setHoverRating(star)}
                         onMouseLeave={() => setHoverRating(0)}
                         onClick={() => setUserRating(star)}
+                        aria-label={`Rate ${star} star${star === 1 ? "" : "s"}`}
                         style={{
                           background: "transparent",
                           border: "none",
@@ -2404,15 +2441,16 @@ export default function MainLayout({
                     );
                   })}
                   {userRating > 0 && (
-                    <span style={{ fontSize: "0.8rem", color: "var(--ce-text-muted)", marginLeft: "8px" }}>
+                    <span className="ce-rating-selected-text" style={{ fontSize: "0.8rem", color: "var(--ce-text-muted)", marginLeft: "8px" }}>
                       ({userRating} out of 5 stars)
                     </span>
                   )}
                 </div>
 
-                <div className="setting-group" style={{ marginBottom: "16px" }}>
+                <div className="setting-group ce-rating-comment-group" style={{ marginBottom: "16px" }}>
                   <label style={{ fontSize: "0.8rem", display: "block", marginBottom: "6px", color: "var(--ce-text)" }}>Review Comment (Optional)</label>
                   <textarea
+                    className="ce-rating-textarea"
                     value={ratingComment}
                     onChange={(e) => setRatingComment(e.target.value)}
                     placeholder="Tell us what you like or how we can improve the platform..."
@@ -2433,7 +2471,7 @@ export default function MainLayout({
 
                 <button
                   type="submit"
-                  className="ce-btn-primary"
+                  className="ce-btn-primary ce-rating-submit-btn"
                   disabled={isSubmittingRating || userRating === 0}
                   style={{
                     width: "100%",
@@ -2453,21 +2491,21 @@ export default function MainLayout({
               </form>
 
               {/* Ratings list / Reviews */}
-              <div>
-                <h3 style={{ fontSize: "0.9rem", fontWeight: 600, marginBottom: "12px", color: "var(--ce-text)" }}>
+              <div className="ce-rating-reviews-section">
+                <h3 className="ce-rating-section-heading" style={{ fontSize: "0.9rem", fontWeight: 600, marginBottom: "12px", color: "var(--ce-text)" }}>
                   User Feedback ({ratingsList.length})
                 </h3>
 
                 {ratingsList.length > 0 ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                  <div className="ce-rating-reviews-list" style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                     {ratingsList.map((rev) => (
-                      <div key={rev._id} style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.05)", paddingBottom: "12px" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                            <span style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--ce-text)" }}>
+                      <div className="ce-rating-review-card" key={rev._id} style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.05)", paddingBottom: "12px" }}>
+                        <div className="ce-rating-review-top" style={{ display: "flex", justifyContent: "space-between", marginBottom: "4px" }}>
+                          <div className="ce-rating-review-user" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                            <span className="ce-rating-review-username" style={{ fontSize: "0.8rem", fontWeight: 700, color: "var(--ce-text)" }}>
                               {rev.user?.username || "Developer"}
                             </span>
-                            <div style={{ display: "flex", gap: "1px" }}>
+                            <div className="ce-rating-review-stars" style={{ display: "flex", gap: "1px" }}>
                               {[1, 2, 3, 4, 5].map((star) => (
                                 <span key={star} style={{ color: star <= rev.rating ? "#f59e0b" : "var(--ce-text-muted)", fontSize: "0.75rem" }}>
                                   ★
@@ -2475,12 +2513,12 @@ export default function MainLayout({
                               ))}
                             </div>
                           </div>
-                          <span style={{ fontSize: "0.7rem", color: "var(--ce-text-muted)" }}>
+                          <span className="ce-rating-review-date" style={{ fontSize: "0.7rem", color: "var(--ce-text-muted)" }}>
                             {new Date(rev.updatedAt || rev.timestamp).toLocaleDateString()}
                           </span>
                         </div>
                         {rev.comment && (
-                          <p style={{ fontSize: "0.8rem", color: "var(--ce-text-muted)", margin: "4px 0 0 0", lineHeight: "1.4" }}>
+                          <p className="ce-rating-review-comment" style={{ fontSize: "0.8rem", color: "var(--ce-text-muted)", margin: "4px 0 0 0", lineHeight: "1.4" }}>
                             {rev.comment}
                           </p>
                         )}
@@ -2488,7 +2526,7 @@ export default function MainLayout({
                     ))}
                   </div>
                 ) : (
-                  <div style={{ textAlign: "center", padding: "16px 0", color: "var(--ce-text-muted)", fontSize: "0.8rem" }}>
+                  <div className="ce-rating-empty-state" style={{ textAlign: "center", padding: "16px 0", color: "var(--ce-text-muted)", fontSize: "0.8rem" }}>
                     No reviews submitted yet for the platform.
                   </div>
                 )}
