@@ -463,13 +463,13 @@ body.light,
 }
 
 .post-media-box {
-  width: 100%;
+  width: calc(100% + 32px) !important;
   max-height: 480px;
-  border-radius: 10px;
+  border-radius: 0 !important;
   overflow: hidden;
   background: #000000;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  margin: 6px 0;
+  border: none;
+  margin: 6px -16px !important;
   box-sizing: border-box;
 }
 
@@ -478,7 +478,8 @@ body.light,
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: 10px;
+  border-radius: 0 !important;
+  display: block;
 }
 
 .post-actions-bar {
@@ -721,6 +722,34 @@ body.light,
 .post-hashtag {
   color: #7C5CFF;
   font-weight: 600;
+}
+
+.post-tech-tags-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 4px 0 2px 0;
+}
+
+.post-tech-tag {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #f59e0b;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+  transition: opacity 0.15s ease;
+}
+
+.post-tech-tag:hover {
+  opacity: 0.82;
+}
+
+.light .post-tech-tag {
+  color: #d97706;
 }
 
 .post-mention {
@@ -1122,10 +1151,12 @@ body.light,
   }
 
   .post-media-box {
+    width: calc(100% + 24px) !important;
     height: 220px !important;
     max-height: 220px !important;
-    border-radius: 12px !important;
-    margin: 2px 0 !important;
+    border-radius: 0 !important;
+    border: none !important;
+    margin: 2px -12px !important;
   }
 
   .post-actions-bar {

@@ -1510,6 +1510,8 @@ function Dashboard() {
   const [createdRoomsExpanded, setCreatedRoomsExpanded] = useState(false);
   const [likedRoomsExpanded, setLikedRoomsExpanded] = useState(false);
   const [savedRoomsExpanded, setSavedRoomsExpanded] = useState(false);
+  const [profileRoomsSearch, setProfileRoomsSearch] = useState("");
+  const [profilePostsSearch, setProfilePostsSearch] = useState("");
 
   const onlineFollowersList = useMemo(() => {
     return (followersList || []).filter(f => f && (f.isOnline === "true" || f.isOnline === true || f.isOnline === "online" || f.online === true || f.status === "online"));
@@ -11512,8 +11514,48 @@ function Dashboard() {
                             </div>
 
                             <div className="profile-tab-content">
+                              {(profileTab === "rooms" || profileTab === "liked" || profileTab === "saved") && (
+                                <form
+                                  className="profile-rooms-search-bar"
+                                  onSubmit={(e) => e.preventDefault()}
+                                >
+                                  <div className="profile-rooms-search-input-wrap">
+                                    <Search size={14} className="profile-rooms-search-icon" />
+                                    <input
+                                      type="text"
+                                      placeholder="Search rooms by title, ID, or language..."
+                                      value={profileRoomsSearch}
+                                      onChange={(e) => setProfileRoomsSearch(e.target.value)}
+                                      className="profile-rooms-search-input"
+                                    />
+                                    {profileRoomsSearch && (
+                                      <button
+                                        type="button"
+                                        className="profile-rooms-search-clear"
+                                        onClick={() => setProfileRoomsSearch("")}
+                                        title="Clear search"
+                                      >
+                                        <X size={13} />
+                                      </button>
+                                    )}
+                                  </div>
+                                  <button type="submit" className="profile-rooms-search-btn">
+                                    <Search size={13} />
+                                    <span>Search</span>
+                                  </button>
+                                </form>
+                              )}
                               {profileTab === "rooms" && (() => {
-                                const filteredCreatedRooms = (viewingUserProfile ? viewingUserRooms : historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id));
+                                const term = (profileRoomsSearch || "").trim().toLowerCase();
+                                const baseCreatedRooms = (viewingUserProfile ? viewingUserRooms : historyRooms.filter(r => r.createdBy?._id === user?.id || r.createdBy === user?.id || r.createdBy?._id === user?._id || r.createdBy === user?._id));
+                                const filteredCreatedRooms = term
+                                  ? baseCreatedRooms.filter(r =>
+                                      (r.title || "").toLowerCase().includes(term) ||
+                                      (r.roomId || "").toLowerCase().includes(term) ||
+                                      (r.language || "").toLowerCase().includes(term) ||
+                                      (r.createdBy?.username || "").toLowerCase().includes(term)
+                                    )
+                                  : baseCreatedRooms;
                                 const displayedCreatedRooms = createdRoomsExpanded ? filteredCreatedRooms : filteredCreatedRooms.slice(0, 9);
                                 return (
                                   <>
@@ -11661,15 +11703,55 @@ function Dashboard() {
                                 );
                               })()}
 
-                              {profileTab === "posts" && (
+                              {(profileTab === "posts" || profileTab === "saved_posts") && (
+                                <form
+                                  className="profile-rooms-search-bar"
+                                  onSubmit={(e) => e.preventDefault()}
+                                >
+                                  <div className="profile-rooms-search-input-wrap">
+                                    <Search size={14} className="profile-rooms-search-icon" />
+                                    <input
+                                      type="text"
+                                      placeholder="Search posts by caption, code, or #tag..."
+                                      value={profilePostsSearch}
+                                      onChange={(e) => setProfilePostsSearch(e.target.value)}
+                                      className="profile-rooms-search-input"
+                                    />
+                                    {profilePostsSearch && (
+                                      <button
+                                        type="button"
+                                        className="profile-rooms-search-clear"
+                                        onClick={() => setProfilePostsSearch("")}
+                                        title="Clear search"
+                                      >
+                                        <X size={13} />
+                                      </button>
+                                    )}
+                                  </div>
+                                  <button type="submit" className="profile-rooms-search-btn">
+                                    <Search size={13} />
+                                    <span>Search</span>
+                                  </button>
+                                </form>
+                              )}
+                              {profileTab === "posts" && (() => {
+                                const term = (profilePostsSearch || "").trim().toLowerCase();
+                                const filteredProfilePosts = term
+                                  ? profilePosts.filter(post =>
+                                      (post.text || "").toLowerCase().includes(term) ||
+                                      (post.author?.username || "").toLowerCase().includes(term) ||
+                                      (Array.isArray(post.techStack) && post.techStack.some(t => String(t).toLowerCase().includes(term)))
+                                    )
+                                  : profilePosts;
+                                return (
                                 <div style={{ width: "100%" }}>
                                   {isProfilePostsLoading ? (
                                     <p className="profile-rooms-empty-text">Loading posts...</p>
-                                  ) : profilePosts.length === 0 ? (
-                                    <p className="profile-rooms-empty-text">No posts shared yet.</p>
+                                  ) : filteredProfilePosts.length === 0 ? (
+                                    <p className="profile-rooms-empty-text">{term ? "No posts match your search." : "No posts shared yet."}</p>
                                   ) : (
                                     <div className="profile-post-card-grid">
-                                      {profilePosts.map(post => {
+                                      {filteredProfilePosts.map(post => {
                                         const postAuthorId = post.author?._id || post.author?.id || post.author || viewingUserProfile?._id || viewingUserProfile?.id || user?._id || user?.id;
                                         const isMyPost = String(postAuthorId) === String(user?._id || user?.id);
                                         const showDelete = isMyPost || user?.role === "admin" || user?.role === "moderator";
@@ -11698,14 +11780,23 @@ function Dashboard() {
                                     </div>
                                   )}
                                 </div>
-                              )}
+                                );
+                              })()}
 
                               {profileTab === "saved_posts" && (
                                 <div style={{ width: "100%" }}>
                                   {(() => {
-                                    const savedPostsList = allFeedPosts.filter(post => savedPostIds.has(post._id));
+                                    const term = (profilePostsSearch || "").trim().toLowerCase();
+                                    const baseSavedPosts = allFeedPosts.filter(post => savedPostIds.has(post._id));
+                                    const savedPostsList = term
+                                      ? baseSavedPosts.filter(post =>
+                                          (post.text || "").toLowerCase().includes(term) ||
+                                          (post.author?.username || "").toLowerCase().includes(term) ||
+                                          (Array.isArray(post.techStack) && post.techStack.some(t => String(t).toLowerCase().includes(term)))
+                                        )
+                                      : baseSavedPosts;
                                     if (savedPostsList.length === 0) {
-                                      return <p className="profile-rooms-empty-text">No saved posts yet.</p>;
+                                      return <p className="profile-rooms-empty-text">{term ? "No saved posts match your search." : "No saved posts yet."}</p>;
                                     }
                                     return (
                                       <div className="profile-post-card-grid">
@@ -11742,7 +11833,16 @@ function Dashboard() {
                               )}
 
                               {profileTab === "liked" && (() => {
-                                const filteredLikedRooms = (viewingUserProfile ? viewingUserLikedRooms : likedRooms);
+                                const term = (profileRoomsSearch || "").trim().toLowerCase();
+                                const baseLikedRooms = (viewingUserProfile ? viewingUserLikedRooms : likedRooms);
+                                const filteredLikedRooms = term
+                                  ? baseLikedRooms.filter(r =>
+                                      (r.title || "").toLowerCase().includes(term) ||
+                                      (r.roomId || "").toLowerCase().includes(term) ||
+                                      (r.language || "").toLowerCase().includes(term) ||
+                                      (r.createdBy?.username || "").toLowerCase().includes(term)
+                                    )
+                                  : baseLikedRooms;
                                 const displayedLikedRooms = likedRoomsExpanded ? filteredLikedRooms : filteredLikedRooms.slice(0, 9);
                                 return (
                                   <>
@@ -11891,7 +11991,15 @@ function Dashboard() {
                               })()}
 
                               {!viewingUserProfile && profileTab === "saved" && (() => {
-                                const filteredSavedRooms = savedRooms;
+                                const term = (profileRoomsSearch || "").trim().toLowerCase();
+                                const filteredSavedRooms = term
+                                  ? savedRooms.filter(r =>
+                                      (r.title || "").toLowerCase().includes(term) ||
+                                      (r.roomId || "").toLowerCase().includes(term) ||
+                                      (r.language || "").toLowerCase().includes(term) ||
+                                      (r.createdBy?.username || "").toLowerCase().includes(term)
+                                    )
+                                  : savedRooms;
                                 const displayedSavedRooms = savedRoomsExpanded ? filteredSavedRooms : filteredSavedRooms.slice(0, 9);
                                 return (
                                   <>

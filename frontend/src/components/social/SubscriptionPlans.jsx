@@ -143,13 +143,6 @@ export default function SubscriptionPlans({ user, addToast }) {
 
   return (
     <div className="subscription-plans-container">
-      <div className="plans-header">
-        <div className="plans-header-titles">
-          <h2>Premium Developer Subscriptions</h2>
-          <p>Supercharge your workspace credentials, access exclusive developer perks, and showcase verified badge ticks.</p>
-        </div>
-      </div>
-
       {currentSubscription.status === "pending" && (
         <div className="pending-activation-banner" style={{
           display: "flex",

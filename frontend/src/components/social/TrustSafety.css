@@ -497,10 +497,111 @@
 
 @media (max-width: 768px) {
   .account-activity-container {
-    gap: 14px;
+    gap: 12px;
+    padding-bottom: 18px;
   }
 
   .account-activity-container .activity-header {
     display: none;
+  }
+
+  /* Balanced 1 + 3x2 Trust & Safety Standing Grid */
+  .ce-trust-safety-cards-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .ce-trust-safety-cards-row .trust-safety-card:first-child {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    border-radius: 12px;
+  }
+
+  .trust-safety-card {
+    padding: 10px 8px;
+    border-radius: 12px;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .trust-safety-card-label {
+    font-size: 0.6rem;
+    line-height: 1.2;
+  }
+
+  .trust-safety-card-value {
+    font-size: 0.92rem;
+  }
+
+  /* Filter & Search Bar */
+  .activity-filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 14px;
+  }
+
+  .activity-filter-bar .search-wrapper {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .activity-filter-bar .search-wrapper input {
+    width: 100%;
+    font-size: 0.8rem;
+  }
+
+  .activity-filter-bar .filters-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  .activity-filter-bar .select-wrapper {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .activity-filter-bar .select-wrapper select {
+    width: 100%;
+    min-width: 0;
+    font-size: 0.76rem;
+  }
+
+  /* Timeline Cards */
+  .activity-card {
+    padding: 12px;
+    border-radius: 14px;
+    gap: 10px;
+  }
+
+  .activity-card-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+
+  .activity-card-header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .activity-action-name {
+    font-size: 0.84rem;
+  }
+
+  .activity-empty-state {
+    padding: 36px 18px;
+    border-radius: 14px;
   }
 }

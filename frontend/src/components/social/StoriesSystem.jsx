@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { Plus, X, Sparkles, Trash2, Send, Flame, Zap, Heart, MessageSquare, Image, Video, ChevronLeft, ChevronRight, HelpCircle, BarChart3, Bot, Check, Pause, MoreVertical, PlusCircle, FileText, Layers, Clock, Move, Code2 } from "lucide-react";
+import { Plus, X, Sparkles, Trash2, Send, Flame, Zap, Heart, MessageSquare, Image, Video, ChevronLeft, ChevronRight, HelpCircle, BarChart3, Bot, Check, Pause, MoreVertical, PlusCircle, FileText, Layers, Clock, Move, Code2, Volume2, VolumeX } from "lucide-react";
 import { createStory, getStories, deleteStory, toggleLikeStory, addCommentStory } from "../../services/socialService";
 import { createPortal } from "react-dom";
 import ImageCropper from "./ImageCropper";
@@ -98,6 +98,15 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
   const [warningModal, setWarningModal] = useState({ isOpen: false, title: "", message: "" });
   const [isAdding, setIsAdding] = useState(false);
   const [cropSource, setCropSource] = useState(null);
+  const cropObjectUrl = useMemo(() => {
+    return cropSource ? URL.createObjectURL(cropSource) : null;
+  }, [cropSource]);
+
+  useEffect(() => {
+    return () => {
+      if (cropObjectUrl) URL.revokeObjectURL(cropObjectUrl);
+    };
+  }, [cropObjectUrl]);
   const [newStoryText, setNewStoryText] = useState("");
   const [activeStoryGroup, setActiveStoryGroup] = useState(null); // When viewing a story
   const [activeStoryIndex, setActiveStoryIndex] = useState(0);
@@ -108,6 +117,9 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
   const [isPosting, setIsPosting] = useState(false); // Spinner state for posting story
   const [readStories, setReadStories] = useState(new Set());
   const [isPaused, setIsPaused] = useState(false);
+  const [isStoryMuted, setIsStoryMuted] = useState(false);
+  const [isPreviewMuted, setIsPreviewMuted] = useState(false);
+  const storyVideoRef = useRef(null);
   const [showOptionsDropdown, setShowOptionsDropdown] = useState(false);
   const [isStoriesLoading, setIsStoriesLoading] = useState(true);
   const [mediaLoaded, setMediaLoaded] = useState(true);
@@ -304,6 +316,10 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
 
   const handleViewerPressStart = (e, clientX, clientY, isTouch) => {
     e.stopPropagation();
+    if (isTouch && e.touches?.length > 1) return;
+    if (e.target?.closest?.("button, a, input, textarea, [data-no-story-tap='true']")) {
+      return;
+    }
     if (isTouch) {
       lastTouchTimeRef.current = Date.now();
     } else if (Date.now() - lastTouchTimeRef.current < 500) {
@@ -343,6 +359,10 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
       return;
     }
 
+    if (e.target?.closest?.("button, a, input, textarea, [data-no-story-tap='true']")) {
+      return;
+    }
+
     if (press.isPausedByHold) {
       return;
     }
@@ -365,11 +385,11 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
       return;
     }
 
-    // Quick tap: left 30% goes previous story part, right 70% goes next story part
-    if (absX < 18 && absY < 18 && Date.now() - press.startTime < 280) {
+    // Quick tap: left 35% goes previous story part, right 65% goes next story part (Instagram-style)
+    if (absX < 24 && absY < 24 && Date.now() - press.startTime < 350) {
       const rect = e.currentTarget.getBoundingClientRect();
       const relX = rect.width ? (clientX - rect.left) / rect.width : 0.5;
-      if (relX < 0.3) {
+      if (relX < 0.35) {
         handlePrevStory();
       } else {
         handleNextStory();
@@ -439,9 +459,10 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
     }
   };
 
-  // Story Auto-Advance Timer
+  // Story Auto-Advance Timer (images/text use fixed timer; videos advance via onTimeUpdate/onEnded)
   useEffect(() => {
     if (!activeStoryGroup || storyToDelete || showStoryComments || isPaused || !mediaLoaded) return;
+    if (isVideoUrl(currentActiveStory?.mediaUrl)) return;
 
     const interval = setInterval(() => {
       setStoryProgress((prev) => {
@@ -455,7 +476,29 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
     }, 100);
 
     return () => clearInterval(interval);
-  }, [activeStoryIndex, currentActiveStory?._id, storyToDelete, showStoryComments, isPaused, mediaLoaded]);
+  }, [activeStoryIndex, currentActiveStory?._id, currentActiveStory?.mediaUrl, storyToDelete, showStoryComments, isPaused, mediaLoaded]);
+
+  // Sync story video playback, mute state, and pause state
+  useEffect(() => {
+    const vid = storyVideoRef.current;
+    if (!vid || !activeStoryGroup || !isVideoUrl(currentActiveStory?.mediaUrl)) return;
+
+    vid.muted = isStoryMuted;
+    if (isPaused || showStoryComments || storyToDelete) {
+      vid.pause();
+      return;
+    }
+
+    const playPromise = vid.play();
+    if (playPromise && typeof playPromise.catch === "function") {
+      playPromise.catch(() => {
+        // Autoplay with audio was blocked by browser policy; fall back to muted playback
+        vid.muted = true;
+        setIsStoryMuted(true);
+        vid.play().catch(() => {});
+      });
+    }
+  }, [activeStoryGroup, currentActiveStory?._id, currentActiveStory?.mediaUrl, isStoryMuted, isPaused, showStoryComments, storyToDelete]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -747,7 +790,7 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
     }
   };
 
-  // Sync loading status of current active story media
+  // Sync loading status of current active story media & preload next story image
   useEffect(() => {
     if (activeStoryGroup && currentActiveStory) {
       if (currentActiveStory.mediaUrl) {
@@ -755,10 +798,16 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
       } else {
         setMediaLoaded(true);
       }
+
+      const nextStory = activeStoryGroup.stories?.[activeStoryIndex + 1];
+      if (nextStory?.mediaUrl && !isVideoUrl(nextStory.mediaUrl)) {
+        const preloadImg = new window.Image();
+        preloadImg.src = optimizeCloudinaryUrl(nextStory.mediaUrl, { quality: "best" });
+      }
     } else {
       setMediaLoaded(true);
     }
-  }, [activeStoryIndex, currentActiveStory?._id, currentActiveStory?.mediaUrl]);
+  }, [activeStoryGroup, activeStoryIndex, currentActiveStory?._id, currentActiveStory?.mediaUrl]);
 
   const isVideoUrl = (url) => {
     if (!url) return false;
@@ -1164,7 +1213,35 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                       {mediaPreview && (
                         <div style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, width: "100%", height: "100%", zIndex: 1, overflow: "hidden" }}>
                           {mediaType === "video" ? (
-                            <video src={mediaPreview} autoPlay loop muted style={{ width: "100%", height: "100%", minWidth: "100%", minHeight: "100%", objectFit: "cover", objectPosition: "center", transform: "scale(1.05)", transformOrigin: "center", display: "block" }} />
+                            <>
+                              <video src={mediaPreview} autoPlay loop muted={isPreviewMuted} playsInline style={{ width: "100%", height: "100%", minWidth: "100%", minHeight: "100%", objectFit: "cover", objectPosition: "center", transform: "scale(1.05)", transformOrigin: "center", display: "block" }} />
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setIsPreviewMuted((m) => !m);
+                                }}
+                                style={{
+                                  position: "absolute",
+                                  top: "14px",
+                                  right: "8px",
+                                  zIndex: 15,
+                                  background: "rgba(0, 0, 0, 0.65)",
+                                  border: "1px solid rgba(255, 255, 255, 0.25)",
+                                  color: "#ffffff",
+                                  width: "26px",
+                                  height: "26px",
+                                  borderRadius: "50%",
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "center",
+                                  cursor: "pointer"
+                                }}
+                                title={isPreviewMuted ? "Unmute preview" : "Mute preview"}
+                              >
+                                {isPreviewMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                              </button>
+                            </>
                           ) : (
                             <img src={mediaPreview} alt="Live Media Preview" style={{ width: "100%", height: "100%", minWidth: "100%", minHeight: "100%", objectFit: "cover", objectPosition: "center", transform: "scale(1.05)", transformOrigin: "center", display: "block" }} />
                           )}
@@ -1341,6 +1418,7 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                   overflow: "hidden",
                   border: "1px solid rgba(255, 255, 255, 0.12)",
                   userSelect: "none",
+                  touchAction: "none",
                   cursor: "pointer"
                 }}
                 onClick={(e) => e.stopPropagation()}
@@ -1482,7 +1560,7 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                             background: "linear-gradient(90deg, #ffffff 0%, #e0e7ff 100%)",
                             width: fillWidth,
                             borderRadius: "3px",
-                            transition: index === activeStoryIndex ? "width 0.1s linear" : "none"
+                            transition: index === activeStoryIndex && storyProgress > 0 ? "width 0.1s linear" : "none"
                           }}
                         />
                       </div>
@@ -1509,6 +1587,7 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                   }}
                 >
                   <div
+                    data-no-story-tap="true"
                     onClick={(e) => {
                       e.stopPropagation();
                       const ownerId = activeStoryGroup.userId || currentActiveStory?.user;
@@ -1575,6 +1654,43 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                       </button>
                     )}
 
+                    {isVideoUrl(currentActiveStory.mediaUrl) && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setIsStoryMuted((prev) => {
+                            const next = !prev;
+                            if (storyVideoRef.current) {
+                              storyVideoRef.current.muted = next;
+                            }
+                            return next;
+                          });
+                        }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onMouseUp={(e) => e.stopPropagation()}
+                        onTouchStart={(e) => e.stopPropagation()}
+                        onTouchEnd={(e) => e.stopPropagation()}
+                        style={{
+                          background: "rgba(0, 0, 0, 0.7)",
+                          backdropFilter: "blur(12px)",
+                          WebkitBackdropFilter: "blur(12px)",
+                          border: "1px solid rgba(255, 255, 255, 0.25)",
+                          color: "#ffffff",
+                          width: "34px",
+                          height: "34px",
+                          borderRadius: "50%",
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          cursor: "pointer"
+                        }}
+                        title={isStoryMuted ? "Unmute Story" : "Mute Story"}
+                      >
+                        {isStoryMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                      </button>
+                    )}
+
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -1612,19 +1728,34 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
                   {currentActiveStory.mediaUrl && (
                     <div style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, width: "100%", height: "100%", zIndex: 1, overflow: "hidden" }}>
                       {isVideoUrl(currentActiveStory.mediaUrl) ? (
-                        <video 
-                          src={currentActiveStory.mediaUrl} 
-                          autoPlay 
-                          loop 
-                          muted 
-                          playsInline 
+                        <video
+                          ref={storyVideoRef}
+                          key={currentActiveStory._id}
+                          src={currentActiveStory.mediaUrl}
+                          autoPlay
+                          muted={isStoryMuted}
+                          playsInline
                           onCanPlay={() => setMediaLoaded(true)}
                           onLoadedData={() => setMediaLoaded(true)}
+                          onTimeUpdate={(e) => {
+                            const el = e.currentTarget;
+                            if (el.duration && Number.isFinite(el.duration) && el.duration > 0) {
+                              setStoryProgress(Math.min(100, (el.currentTime / el.duration) * 100));
+                            }
+                          }}
+                          onEnded={() => {
+                            setStoryProgress(100);
+                            handleNextStory();
+                          }}
                           onError={() => setMediaLoaded(true)}
-                          style={{ width: "100%", height: "100%", minWidth: "100%", minHeight: "100%", objectFit: "cover", objectPosition: "center", transform: "scale(1.05)", transformOrigin: "center", display: "block" }} 
+                          style={{ width: "100%", height: "100%", minWidth: "100%", minHeight: "100%", objectFit: "cover", objectPosition: "center", transform: "scale(1.05)", transformOrigin: "center", display: "block" }}
                         />
                       ) : (
                         <img
+                          key={currentActiveStory._id}
+                          ref={(el) => {
+                            if (el?.complete && el.naturalWidth > 0) setMediaLoaded(true);
+                          }}
                           src={optimizeCloudinaryUrl(currentActiveStory.mediaUrl, { quality: "best" })}
                           srcSet={getCloudinarySrcSet(currentActiveStory.mediaUrl, { quality: "best" })}
                           sizes="(max-width: 600px) 100vw, 800px"
@@ -1994,10 +2125,10 @@ export default function StoriesSystem({ user, addToast, vertical = false, onUser
 
 
       {/* Image Cropper Modal */}
-      {cropSource && (
+      {cropSource && cropObjectUrl && (
         <Portal>
           <ImageCropper
-            imageSrc={URL.createObjectURL(cropSource)}
+            imageSrc={cropObjectUrl}
             file={cropSource}
             aspect={9 / 16}
             onCropComplete={(croppedFile, croppedPreview) => {

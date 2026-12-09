@@ -1370,22 +1370,11 @@ export const PostCard = ({
         </div>
       )}
 
-      {/* Tech Stack Chips */}
+      {/* Tech Stack Tags */}
       {Array.isArray(post?.techStack) && post.techStack.length > 0 && (
-        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", margin: "4px 0" }}>
+        <div className="post-tech-tags-row">
           {post.techStack.filter(Boolean).map((tech, idx) => (
-            <span
-              key={idx}
-              style={{
-                background: "rgba(245, 158, 11, 0.08)",
-                color: "#f59e0b",
-                fontSize: "0.74rem",
-                fontWeight: "600",
-                padding: "3px 10px",
-                borderRadius: "6px",
-                border: "1px solid rgba(245, 158, 11, 0.2)"
-              }}
-            >
+            <span key={idx} className="post-tech-tag">
               #{String(tech)}
             </span>
           ))}
