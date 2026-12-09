@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { MessageSquare, Heart, Share2, Send, Trash2, Code, Plus, Sparkles, Image, Eye, EyeOff, CheckCircle2, Bookmark, X, ChevronLeft, ChevronRight, BarChart3, Calendar, ShieldCheck, Flame, GitFork, Star, Smile, Bell, Play, Search, MoreVertical, Copy, ChevronDown, ChevronUp, Edit3, Trophy, Repeat, FileText } from "lucide-react";
@@ -1213,8 +1213,19 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
 
     try {
       const batchSize = getAdaptiveBatchSize();
-      const res = await getPosts(1, batchSize, null, "", { signal: controller.signal });
-      if (res.success) {
+      const needsSuggestions = !suggestions || suggestions.length === 0;
+      const [postsOutcome, storiesOutcome, suggestionsOutcome] = await Promise.allSettled([
+        getPosts(1, batchSize, null, "", { signal: controller.signal }),
+        getStories(),
+        needsSuggestions ? getDeveloperSuggestions(10) : Promise.resolve(null),
+      ]);
+
+      if (postsOutcome.status === "rejected") {
+        throw postsOutcome.reason;
+      }
+
+      const res = postsOutcome.value;
+      if (res?.success) {
         const initialPosts = res.posts || [];
         const more = Boolean(res.hasMore);
         const cursor = res.nextCursor || null;
@@ -1226,23 +1237,11 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
           prefetchNextPage(cursor);
         }
       }
-      try {
-        const storiesRes = await getStories();
-        if (storiesRes && storiesRes.success) {
-          setStories(storiesRes.stories || []);
-        }
-      } catch (sErr) {
-        console.error("Error fetching stories:", sErr);
+      if (storiesOutcome.status === "fulfilled" && storiesOutcome.value?.success) {
+        setStories(storiesOutcome.value.stories || []);
       }
-      if (!suggestions || suggestions.length === 0) {
-        try {
-          const sugRes = await getDeveloperSuggestions(10);
-          if (sugRes && sugRes.success && sugRes.suggestions) {
-            setLocalSuggestions(sugRes.suggestions);
-          }
-        } catch (sugErr) {
-          console.error("Error fetching suggestions in feed:", sugErr);
-        }
+      if (needsSuggestions && suggestionsOutcome.status === "fulfilled" && suggestionsOutcome.value?.success && suggestionsOutcome.value?.suggestions) {
+        setLocalSuggestions(suggestionsOutcome.value.suggestions);
       }
     } catch (err) {
       if (err?.name !== "CanceledError" && err?.name !== "AbortError" && err?.code !== "ERR_CANCELED") {
@@ -1873,10 +1872,10 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
     }
   };
 
-  const handleDeletePostClick = (postId) => {
+  const handleDeletePostClick = useCallback((postId) => {
     if (!postId) return;
     setPostToDelete(postId);
-  };
+  }, []);
 
   const confirmDeletePost = async () => {
     if (!postToDelete) return;
@@ -1895,7 +1894,7 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
     }
   };
 
-  const toggleBookmark = (postId) => {
+  const toggleBookmark = useCallback((postId) => {
     setBookmarkedPostIds(prev => {
       const next = new Set(prev);
       if (next.has(postId)) {
@@ -1908,7 +1907,7 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
       localStorage.setItem("codeexpo_bookmarked_post_ids", JSON.stringify(Array.from(next)));
       return next;
     });
-  };
+  }, [addToast]);
 
 
   // Relative post creation timestamp helper
@@ -2114,7 +2113,7 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
     setShowEmojiGrid(false);
   };
 
-  const getFilteredPosts = () => {
+  const filteredPostsList = useMemo(() => {
     let list = posts;
     switch (activeFeedTab) {
       case "following":
@@ -2138,9 +2137,73 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
       ...p,
       isBookmarked: bookmarkedPostIds.has(p._id)
     }));
-  };
+  }, [posts, activeFeedTab, followingList, bookmarkedPostIds]);
 
-  const filteredPostsList = getFilteredPosts();
+  const handleRetryFeed = useCallback(() => {
+    if (posts.length === 0) {
+      fetchPosts();
+    } else {
+      loadMorePosts();
+    }
+  }, [posts.length, loadMorePosts]);
+
+  const handleFeedCreatePost = useCallback((data) => {
+    if (data && data.content && data.content.trim()) {
+      setInputText(data.content);
+      handleCreatePost(null, data.content);
+    } else {
+      setIsComposerOpen(true);
+    }
+  }, []);
+
+  const handleSharePost = useCallback((id) => {
+    const shareUrl = `${window.location.origin}/dashboard/feed?post=${id}`;
+    if (navigator.share) {
+      navigator.share({
+        title: "CodeExpo Post",
+        text: "Check out this developer post on CodeExpo!",
+        url: shareUrl
+      }).then(() => {
+        addToast("Post shared successfully!", "success");
+      }).catch(() => {
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(shareUrl);
+          addToast("Post link copied to clipboard!", "success");
+        }
+      });
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(shareUrl);
+      addToast("Post link copied to clipboard!", "success");
+    } else {
+      addToast("Share URL: " + shareUrl, "info");
+    }
+  }, [addToast]);
+
+  const handleFeedUserClick = useCallback((userId) => {
+    if (onViewProfile) {
+      onViewProfile(userId);
+    } else {
+      navigate(`/dashboard/profile/${userId}`);
+    }
+  }, [onViewProfile, navigate]);
+
+  const handleFeedMessageUser = useCallback((userId) => {
+    navigate(`/dashboard/messages?user=${userId}`);
+  }, [navigate]);
+
+  const handleOpenComposer = useCallback(() => setIsComposerOpen(true), []);
+
+  const handleReportPost = useCallback((postId, targetUser) => {
+    setReportedTargetUser(targetUser);
+    setReportEvidenceType("post");
+    setReportEvidenceId(postId);
+    setReportModalOpen(true);
+  }, []);
+
+  const stableSuggestedUsers = useMemo(
+    () => (localSuggestions.length > 0 ? localSuggestions : suggestions),
+    [localSuggestions, suggestions]
+  );
 
   const handleCropImageComplete = (index, croppedFile, croppedPreview) => {
     setSelectedImages(prev => {
@@ -2257,60 +2320,27 @@ export default function DeveloperFeed({ user, addToast, followingList = [], hand
         posts={filteredPostsList}
         stories={stories}
         onlineUsers={onlineUsers}
-        suggestedUsers={localSuggestions.length > 0 ? localSuggestions : suggestions}
+        suggestedUsers={stableSuggestedUsers}
         followingList={followingList}
         isLoading={isLoading}
         hasMore={hasMore}
         isLoadingMore={isLoadingMore}
         feedError={feedError}
         onLoadMore={loadMorePosts}
-        onRetryFeed={posts.length === 0 ? fetchPosts : loadMorePosts}
+        onRetryFeed={handleRetryFeed}
         pendingNewPostsCount={pendingNewPosts.length}
         onRevealNewPosts={handleRevealNewPosts}
-        onCreatePost={(data) => {
-          if (data && data.content && data.content.trim()) {
-            setInputText(data.content);
-            handleCreatePost(null, data.content);
-          } else {
-            setIsComposerOpen(true);
-          }
-        }}
+        onCreatePost={handleFeedCreatePost}
         onLikePost={handleLikePost}
         onCommentPost={handleAddComment}
         onBookmarkPost={toggleBookmark}
-        onSharePost={(id) => {
-          const shareUrl = `${window.location.origin}/dashboard/feed?post=${id}`;
-          if (navigator.share) {
-            navigator.share({
-              title: "CodeExpo Post",
-              text: "Check out this developer post on CodeExpo!",
-              url: shareUrl
-            }).then(() => {
-              addToast("Post shared successfully!", "success");
-            }).catch(() => {
-              if (navigator.clipboard?.writeText) {
-                navigator.clipboard.writeText(shareUrl);
-                addToast("Post link copied to clipboard!", "success");
-              }
-            });
-          } else if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(shareUrl);
-            addToast("Post link copied to clipboard!", "success");
-          } else {
-            addToast("Share URL: " + shareUrl, "info");
-          }
-        }}
+        onSharePost={handleSharePost}
         onFollowToggle={handleFollowToggle}
-        onUserClick={(userId) => onViewProfile ? onViewProfile(userId) : navigate(`/dashboard/profile/${userId}`)}
-        onMessageUser={(userId) => navigate(`/dashboard/messages?user=${userId}`)}
-        onOpenComposer={() => setIsComposerOpen(true)}
+        onUserClick={handleFeedUserClick}
+        onMessageUser={handleFeedMessageUser}
+        onOpenComposer={handleOpenComposer}
         onDeletePost={handleDeletePostClick}
-        onReportPost={(postId, targetUser) => {
-          setReportedTargetUser(targetUser);
-          setReportEvidenceType("post");
-          setReportEvidenceId(postId);
-          setReportModalOpen(true);
-        }}
+        onReportPost={handleReportPost}
         addToast={addToast}
       />
     </div>

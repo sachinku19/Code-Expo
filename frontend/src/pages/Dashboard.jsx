@@ -26,6 +26,7 @@ import { getUserProfile, changePassword, getPublicUserProfile } from "../service
 import SecuritySettings from "../components/settings/SecuritySettings";
 import AccountSettings from "../components/settings/AccountSettings";
 import { getAvatarColor, getAvatarInitial } from "../utils/avatarUtils";
+import { useIsMobile } from "../hooks/useIsMobile";
 
 const DashboardGithubIcon = ({ size = 13 }) => (
   <svg
@@ -1573,16 +1574,37 @@ function Dashboard() {
   const [loadingModalData, setLoadingModalData] = useState(false);
   const [profilePosts, setProfilePosts] = useState([]);
   const [isProfilePostsLoading, setIsProfilePostsLoading] = useState(false);
+  const lastProfilePostsAtRef = useRef({});
+  const allFeedPostsRef = useRef([]);
 
-  const fetchProfilePosts = useCallback(async (targetUserId) => {
+  const fetchProfilePosts = useCallback(async (targetUserId, force = false) => {
     if (!targetUserId) return;
-    setIsProfilePostsLoading(true);
+    const key = String(targetUserId);
+    const now = Date.now();
+    const lastFetchedAt = lastProfilePostsAtRef.current[key] || 0;
+
+    if (allFeedPostsRef.current.length > 0) {
+      const seeded = allFeedPostsRef.current.filter(post => {
+        const authorId = post.author?._id || post.author;
+        return String(authorId) === key;
+      });
+      if (seeded.length > 0) {
+        setProfilePosts(prev => (prev.length === 0 ? seeded : prev));
+      }
+    }
+
+    if (!force && now - lastFetchedAt < 30000) {
+      return;
+    }
+
+    setIsProfilePostsLoading(prev => (allFeedPostsRef.current.length === 0 ? true : prev));
     try {
       const res = await getPosts(1, 100);
       if (res && res.success && res.posts) {
+        lastProfilePostsAtRef.current[key] = Date.now();
         const filtered = res.posts.filter(post => {
           const authorId = post.author?._id || post.author;
-          return String(authorId) === String(targetUserId);
+          return String(authorId) === key;
         });
         setProfilePosts(filtered);
       }
@@ -1636,7 +1658,11 @@ function Dashboard() {
   const [allFeedPosts, setAllFeedPosts] = useState([]);
 
   useEffect(() => {
-    const fetchAllPosts = async () => {
+    allFeedPostsRef.current = allFeedPosts;
+  }, [allFeedPosts]);
+
+  useEffect(() => {
+    const timer = setTimeout(async () => {
       try {
         const res = await getPosts(1, 100);
         if (res?.success && res.posts) {
@@ -1645,8 +1671,8 @@ function Dashboard() {
       } catch (err) {
         console.error("Error fetching all posts:", err);
       }
-    };
-    fetchAllPosts();
+    }, 800);
+    return () => clearTimeout(timer);
   }, []);
 
   const [modalActiveImageIdx, setModalActiveImageIdx] = useState(0);
@@ -2220,6 +2246,42 @@ function Dashboard() {
     return "feed";
   }, [location.pathname, location.search]);
 
+  const isMobileTransition = useIsMobile(769);
+  const MOBILE_PRIMARY_TABS = useMemo(() => ["feed", "following", "rooms", "messages", "profile"], []);
+  const [visitedPrimaryTabs, setVisitedPrimaryTabs] = useState(() =>
+    MOBILE_PRIMARY_TABS.includes(activeSection) ? [activeSection] : []
+  );
+  const tabScrollPositionsRef = useRef({});
+  const prevMobileSectionRef = useRef(activeSection);
+
+  useEffect(() => {
+    if (isMobileTransition && MOBILE_PRIMARY_TABS.includes(activeSection)) {
+      setVisitedPrimaryTabs((prev) => (prev.includes(activeSection) ? prev : [...prev, activeSection]));
+    }
+  }, [isMobileTransition, activeSection, MOBILE_PRIMARY_TABS]);
+
+  useEffect(() => {
+    if (!isMobileTransition) {
+      prevMobileSectionRef.current = activeSection;
+      return;
+    }
+    const scrollEl = document.querySelector(".ce-main-content");
+    const prevTab = prevMobileSectionRef.current;
+    if (prevTab && prevTab !== activeSection && scrollEl) {
+      tabScrollPositionsRef.current[prevTab] = scrollEl.scrollTop;
+    }
+    prevMobileSectionRef.current = activeSection;
+
+    if (scrollEl) {
+      const savedTop = MOBILE_PRIMARY_TABS.includes(activeSection)
+        ? (tabScrollPositionsRef.current[activeSection] || 0)
+        : 0;
+      requestAnimationFrame(() => {
+        scrollEl.scrollTop = savedTop;
+      });
+    }
+  }, [activeSection, isMobileTransition, MOBILE_PRIMARY_TABS]);
+
   useEffect(() => {
     if (activeSection === "feed") {
       document.documentElement.classList.add("feed-layout-active-body");
@@ -2416,6 +2478,26 @@ function Dashboard() {
       setMobileProfileDetail(null);
     }
   }, []);
+
+  useEffect(() => {
+    const handleTabReselect = (e) => {
+      const id = e?.detail?.id;
+      if (id === "rooms" && mobileRoomsDetailOpenRef.current) {
+        closeMobileRoomsDetail();
+        return;
+      }
+      if (id === "profile" && mobileProfileDetailRef.current) {
+        closeMobileProfileDetail();
+        return;
+      }
+      const scrollEl = document.querySelector(".ce-main-content");
+      if (scrollEl) {
+        scrollEl.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    };
+    window.addEventListener("ce:mobile-tab-reselect", handleTabReselect);
+    return () => window.removeEventListener("ce:mobile-tab-reselect", handleTabReselect);
+  }, [closeMobileRoomsDetail, closeMobileProfileDetail]);
 
   useEffect(() => {
     if (activeSection !== "rooms") {
@@ -2790,6 +2872,7 @@ function Dashboard() {
       }
       if (followRes.success) {
         const following = followRes.following || [];
+        lastFollowingFetchAtRef.current = Date.now();
         setFollowingList(following);
         localStorage.setItem("ce_cache_followingList", JSON.stringify(following));
         const online = following.filter(f => f && (f.isOnline === "true" || f.isOnline === true || f.isOnline === "online" || f.online === true || f.status === "online"));
@@ -2837,12 +2920,18 @@ function Dashboard() {
     }
   };
 
-  const fetchFollowingListOnly = async () => {
+  const lastFollowingFetchAtRef = useRef(0);
+
+  const fetchFollowingListOnly = async (force = false) => {
     if (!user) return;
+    if (!force && Date.now() - lastFollowingFetchAtRef.current < 30000) {
+      return;
+    }
     setIsFollowingLoading(true);
     try {
       const res = await getFollowing(user.id || user._id);
       if (res.success) {
+        lastFollowingFetchAtRef.current = Date.now();
         const following = res.following || [];
         setFollowingList(following);
         localStorage.setItem("ce_cache_followingList", JSON.stringify(following));
@@ -3050,6 +3139,7 @@ function Dashboard() {
     try {
       const res = await toggleFollowUser(candidateId);
       if (res.success) {
+        lastFollowingFetchAtRef.current = 0;
         addToast(res.message, "success");
       } else {
         throw new Error(res.message || "Failed to toggle follow status");
@@ -3669,6 +3759,7 @@ function Dashboard() {
 
   useEffect(() => {
     const handlePostCreated = (newPost) => {
+      lastProfilePostsAtRef.current = {};
       setAllFeedPosts(prev => {
         if (prev.some(p => p._id === newPost._id || p.id === newPost._id)) return prev;
         return [newPost, ...prev];
@@ -3676,6 +3767,7 @@ function Dashboard() {
     };
 
     const handlePostDeleted = ({ postId }) => {
+      lastProfilePostsAtRef.current = {};
       setAllFeedPosts(prev => prev.filter(p => p._id !== postId && p.id !== postId));
       setProfilePosts(prev => prev.filter(p => p._id !== postId && p.id !== postId));
       setSelectedPostModal(prev => {
@@ -5099,7 +5191,6 @@ function Dashboard() {
 
 
 
-  const isMobileTransition = typeof window !== "undefined" && window.innerWidth <= 768;
   const pageMotionProps = isMobileTransition
     ? {
       initial: false,
@@ -5112,6 +5203,34 @@ function Dashboard() {
       exit: { opacity: 0, y: -15 },
       transition: { duration: 0.22, ease: "easeInOut" },
     };
+
+  const renderPrimaryPane = (id, className, style, content) => {
+    const isActive = activeSection === id;
+    if (!isMobileTransition) {
+      if (!isActive) return null;
+      return (
+        <motion.div
+          key={id}
+          {...pageMotionProps}
+          className={className}
+          style={style}
+        >
+          {content}
+        </motion.div>
+      );
+    }
+    if (!visitedPrimaryTabs.includes(id) && !isActive) return null;
+    return (
+      <div
+        key={`mobile-pane-${id}`}
+        className={`ce-mobile-tab-pane ${isActive ? "is-active" : "is-hidden"}${className ? ` ${className}` : ""}`}
+        style={style}
+        aria-hidden={!isActive}
+      >
+        {content}
+      </div>
+    );
+  };
 
   return (
     <MainLayout
@@ -7765,13 +7884,7 @@ function Dashboard() {
               )}
 
               {/* NETWORK FEED SECTION */}
-              {activeSection === "feed" && (
-                <motion.div
-                  key="feed"
-                  {...pageMotionProps}
-                  className="feed-section-container"
-                  style={{ width: "100%" }}
-                >
+              {renderPrimaryPane("feed", "feed-section-container", { width: "100%" }, (
                   <DeveloperFeed
                     user={user}
                     addToast={addToast}
@@ -7782,16 +7895,11 @@ function Dashboard() {
                     onOpenPost={handleOpenPostModal}
                     onlineUsers={onlineFollows}
                   />
-                </motion.div>
-              )}
+              ))}
 
               {/* FOLLOWING SECTION */}
-              {activeSection === "following" && (
-                <motion.div
-                  key="following"
-                  {...pageMotionProps}
-                  className="following-section-container"
-                >
+              {renderPrimaryPane("following", "following-section-container", undefined, (
+                <>
                   {/* V2 Sub-navigation tabs */}
                   <div className="social-v2-tabs-nav">
                     <button
@@ -7808,30 +7916,29 @@ function Dashboard() {
                     </button>
                   </div>
 
-                  <AnimatePresence mode="wait">
-
-                    {socialSubTab === "analytics" && (
-                      <motion.div
-                        key="analytics"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -10 }}
-                        transition={{ duration: 0.18 }}
-                        style={{ width: "100%" }}
-                      >
+                  {socialSubTab === "analytics" && (
+                    isMobileTransition ? (
+                      <div style={{ width: "100%" }}>
                         <NetworkAnalytics addToast={addToast} user={user} />
-                      </motion.div>
-                    )}
+                      </div>
+                    ) : (
+                      <AnimatePresence mode="wait">
+                        <motion.div
+                          key="analytics"
+                          initial={{ opacity: 0, y: 10 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -10 }}
+                          transition={{ duration: 0.18 }}
+                          style={{ width: "100%" }}
+                        >
+                          <NetworkAnalytics addToast={addToast} user={user} />
+                        </motion.div>
+                      </AnimatePresence>
+                    )
+                  )}
 
-                    {socialSubTab === "explore" && (
-                      <motion.div
-                        key="explore"
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -10 }}
-                        transition={{ duration: 0.18 }}
-                        style={{ width: "100%" }}
-                      >
+                  {socialSubTab === "explore" && (
+                    <div style={{ width: "100%" }}>
                         <div className="network-split-layout" style={{ display: "flex", gap: "24px", width: "100%", alignItems: "flex-start" }}>
 
                           {/* 70% Left Column */}
@@ -7877,18 +7984,11 @@ function Dashboard() {
                                 {isFollowingLoading && (
                                   <span className="btn-spinner" style={{ marginLeft: "4px" }} />
                                 )}
-                                <AnimatePresence>
-                                  {followingSearch && (
-                                    <motion.span
-                                      initial={{ opacity: 0, scale: 0.8 }}
-                                      animate={{ opacity: 1, scale: 1 }}
-                                      exit={{ opacity: 0, scale: 0.8 }}
-                                      className="network-search-count-badge"
-                                    >
-                                      {filteredFollowing.length} match{filteredFollowing.length !== 1 ? 'es' : ''}
-                                    </motion.span>
-                                  )}
-                                </AnimatePresence>
+                                {followingSearch && (
+                                  <span className="network-search-count-badge">
+                                    {filteredFollowing.length} match{filteredFollowing.length !== 1 ? 'es' : ''}
+                                  </span>
+                                )}
                               </div>
                               <div className="network-search-group">
                                 <div className="network-search-input-wrapper">
@@ -7904,25 +8004,20 @@ function Dashboard() {
                                     }}
                                     className="network-search-input"
                                   />
-                                  <AnimatePresence>
-                                    {followingSearch && (
-                                      <motion.button
-                                        initial={{ opacity: 0, scale: 0.8 }}
-                                        animate={{ opacity: 1, scale: 1 }}
-                                        exit={{ opacity: 0, scale: 0.8 }}
-                                        type="button"
-                                        className="network-clear-btn"
-                                        onClick={() => {
-                                          setFollowingSearch("");
-                                          setVisibleFollowingCount(6);
-                                          followingSearchInputRef.current?.focus();
-                                        }}
-                                        aria-label="Clear search"
-                                      >
-                                        <X size={14} />
-                                      </motion.button>
-                                    )}
-                                  </AnimatePresence>
+                                  {followingSearch && (
+                                    <button
+                                      type="button"
+                                      className="network-clear-btn"
+                                      onClick={() => {
+                                        setFollowingSearch("");
+                                        setVisibleFollowingCount(6);
+                                        followingSearchInputRef.current?.focus();
+                                      }}
+                                      aria-label="Clear search"
+                                    >
+                                      <X size={14} />
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -7936,10 +8031,7 @@ function Dashboard() {
                             ) : (() => {
                               if (filteredFollowing.length === 0) {
                                 return (
-                                  <motion.div
-                                    initial={{ opacity: 0, y: 10 }}
-                                    animate={{ opacity: 1, y: 0 }}
-                                    exit={{ opacity: 0, y: -10 }}
+                                  <div
                                     className="empty-state-card search-empty-state"
                                     style={{ padding: "40px 24px", marginBottom: "32px", textAlign: "center" }}
                                   >
@@ -7961,132 +8053,162 @@ function Dashboard() {
                                     >
                                       Clear Search
                                     </button>
-                                  </motion.div>
+                                  </div>
                                 );
                               }
 
-                              return (
-                                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%" }}>
+                              const renderDevCard = (dev) => {
+                                const isOnline = dev.isOnline === true || dev.isOnline === "true";
+                                const followsYou = followersList.some(f => String(f._id || f) === String(dev._id || dev.id));
+                                const cardBody = (
+                                  <>
+                                    <div className="dev-card-banner" style={{ background: dev.coverBanner ? `url(${dev.coverBanner}) center/cover no-repeat` : getBannerGradient(dev.username) }} />
+                                    <div className="dev-card-avatar-wrapper">
+                                      {dev.avatar ? (
+                                        <img
+                                          src={dev.avatar}
+                                          alt={dev.username}
+                                          loading="lazy"
+                                          decoding="async"
+                                          className="dev-card-avatar"
+                                          style={{ cursor: "pointer" }}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (window.handleGlobalProfileNav) {
+                                              window.handleGlobalProfileNav(dev._id || dev.id, dev.username);
+                                            } else {
+                                              handleViewUserProfile(dev._id || dev.id);
+                                            }
+                                          }}
+                                          title={`View @${dev.username}'s profile`}
+                                        />
+                                      ) : (
+                                        <div
+                                          className="dev-card-avatar-fallback"
+                                          style={{ backgroundColor: getAvatarColor(dev.username), cursor: "pointer" }}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (window.handleGlobalProfileNav) {
+                                              window.handleGlobalProfileNav(dev._id || dev.id, dev.username);
+                                            } else {
+                                              handleViewUserProfile(dev._id || dev.id);
+                                            }
+                                          }}
+                                          title={`View @${dev.username}'s profile`}
+                                        >
+                                          {(dev.username || "D").charAt(0).toUpperCase()}
+                                        </div>
+                                      )}
+                                      <span className={`dev-online-status-badge ${isOnline ? "online" : "offline"}`} />
+                                    </div>
+
+                                    <div className="dev-card-body">
+                                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
+                                        <h4 className="dev-card-username">@{dev.username}</h4>
+                                        {followsYou && (
+                                          <span className="dev-follows-you-pill">Follows You</span>
+                                        )}
+                                      </div>
+                                      <span className="dev-card-title">{dev.title || "Developer"}</span>
+                                      <p className="dev-card-bio">{dev.bio || "No bio description set yet."}</p>
+
+                                      {dev.programmingLanguages && dev.programmingLanguages.length > 0 && (
+                                        <div className="dev-card-langs">
+                                          {dev.programmingLanguages.slice(0, 3).map((lang, i) => (
+                                            <span key={i} className="dev-lang-tag">{lang}</span>
+                                          ))}
+                                          {dev.programmingLanguages.length > 3 && (
+                                            <span className="dev-lang-tag-more">+{dev.programmingLanguages.length - 3}</span>
+                                          )}
+                                        </div>
+                                      )}
+
+                                      <div className="dev-card-stats-row">
+                                        <div className="dev-card-stat">
+                                          <strong>{dev.followersCount || 0}</strong>
+                                          <span>Followers</span>
+                                        </div>
+                                        <div className="dev-card-stat">
+                                          <strong>{dev.followingCount || 0}</strong>
+                                          <span>Following</span>
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    <div className="dev-card-actions">
+                                      <button
+                                        onClick={() => {
+                                          setPreselectedChatPartner(dev);
+                                          navigate("/dashboard/messages");
+                                        }}
+                                        className="dev-btn-message"
+                                      >
+                                        <MessageSquare size={13} /> Message
+                                      </button>
+                                      <div className="dev-card-secondary-actions">
+                                        <button
+                                          onClick={() => handleViewUserProfile(dev._id || dev.id)}
+                                          className="dev-btn-view-profile"
+                                        >
+                                          Profile
+                                        </button>
+                                        <button
+                                          onClick={() => handleFollowToggle(dev._id || dev.id)}
+                                          className="dev-btn-unfollow"
+                                        >
+                                          Unfollow
+                                        </button>
+                                      </div>
+                                    </div>
+                                  </>
+                                );
+
+                                if (isMobileTransition) {
+                                  return (
+                                    <div
+                                      key={String(dev._id || dev.id || dev)}
+                                      className="developer-card-premium"
+                                    >
+                                      {cardBody}
+                                    </div>
+                                  );
+                                }
+
+                                return (
                                   <motion.div
                                     layout
-                                    className="following-developers-grid"
-                                    style={{ width: "100%", marginBottom: "24px", position: "relative" }}
+                                    initial={{ opacity: 0, scale: 0.9 }}
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    exit={{ opacity: 0, scale: 0.9, y: 15 }}
+                                    transition={{ type: "spring", stiffness: 220, damping: 26 }}
+                                    key={String(dev._id || dev.id || dev)}
+                                    className="developer-card-premium"
                                   >
-                                    <AnimatePresence mode="popLayout">
-                                      {filteredFollowing.slice(0, visibleFollowingCount).map(dev => {
-                                        const isOnline = dev.isOnline === true || dev.isOnline === "true";
-                                        const followsYou = followersList.some(f => String(f._id || f) === String(dev._id || dev.id));
-                                        return (
-                                          <motion.div
-                                            layout
-                                            initial={{ opacity: 0, scale: 0.9 }}
-                                            animate={{ opacity: 1, scale: 1 }}
-                                            exit={{ opacity: 0, scale: 0.9, y: 15 }}
-                                            transition={{ type: "spring", stiffness: 220, damping: 26 }}
-                                            key={String(dev._id || dev.id || dev)}
-                                            className="developer-card-premium"
-                                          >
-                                            <div className="dev-card-banner" style={{ background: dev.coverBanner ? `url(${dev.coverBanner}) center/cover no-repeat` : getBannerGradient(dev.username) }} />
-                                            <div className="dev-card-avatar-wrapper">
-                                              {dev.avatar ? (
-                                                <img
-                                                  src={dev.avatar}
-                                                  alt={dev.username}
-                                                  className="dev-card-avatar"
-                                                  style={{ cursor: "pointer" }}
-                                                  onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    if (window.handleGlobalProfileNav) {
-                                                      window.handleGlobalProfileNav(dev._id || dev.id, dev.username);
-                                                    } else {
-                                                      handleViewUserProfile(dev._id || dev.id);
-                                                    }
-                                                  }}
-                                                  title={`View @${dev.username}'s profile`}
-                                                />
-                                              ) : (
-                                                <div
-                                                  className="dev-card-avatar-fallback"
-                                                  style={{ backgroundColor: getAvatarColor(dev.username), cursor: "pointer" }}
-                                                  onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    if (window.handleGlobalProfileNav) {
-                                                      window.handleGlobalProfileNav(dev._id || dev.id, dev.username);
-                                                    } else {
-                                                      handleViewUserProfile(dev._id || dev.id);
-                                                    }
-                                                  }}
-                                                  title={`View @${dev.username}'s profile`}
-                                                >
-                                                  {(dev.username || "D").charAt(0).toUpperCase()}
-                                                </div>
-                                              )}
-                                              <span className={`dev-online-status-badge ${isOnline ? "online" : "offline"}`} />
-                                            </div>
-
-                                            <div className="dev-card-body">
-                                              <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "4px" }}>
-                                                <h4 className="dev-card-username">@{dev.username}</h4>
-                                                {followsYou && (
-                                                  <span className="dev-follows-you-pill">Follows You</span>
-                                                )}
-                                              </div>
-                                              <span className="dev-card-title">{dev.title || "Developer"}</span>
-                                              <p className="dev-card-bio">{dev.bio || "No bio description set yet."}</p>
-
-                                              {dev.programmingLanguages && dev.programmingLanguages.length > 0 && (
-                                                <div className="dev-card-langs">
-                                                  {dev.programmingLanguages.slice(0, 3).map((lang, i) => (
-                                                    <span key={i} className="dev-lang-tag">{lang}</span>
-                                                  ))}
-                                                  {dev.programmingLanguages.length > 3 && (
-                                                    <span className="dev-lang-tag-more">+{dev.programmingLanguages.length - 3}</span>
-                                                  )}
-                                                </div>
-                                              )}
-
-                                              <div className="dev-card-stats-row">
-                                                <div className="dev-card-stat">
-                                                  <strong>{dev.followersCount || 0}</strong>
-                                                  <span>Followers</span>
-                                                </div>
-                                                <div className="dev-card-stat">
-                                                  <strong>{dev.followingCount || 0}</strong>
-                                                  <span>Following</span>
-                                                </div>
-                                              </div>
-                                            </div>
-
-                                            <div className="dev-card-actions">
-                                              <button
-                                                onClick={() => {
-                                                  setPreselectedChatPartner(dev);
-                                                  navigate("/dashboard/messages");
-                                                }}
-                                                className="dev-btn-message"
-                                              >
-                                                <MessageSquare size={13} /> Message
-                                              </button>
-                                              <div className="dev-card-secondary-actions">
-                                                <button
-                                                  onClick={() => handleViewUserProfile(dev._id || dev.id)}
-                                                  className="dev-btn-view-profile"
-                                                >
-                                                  Profile
-                                                </button>
-                                                <button
-                                                  onClick={() => handleFollowToggle(dev._id || dev.id)}
-                                                  className="dev-btn-unfollow"
-                                                >
-                                                  Unfollow
-                                                </button>
-                                              </div>
-                                            </div>
-                                          </motion.div>
-                                        );
-                                      })}
-                                    </AnimatePresence>
+                                    {cardBody}
                                   </motion.div>
+                                );
+                              };
+
+                              return (
+                                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%" }}>
+                                  {isMobileTransition ? (
+                                    <div
+                                      className="following-developers-grid"
+                                      style={{ width: "100%", marginBottom: "24px", position: "relative" }}
+                                    >
+                                      {filteredFollowing.slice(0, visibleFollowingCount).map(renderDevCard)}
+                                    </div>
+                                  ) : (
+                                    <motion.div
+                                      layout
+                                      className="following-developers-grid"
+                                      style={{ width: "100%", marginBottom: "24px", position: "relative" }}
+                                    >
+                                      <AnimatePresence mode="popLayout">
+                                        {filteredFollowing.slice(0, visibleFollowingCount).map(renderDevCard)}
+                                      </AnimatePresence>
+                                    </motion.div>
+                                  )}
 
                                   {filteredFollowing.length > visibleFollowingCount && (
                                     <button
@@ -8161,7 +8283,7 @@ function Dashboard() {
                                         <div className="suggested-dev-info-row">
                                           <div className="suggested-avatar-wrapper">
                                             {dev.avatar ? (
-                                              <img src={dev.avatar} alt={dev.username || "Developer"} className="suggested-avatar" />
+                                              <img src={dev.avatar} alt={dev.username || "Developer"} loading="lazy" decoding="async" className="suggested-avatar" />
                                             ) : (
                                               <div className="suggested-avatar-fallback" style={{ backgroundColor: getAvatarColor(dev.username || "D") }}>
                                                 {(dev.username || "D").charAt(0).toUpperCase()}
@@ -8198,13 +8320,10 @@ function Dashboard() {
                             )}
                           </div>
                         </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-
-
-                </motion.div>
-              )}
+                    </div>
+                  )}
+                </>
+              ))}
 
               {/* LEADERBOARD SECTION */}
               {activeSection === "leaderboard" && (
@@ -8975,12 +9094,7 @@ function Dashboard() {
               })()}
 
               {/* ROOMS & ACTIONS SECTION */}
-              {activeSection === "rooms" && (
-                <motion.div
-                  key="rooms"
-                  {...pageMotionProps}
-                  style={{ width: "100%", height: "100%" }}
-                >
+              {renderPrimaryPane("rooms", undefined, { width: "100%", height: "100%" }, (
                   <div className={`rooms-section-container ${mobileRoomsDetailOpen ? "mobile-detail-open" : ""} ${mobileRoomsNavDir ? `mobile-nav-${mobileRoomsNavDir}` : ""}`}>
                     {/* Mobile Action Buttons (Visible only on Mobile < 768px) */}
                     <div className="mobile-explore-actions-bar">
@@ -9893,8 +10007,7 @@ function Dashboard() {
                       </div>
                     </div>
                   </div>
-                </motion.div>
-              )}
+              ))}
 
               {/* ROOM HISTORY SECTION */}
               {activeSection === "history" && (
@@ -10056,20 +10169,15 @@ function Dashboard() {
               )}
 
               {/* DIRECT MESSAGES SECTION */}
-              {activeSection === "messages" && (
-                <motion.div
-                  key="messages"
-                  {...pageMotionProps}
-                  style={{ width: "100%", height: "100%" }}
-                >
+              {renderPrimaryPane("messages", undefined, { width: "100%", height: "100%" }, (
                   <DirectMessages
                     preselectedUser={preselectedChatPartner}
                     onChatLoaded={() => setPreselectedChatPartner(null)}
                     onViewProfile={handleViewUserProfile}
                     addToast={addToast}
+                    isActiveTab={!isMobileTransition || activeSection === "messages"}
                   />
-                </motion.div>
-              )}
+              ))}
 
               {/* NOTIFICATIONS FEED SECTION */}
               {activeSection === "notifications" && (
@@ -10529,12 +10637,7 @@ function Dashboard() {
               )}
 
               {/* PROFILE SECTION */}
-              {activeSection === "profile" && (
-                <motion.div
-                  key="profile"
-                  {...pageMotionProps}
-                  style={{ width: "100%", height: "100%" }}
-                >
+              {renderPrimaryPane("profile", undefined, { width: "100%", height: "100%" }, (
                   <div className={`profile-section-container ${mobileProfileDetail ? "mobile-detail-open" : ""} ${mobileProfileDetail === "heatmap" ? "mobile-heatmap-open" : ""} ${mobileProfileNavDir ? `mobile-nav-${mobileProfileNavDir}` : ""}`}>
                     {isPublicProfileLoading ? (
                       <div className="profile-loader-container" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "400px", gap: "16px" }}>
@@ -11958,8 +12061,7 @@ function Dashboard() {
                       </div>
                     )}
                   </div>
-                </motion.div>
-              )}
+              ))}
 
 
               {/* SETTINGS SECTION */}

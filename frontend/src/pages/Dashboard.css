@@ -7217,8 +7217,13 @@ body.light .ce-modal-follow-btn.following:hover,
   .ce-modal-card,
   .room-details-modal-card {
     width: calc(100% - 24px) !important;
+    max-width: 100% !important;
+    max-height: calc(100dvh - 28px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
     padding: 20px 16px !important;
     margin: 12px !important;
+    box-sizing: border-box !important;
   }
 
   .modal-close-btn {
@@ -16501,6 +16506,26 @@ select option {
 
   .network-split-layout {
     gap: 16px !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .network-left-column,
+  .network-right-column {
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .network-right-column .premium-right-sidebar {
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+
+  .network-invite-input {
+    min-width: 0 !important;
+    flex: 1 1 0% !important;
   }
 
   .network-quick-stats-grid {
@@ -16554,6 +16579,8 @@ select option {
     padding: 12px 14px !important;
     gap: 10px !important;
     box-sizing: border-box !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
   .network-search-icon {
@@ -20531,20 +20558,19 @@ select option {
   .rooms-section-container:not(.mobile-detail-open) .rooms-explorer-content .ce-pill-btn,
   .rooms-section-container:not(.mobile-detail-open) .rooms-explorer-content .ce-pill-btn.active {
     width: 100% !important;
-    min-height: 76px !important;
+    min-height: 112px !important;
     display: flex !important;
     align-items: center !important;
     justify-content: space-between !important;
-    gap: 6px !important;
-    padding: 12px 10px !important;
+    gap: 8px !important;
+    padding: 20px 12px !important;
     border-radius: 16px !important;
-    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.07) !important;
     background: #14151e !important;
     color: #e2e8f0 !important;
-    font-size: clamp(0.76rem, 3.2vw, 0.9rem) !important;
+    font-size: clamp(0.92rem, 3.9vw, 1.08rem) !important;
     font-weight: 600 !important;
-    text-align: left !important;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14) !important;
+    text-align: center !important;
   }
 
   .light .rooms-section-container:not(.mobile-detail-open) .rooms-explorer-content .ce-pill-btn,
@@ -20552,22 +20578,19 @@ select option {
     border-color: rgba(15, 23, 42, 0.08) !important;
     background: #ffffff !important;
     color: #0f172a !important;
-    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05) !important;
   }
 
   .rooms-section-container:not(.mobile-detail-open) .mobile-room-tile-icon {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
     flex-shrink: 0 !important;
-    width: 22px !important;
-    height: 22px !important;
+    width: 28px !important;
+    height: 28px !important;
     color: #cbd5e1 !important;
   }
 
   .rooms-section-container:not(.mobile-detail-open) .mobile-room-tile-icon svg {
-    width: 20px !important;
-    height: 20px !important;
+    width: 28px !important;
+    height: 28px !important;
   }
 
   .light .rooms-section-container:not(.mobile-detail-open) .mobile-room-tile-icon {
@@ -20580,10 +20603,8 @@ select option {
     overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
-    text-align: left !important;
-    letter-spacing: -0.01em !important;
-    line-height: 1.2 !important;
-    font-size: clamp(0.76rem, 3.2vw, 0.9rem) !important;
+    text-align: center !important;
+    font-size: clamp(0.92rem, 3.9vw, 1.08rem) !important;
     font-weight: 600 !important;
   }
 
@@ -20593,17 +20614,15 @@ select option {
 
   .rooms-section-container:not(.mobile-detail-open) .mobile-room-tile-chevron {
     display: inline-flex !important;
-    align-items: center !important;
-    justify-content: center !important;
     flex-shrink: 0 !important;
-    width: 16px !important;
-    height: 16px !important;
-    color: rgba(255, 255, 255, 0.5) !important;
+    width: 20px !important;
+    height: 20px !important;
+    color: rgba(255, 255, 255, 0.55) !important;
   }
 
   .rooms-section-container:not(.mobile-detail-open) .mobile-room-tile-chevron svg {
-    width: 16px !important;
-    height: 16px !important;
+    width: 20px !important;
+    height: 20px !important;
   }
 
   .light .rooms-section-container:not(.mobile-detail-open) .mobile-room-tile-chevron {
@@ -21039,13 +21058,9 @@ select option {
     }
   }
 
-  @keyframes mobileSmoothFade {
-    from { opacity: 0.72; transform: translate3d(0, 6px, 0); }
-    to { opacity: 1; transform: translate3d(0, 0, 0); }
-  }
-
   .rooms-section-container.mobile-detail-open.mobile-nav-forward .rooms-explorer-content {
-    animation: mobileSmoothFade 0.14s ease-out forwards;
+    animation: mobileRoomsSlideInFromRight 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform, opacity;
   }
 
   .rooms-section-container.mobile-nav-back:not(.mobile-detail-open) .mobile-explore-actions-bar,
@@ -21054,7 +21069,8 @@ select option {
   .rooms-section-container.mobile-nav-back:not(.mobile-detail-open) .mobile-rooms-bottom-quick-row,
   .rooms-section-container.mobile-nav-back:not(.mobile-detail-open) .mobile-rooms-bottom-dual-row,
   .rooms-section-container.mobile-nav-back:not(.mobile-detail-open) .mobile-rooms-planner-banner {
-    animation: none !important;
+    animation: mobileRoomsSlideInFromLeft 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform, opacity;
   }
 
   .rooms-section-container.mobile-detail-open .mobile-rooms-detail-header,
@@ -21138,11 +21154,13 @@ select option {
   }
 
   .profile-section-container.mobile-detail-open.mobile-nav-forward .profile-main-body {
-    animation: mobileSmoothFade 0.14s ease-out forwards;
+    animation: mobileRoomsSlideInFromRight 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform, opacity;
   }
 
   .profile-section-container.mobile-nav-back:not(.mobile-detail-open) .github-profile-layout {
-    animation: none !important;
+    animation: mobileRoomsSlideInFromLeft 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    will-change: transform, opacity;
   }
 
   .profile-section-container:not(.mobile-detail-open) .mobile-profile-hub {
@@ -21562,655 +21580,25 @@ select option {
     color: #64748b !important;
   }
 
-    .mobile-profile-logout-btn {
-    width: 100% !important;
-    min-height: 48px !important;
-    margin-top: 2px !important;
-    padding: 12px 16px !important;
-    border-radius: 14px !important;
-    border: 1px solid rgba(239, 68, 68, 0.28) !important;
-    background: linear-gradient(135deg, rgba(239, 68, 68, 0.14) 0%, rgba(239, 68, 68, 0.06) 100%) !important;
-    color: #f87171 !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 8px !important;
-    font-size: 0.94rem !important;
-    font-weight: 700 !important;
-    cursor: pointer !important;
-    box-sizing: border-box !important;
-  }
-
-  .light .mobile-profile-logout-btn {
-    background: linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(239, 68, 68, 0.04) 100%) !important;
-    border-color: rgba(220, 38, 38, 0.25) !important;
-    color: #dc2626 !important;
-  }
-
-    .profile-rooms-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 8px !important;
-    align-items: stretch !important;
-  }
-
-  .premium-room-card {
-    padding: 10px !important;
-    border-radius: 12px !important;
-    height: 100% !important;
-    min-width: 0 !important;
-    overflow: hidden !important;
-  }
-
-  .profile-room-card-header-premium {
-    flex-direction: column !important;
-    align-items: flex-start !important;
-    gap: 6px !important;
-    margin-bottom: 8px !important;
-  }
-
-  .profile-room-card-header-left {
-    width: 100% !important;
-    gap: 8px !important;
-    min-width: 0 !important;
-  }
-
-  .premium-lang-icon-box {
-    width: 28px !important;
-    height: 28px !important;
-    border-radius: 7px !important;
-    font-size: 0.72rem !important;
-  }
-
-  .premium-room-title-wrapper {
-    min-width: 0 !important;
-    flex: 1 !important;
-  }
-
-  .premium-room-title-wrapper .profile-room-card-title {
-    font-size: 0.8rem !important;
-  }
-
-  .premium-room-card-header-right {
-    width: 100% !important;
-    justify-content: flex-start !important;
-    gap: 5px !important;
-    flex-wrap: wrap !important;
-  }
-
-  .premium-privacy-badge {
-    padding: 2px 7px !important;
-    font-size: 0.6rem !important;
-    gap: 4px !important;
-  }
-
-  .premium-card-edit-icon-btn,
-  .premium-card-delete-icon-btn {
-    width: 22px !important;
-    height: 22px !important;
-    border-radius: 6px !important;
-  }
-
-  .profile-room-card-body-premium {
-    margin-bottom: 4px !important;
-  }
-
-  .profile-room-card-tag-row {
-    margin-bottom: 4px !important;
-  }
-
-  .profile-room-card-tag-row span,
-  .profile-room-card-body-premium .lang-badge-small {
-    font-size: 0.58rem !important;
-    padding: 1px 6px !important;
-  }
-
-  .profile-room-card-body-premium .profile-room-card-id {
-    font-size: 0.66rem !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-  }
-
-  .premium-card-divider {
-    margin: 8px 0 !important;
-  }
-
-  .premium-card-creator-row {
-    gap: 7px !important;
-    min-width: 0 !important;
-  }
-
-  .premium-creator-avatar-wrapper {
-    width: 24px !important;
-    height: 24px !important;
-  }
-
-  .premium-creator-text {
-    min-width: 0 !important;
-    flex: 1 !important;
-  }
-
-  .premium-creator-name {
-    font-size: 0.66rem !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-  }
-
-  .premium-creator-date {
-    font-size: 0.6rem !important;
-  }
-
-  .profile-room-card-footer-premium {
-    flex-wrap: wrap !important;
-    gap: 5px !important;
-    justify-content: space-between !important;
-  }
-
-  .profile-room-card-footer-premium button {
-    font-size: 0.62rem !important;
-    padding: 3px 6px !important;
-    min-height: 24px !important;
-  }
-
-  .profile-post-card-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 8px !important;
-    padding: 6px 0 20px 0 !important;
-    align-items: stretch !important;
-  }
-
-  .profile-post-card-item {
-    height: 228px !important;
-    padding: 10px !important;
-    border-radius: 12px !important;
-    min-width: 0 !important;
-  }
-
-  .profile-card-header {
-    flex-direction: column !important;
-    gap: 5px !important;
-    margin-bottom: 6px !important;
-  }
-
-  .profile-card-author-info {
-    gap: 6px !important;
-    width: 100% !important;
-    min-width: 0 !important;
-  }
-
-  .profile-card-avatar,
-  .profile-card-avatar-fallback {
-    width: 22px !important;
-    height: 22px !important;
-    font-size: 0.65rem !important;
-    flex-shrink: 0 !important;
-  }
-
-  .profile-card-author-name {
-    font-size: 0.68rem !important;
-    white-space: nowrap !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-  }
-
-  .profile-card-time {
-    font-size: 0.58rem !important;
-  }
-
-  .profile-card-header > div:last-child {
-    width: 100% !important;
-    display: flex !important;
-    justify-content: space-between !important;
-    align-items: center !important;
-  }
-
-  .profile-card-badge {
-    font-size: 0.56rem !important;
-    padding: 2px 6px !important;
-  }
-
-  .profile-card-image-wrapper,
-  .profile-card-video-preview,
-  .profile-card-code-preview {
-    height: 76px !important;
-    min-height: 76px !important;
-    max-height: 76px !important;
-    border-radius: 8px !important;
-    margin-bottom: 5px !important;
-  }
-
-  .profile-card-image-caption,
-  .profile-card-text-only {
-    font-size: 0.68rem !important;
-    line-height: 1.3 !important;
-    display: -webkit-box !important;
-    -webkit-line-clamp: 3 !important;
-    -webkit-box-orient: vertical !important;
-    overflow: hidden !important;
-  }
-
-  .profile-card-footer {
-    padding-top: 6px !important;
-    margin-top: 4px !important;
-    gap: 4px !important;
-  }
-
-  .profile-card-action-btn {
-    font-size: 0.62rem !important;
-    padding: 3px 8px !important;
-    border-radius: 7px !important;
-    white-space: nowrap !important;
-  }
-
-  /* Mobile Leaderboard Layout Polish */
-  .leaderboard-section-container {
-    width: 100% !important;
-    padding-bottom: 24px !important;
-  }
-
-  .leaderboard-section-container .ce-lamp-hanger-container {
-    display: grid !important;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    gap: 8px !important;
-    padding: 0 !important;
-    margin-bottom: 14px !important;
-    width: 100% !important;
-  }
-
-  .leaderboard-section-container .ce-lamp-support-stick,
-  .leaderboard-section-container .ce-lamp-rope,
-  .leaderboard-section-container .ce-lamp-cap {
-    display: none !important;
-  }
-
-  .leaderboard-section-container .ce-lamp-swing-wrapper {
-    width: 100% !important;
-    min-width: 0 !important;
-    animation: none !important;
-  }
-
-  .leaderboard-section-container .ce-lamp-swing-card,
-  .leaderboard-section-container .ce-lamp-hanger-container .compact-stat-card {
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    margin: 0 !important;
-    padding: 10px 6px !important;
-    border-radius: 12px !important;
-    gap: 4px !important;
-    min-height: 0 !important;
-    box-sizing: border-box !important;
-  }
-
-  .leaderboard-section-container .ce-lamp-hanger-container .stat-card-label {
-    font-size: 0.56rem !important;
-    line-height: 1.2 !important;
-    text-align: center !important;
-  }
-
-  .leaderboard-section-container .ce-lamp-hanger-container .stat-card-val {
-    font-size: 1.15rem !important;
-    margin-top: 2px !important;
-  }
-
-  .leaderboard-podium {
-    display: grid !important;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    align-items: end !important;
-    gap: 8px !important;
-    margin: 0 0 14px 0 !important;
-    padding: 16px 8px 12px !important;
-    border-radius: 16px !important;
-  }
-
-  .podium-item {
-    width: 100% !important;
-    min-width: 0 !important;
-    animation: none !important;
-  }
-
-  .podium-avatar-wrapper {
-    width: 50px !important;
-    height: 50px !important;
-    margin-bottom: 8px !important;
-  }
-
-  .rank-gold .podium-avatar-wrapper {
-    width: 64px !important;
-    height: 64px !important;
-  }
-
-  .podium-badge {
-    width: 20px !important;
-    height: 20px !important;
-    font-size: 0.68rem !important;
-  }
-
-  .podium-username {
-    font-size: 0.72rem !important;
-    max-width: 100% !important;
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    white-space: nowrap !important;
-  }
-
-  .podium-title-badge {
-    font-size: 0.52rem !important;
-    padding: 1px 6px !important;
-    margin: 3px 0 !important;
-  }
-
-  .podium-xp {
-    font-size: 0.76rem !important;
-  }
-
-  .podium-stand {
-    width: 100% !important;
-    margin-top: 6px !important;
-  }
-
-  .rank-gold .podium-stand {
-    height: 56px !important;
-  }
-
-  .rank-silver .podium-stand {
-    height: 40px !important;
-  }
-
-  .rank-bronze .podium-stand {
-    height: 30px !important;
-  }
-
-  .leaderboard-section-container .ce-pill-switcher-container {
-    gap: 10px !important;
-    margin-bottom: 12px !important;
-  }
-
-  .leaderboard-section-container .ce-pill-switcher {
-    display: grid !important;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    width: 100% !important;
-    gap: 4px !important;
-  }
-
-  .leaderboard-section-container .ce-pill-btn {
-    font-size: 0.72rem !important;
-    padding: 8px 4px !important;
-  }
-
-  .leaderboard-section-container .section-search-container {
-    width: 100% !important;
-    max-width: 100% !important;
-    margin: 0 !important;
-  }
-
-  .history-data-table.leaderboard-table tbody {
-    grid-template-columns: 1fr !important;
-    gap: 8px !important;
-  }
-
-  .history-data-table.leaderboard-table tbody tr {
-    display: flex !important;
-    flex-direction: row !important;
-    align-items: center !important;
-    justify-content: space-between !important;
-    gap: 10px !important;
-    padding: 10px 12px !important;
-    border-radius: 12px !important;
-    height: auto !important;
-  }
-
-  .history-data-table.leaderboard-table tbody td {
-    width: auto !important;
-    padding: 0 !important;
-  }
-
-  .history-data-table.leaderboard-table tbody td:nth-child(1) {
-    order: 1 !important;
-    flex-shrink: 0 !important;
-    min-width: 24px !important;
-    font-size: 0.85rem !important;
-    font-weight: 800 !important;
-  }
-
-  .history-data-table.leaderboard-table tbody td:nth-child(2) {
-    order: 2 !important;
-    flex: 1 !important;
-    min-width: 0 !important;
-    align-self: center !important;
-  }
-
-  .history-data-table.leaderboard-table tbody td:nth-child(3) {
-    display: none !important;
-  }
-
-  .history-data-table.leaderboard-table tbody td:nth-child(4) {
-    order: 3 !important;
-    flex-shrink: 0 !important;
-    font-size: 0.78rem !important;
-    font-weight: 700 !important;
-  }
-
-  .history-data-table.leaderboard-table tbody td:nth-child(5) {
-    order: 4 !important;
-    flex-shrink: 0 !important;
-    margin-top: 0 !important;
-    padding-top: 0 !important;
-  }
-
-  .history-data-table.leaderboard-table tbody td:nth-child(5) button {
-    width: auto !important;
-    min-height: 28px !important;
-    padding: 4px 10px !important;
-    font-size: 0.72rem !important;
-    border-radius: 8px !important;
-  }
-
-  /* Mobile Badges & Achievements Layout Polish */
-  .achievements-section-container {
-    width: 100% !important;
-    padding-bottom: 24px !important;
-  }
-
-  .achievements-dashboard-header {
-    flex-direction: column !important;
-    align-items: stretch !important;
-    padding: 14px !important;
-    border-radius: 16px !important;
-    gap: 12px !important;
-    margin-bottom: 12px !important;
-  }
-
-  .achievements-dashboard-left {
-    gap: 12px !important;
-  }
-
-  .rank-sub-title {
-    font-size: 0.68rem !important;
-  }
-
-  .rank-main-title {
-    font-size: 1.1rem !important;
-  }
-
-  .rank-progress-labels {
-    font-size: 0.68rem !important;
-  }
-
-  .achievements-dashboard-right {
-    width: 100% !important;
-    padding: 10px 12px !important;
-    border-radius: 12px !important;
-    gap: 12px !important;
-    box-sizing: border-box !important;
-  }
-
-  .achievements-filter-row {
-    flex-direction: column !important;
-    align-items: stretch !important;
-    gap: 8px !important;
-    margin-bottom: 10px !important;
-  }
-
-  .achievements-filter-tabs {
-    display: grid !important;
-    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-    width: 100% !important;
-    gap: 4px !important;
-  }
-
-  .ach-filter-tab {
-    justify-content: center !important;
-    padding: 7px 4px !important;
-    font-size: 0.7rem !important;
-    white-space: nowrap !important;
-  }
-
-  .ach-category-legend {
-    display: none !important;
-  }
-
-  .achievements-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 8px !important;
-    margin-top: 8px !important;
-    align-items: stretch !important;
-  }
-
-  .achievement-card-detailed {
-    padding: 12px 10px !important;
-    border-radius: 12px !important;
-    height: 100% !important;
-    min-width: 0 !important;
-    box-shadow: none !important;
-  }
-
-  .achievement-xp-badge {
-    font-size: 0.56rem !important;
-    padding: 2px 6px !important;
-    top: 8px !important;
-    right: 8px !important;
-  }
-
-  .achievement-card-main {
-    flex-direction: column !important;
-    align-items: center !important;
-    text-align: center !important;
-    gap: 8px !important;
-    height: 100% !important;
-  }
-
-  .achievement-insignia-container {
-    margin-top: 10px !important;
-  }
-
-  .achievement-details-col {
-    width: 100% !important;
-    display: flex !important;
-    flex-direction: column !important;
-    flex: 1 !important;
-  }
-
-  .achievement-name-row {
-    flex-direction: column !important;
-    align-items: center !important;
-    gap: 4px !important;
-  }
-
-  .achievement-tags-row {
-    justify-content: center !important;
-    gap: 4px !important;
-    flex-wrap: wrap !important;
-  }
-
-  .achievement-category-pill,
-  .badge-rarity-pill,
-  .status-pill {
-    font-size: 0.52rem !important;
-    padding: 1px 6px !important;
-  }
-
-  .achievement-title {
-    font-size: 0.8rem !important;
-    line-height: 1.2 !important;
-    margin: 2px 0 !important;
-  }
-
-  .achievement-desc {
-    font-size: 0.66rem !important;
-    line-height: 1.3 !important;
-    display: -webkit-box !important;
-    -webkit-line-clamp: 2 !important;
-    -webkit-box-orient: vertical !important;
-    overflow: hidden !important;
-    margin-bottom: 8px !important;
-  }
-
-  .achievement-progress-row {
-    margin-top: auto !important;
-    width: 100% !important;
-    gap: 6px !important;
-  }
-
-  .achievement-progress-text {
-    font-size: 0.6rem !important;
-  }
-
-  .mobile-subpage-back-header {
-    display: flex !important;
-    align-items: center !important;
-    gap: 10px !important;
-    margin-bottom: 12px !important;
-    padding-bottom: 8px !important;
-    border-bottom: 1px solid var(--ce-border) !important;
-    width: 100% !important;
-  }
-
-  .mobile-subpage-slide {
-    animation: mobileSmoothFade 0.14s ease-out forwards;
-  }
-
-  /* Eliminate Android WebView backdrop-filter scroll/transition lag */
-  .ce-direct-messages-layout,
-  .ce-card,
-  .glass-card,
-  .premium-glass-card,
-  .mobile-rooms-planner-banner,
-  .mobile-rooms-dashboard-banner {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-  }
-
-  /* Mobile Rooms Hub: dynamically fills phone display height while remaining scrollable on compact screens */
+  /* Lock Mobile Rooms Hub to single viewport (no vertical scroll) */
   .ce-dashboard-container:has(.rooms-section-container:not(.mobile-detail-open)) {
-    display: flex !important;
-    flex-direction: column !important;
-    padding: clamp(12px, 1.8vh, 18px) 12px clamp(14px, 2vh, 22px) !important;
-    height: auto !important;
-    max-height: none !important;
-    min-height: 100% !important;
-    overflow: visible !important;
-    touch-action: pan-y !important;
+    padding: 20px 8px 10px !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
   }
 
   .ce-dashboard-container:has(.rooms-section-container:not(.mobile-detail-open))>div {
-    flex: 1 1 auto !important;
-    display: flex !important;
-    flex-direction: column !important;
-    height: auto !important;
-    min-height: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
   }
 
   .rooms-section-container:not(.mobile-detail-open) {
-    flex: 1 1 auto !important;
-    display: flex !important;
-    flex-direction: column !important;
-    height: auto !important;
-    min-height: 100% !important;
-    gap: clamp(10px, 1.8vh, 16px) !important;
-    overflow: visible !important;
-    touch-action: pan-y !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    gap: 20px !important;
+    overflow: hidden !important;
   }
 
   .rooms-section-container:not(.mobile-detail-open) .mobile-explore-actions-bar {
@@ -22375,4 +21763,44 @@ select option {
 .mobile-room-tile-icon,
 .mobile-room-tile-chevron {
   display: none;
+}
+
+/* Mobile keep-alive primary tab panes & GPU-only 160ms transition */
+.ce-mobile-tab-pane.is-hidden {
+  display: none !important;
+}
+
+@keyframes ceMobileTabIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (max-width: 768px) {
+  .ce-mobile-tab-pane.is-active {
+    animation: ceMobileTabIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .following-section-container,
+  .network-analytics-dashboard,
+  .chart-card-wrapper {
+    min-width: 0 !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .chart-card-wrapper {
+    padding: 14px 12px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ce-mobile-tab-pane.is-active {
+    animation: none !important;
+  }
 }

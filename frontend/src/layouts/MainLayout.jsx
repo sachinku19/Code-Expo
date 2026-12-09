@@ -84,7 +84,7 @@ const notificationAudio = new Audio("/code-Expo_notification_sound.mp3");
 notificationAudio.preload = "none";
 
 const dmReceiveAudio = new Audio("/send_message_notification.mp3");
-dmReceiveAudio.load();
+dmReceiveAudio.preload = "none";
 
 export default function MainLayout({
   children,
@@ -946,16 +946,89 @@ export default function MainLayout({
   ];
 
   const [localActiveItem, setLocalActiveItem] = useState(null);
+  const lastNavFetchAtRef = useRef({ messages: 0, notifications: 0 });
 
   useEffect(() => {
     setLocalActiveItem(null);
   }, [location]);
 
+  // Hide mobile bottom nav while software keyboard is open so it never floats above keyboard
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    let focusInsideInput = false;
+
+    const isTextInputElement = (el) => {
+      if (!el || !(el instanceof Element)) return false;
+      const tag = el.tagName;
+      if (tag === "TEXTAREA") return true;
+      if (tag === "INPUT") {
+        const type = (el.getAttribute("type") || "text").toLowerCase();
+        return !["checkbox", "radio", "button", "submit", "reset", "file", "range", "color"].includes(type);
+      }
+      return el.getAttribute("contenteditable") === "true";
+    };
+
+    const syncKeyboardClass = () => {
+      if (window.innerWidth > 768) {
+        document.body.classList.remove("ce-keyboard-open");
+        return;
+      }
+      const vv = window.visualViewport;
+      const viewportShrunk = vv ? window.innerHeight - vv.height > 140 : false;
+      if (focusInsideInput || viewportShrunk) {
+        document.body.classList.add("ce-keyboard-open");
+      } else {
+        document.body.classList.remove("ce-keyboard-open");
+      }
+    };
+
+    const handleFocusIn = (e) => {
+      if (isTextInputElement(e.target)) {
+        focusInsideInput = true;
+        syncKeyboardClass();
+      }
+    };
+
+    const handleFocusOut = () => {
+      setTimeout(() => {
+        focusInsideInput = isTextInputElement(document.activeElement);
+        syncKeyboardClass();
+      }, 60);
+    };
+
+    document.addEventListener("focusin", handleFocusIn);
+    document.addEventListener("focusout", handleFocusOut);
+    window.visualViewport?.addEventListener("resize", syncKeyboardClass);
+    window.addEventListener("resize", syncKeyboardClass);
+
+    return () => {
+      document.body.classList.remove("ce-keyboard-open");
+      document.removeEventListener("focusin", handleFocusIn);
+      document.removeEventListener("focusout", handleFocusOut);
+      window.visualViewport?.removeEventListener("resize", syncKeyboardClass);
+      window.removeEventListener("resize", syncKeyboardClass);
+    };
+  }, []);
+
   const handleMenuClick = (item) => {
+    const isMobileViewport = typeof window !== "undefined" && window.innerWidth <= 768;
+    const isAlreadyActive =
+      item.isActive &&
+      (location.pathname === item.path ||
+        (item.id === "home" && (location.pathname === "/dashboard" || location.pathname === "/dashboard/feed")));
+
+    if (isMobileViewport && isAlreadyActive) {
+      window.dispatchEvent(new CustomEvent("ce:mobile-tab-reselect", { detail: { id: item.id, path: item.path } }));
+      return;
+    }
+
     setLocalActiveItem(item.id);
-    if (item.id === "messages") {
+    const now = Date.now();
+    if (item.id === "messages" && now - lastNavFetchAtRef.current.messages > 15000) {
+      lastNavFetchAtRef.current.messages = now;
       fetchUnreadMessageCount();
-    } else if (item.id === "notifications") {
+    } else if (item.id === "notifications" && now - lastNavFetchAtRef.current.notifications > 15000) {
+      lastNavFetchAtRef.current.notifications = now;
       fetchDbNotifications();
     }
     handleConfirmNavigate(item.path);
@@ -2128,19 +2201,22 @@ export default function MainLayout({
               key={item.id}
               type="button"
               className={`mobile-nav-btn ${item.isActive ? "active" : ""}`}
+              aria-current={item.isActive ? "page" : undefined}
               onClick={() => handleMenuClick(item)}
             >
+              <span className="mobile-nav-indicator" aria-hidden="true" />
               <span className="mobile-nav-icon-wrap">
                 {item.id === "profile" && user?.avatar ? (
                   <img
                     src={user.avatar}
                     alt={user.username || "Profile"}
                     className={`mobile-nav-profile-avatar ${item.isActive ? "active" : ""}`}
+                    decoding="async"
                   />
                 ) : (
                   <Icon
                     size={20}
-                    strokeWidth={item.isActive ? 2.2 : 1.85}
+                    strokeWidth={item.isActive ? 2.25 : 1.85}
                     fill="none"
                   />
                 )}

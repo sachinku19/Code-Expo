@@ -43,6 +43,8 @@ const SafeAvatar = ({ src, name = "Dev", size = 38, onClick }) => {
         <img
           src={optimizeCloudinaryUrl(src, { quality: "best", width: size * 2, height: size * 2, crop: "fill" })}
           alt={cleanName}
+          loading="lazy"
+          decoding="async"
           style={{ width: "100%", height: "100%", objectFit: "cover" }}
           onError={() => setError(true)}
         />

@@ -7926,10 +7926,10 @@ body.light .chat-call-btn.video-call-btn:hover {
 /* Mobile Media Queries (<768px) */
 @media (max-width: 768px) {
   .ce-editor-page {
-    height: calc(100svh - 52px) !important;
-    height: calc(100dvh - 52px) !important;
-    max-height: calc(100svh - 52px) !important;
-    max-height: calc(100dvh - 52px) !important;
+    height: calc(100svh - var(--ce-topnav-height, 52px)) !important;
+    height: calc(100dvh - var(--ce-topnav-height, 52px)) !important;
+    max-height: calc(100svh - var(--ce-topnav-height, 52px)) !important;
+    max-height: calc(100dvh - var(--ce-topnav-height, 52px)) !important;
     padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
     box-sizing: border-box !important;
   }

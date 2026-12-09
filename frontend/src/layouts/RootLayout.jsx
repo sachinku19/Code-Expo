@@ -108,11 +108,18 @@ function NavigationWrapper({ children }) {
   const location = useLocation();
 
   useEffect(() => {
-    // 1. Scroll to top on route change
-    window.scrollTo({ top: 0, behavior: "instant" });
+    const path = location.pathname;
+    const isMobileDashboard =
+      typeof window !== "undefined" &&
+      window.innerWidth <= 768 &&
+      (path.startsWith("/dashboard") || path.startsWith("/u/") || path.startsWith("/profile"));
+
+    // 1. Scroll to top on route change (skip on mobile dashboard where per-tab scroll is preserved)
+    if (!isMobileDashboard) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
 
     // 2. Dynamic titles based on pathname
-    const path = location.pathname;
     let title = "CODE-EXPO | Real-Time Collaborative Workspace";
 
     if (path === "/") {

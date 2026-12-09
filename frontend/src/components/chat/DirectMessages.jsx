@@ -222,7 +222,7 @@ function formatLastMessageText(lastMsg) {
   return text || (lastMsg.fileUrl ? "📷 Attachment" : "No messages yet");
 }
 
-export default function DirectMessages({ preselectedUser, onChatLoaded, onViewProfile, addToast }) {
+export default function DirectMessages({ preselectedUser, onChatLoaded, onViewProfile, addToast, isActiveTab = true }) {
   const { user } = useAuth();
   const currentUserId = user?.id || user?._id;
 
@@ -311,25 +311,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
 
   const [messages, setMessages] = useState([]);
   const [newMessageText, setNewMessageText] = useState("");
-  const [loadingConversations, setLoadingConversations] = useState(() => {
-    try {
-      const globalCached = localStorage.getItem("ce_global_conversations_cache");
-      if (globalCached) {
-        const parsed = JSON.parse(globalCached);
-        if (Array.isArray(parsed) && parsed.length > 0) return false;
-      }
-      const storedUser = JSON.parse(localStorage.getItem("user") || "{}");
-      const uid = storedUser?.id || storedUser?._id;
-      if (uid) {
-        const userCached = localStorage.getItem(`ce_conversations_${uid}`);
-        if (userCached) {
-          const parsed = JSON.parse(userCached);
-          if (Array.isArray(parsed) && parsed.length > 0) return false;
-        }
-      }
-    } catch (e) { }
-    return true;
-  });
+  const [loadingConversations, setLoadingConversations] = useState(() => conversations.length === 0);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
   // Search & filter tab states
@@ -340,7 +322,18 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
 
   // New chat modal/dropdown state
   const [showNewChatModal, setShowNewChatModal] = useState(false);
-  const [candidates, setCandidates] = useState([]); // Followers + Following
+  const [candidates, setCandidates] = useState(() => {
+    try {
+      const followers = JSON.parse(localStorage.getItem("ce_cache_followersList") || "[]");
+      const following = JSON.parse(localStorage.getItem("ce_cache_followingList") || "[]");
+      const merged = {};
+      if (Array.isArray(followers)) followers.forEach((f) => { if (f?._id) merged[f._id] = f; });
+      if (Array.isArray(following)) following.forEach((f) => { if (f?._id) merged[f._id] = f; });
+      return Object.values(merged);
+    } catch {
+      return [];
+    }
+  }); // Followers + Following
   const [searchQuery, setSearchQuery] = useState("");
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [searchResults, setSearchResults] = useState([]);
@@ -394,6 +387,11 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
   const activeChatRef = useRef(activeChat);
   const currentUserIdRef = useRef(currentUserId);
   const preselectedUserRef = useRef(preselectedUser);
+  const isActiveTabRef = useRef(isActiveTab);
+
+  useEffect(() => {
+    isActiveTabRef.current = isActiveTab;
+  }, [isActiveTab]);
 
   const activeChatId = activeChat?._id || activeChat?.id;
   const [hasMoreMessages, setHasMoreMessages] = useState(false);
@@ -723,7 +721,7 @@ export default function DirectMessages({ preselectedUser, onChatLoaded, onViewPr
           String(msg.recipient?._id || msg.recipient) === String(activeChatVal._id));
 
       if (isMsgForCurrentGroup || isMsgForCurrentDirect) {
-        if (String(msg.sender?._id || msg.sender) !== String(currentUserIdRef.current)) {
+        if (isActiveTabRef.current && String(msg.sender?._id || msg.sender) !== String(currentUserIdRef.current)) {
           if (!msg.groupChat) {
             getChatHistory(activeChatVal._id).catch((e) => console.error("Error marking messages read:", e));
           }
