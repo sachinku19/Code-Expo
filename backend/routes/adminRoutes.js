@@ -8,6 +8,10 @@ const {
   updateUserRole,
   updateUserTitle,
   getAllRooms,
+  updateAdminRoom,
+  removeRoomParticipant,
+  getRoomMessagesAdmin,
+  sendAdminRoomMessage,
   deleteRoom,
   getAllRatings,
   deleteRating,
@@ -64,6 +68,10 @@ router.put("/subscriptions/resolve/:transactionId", auth_protect, admin_protect,
 
 // Rooms
 router.get("/rooms", auth_protect, admin_protect, getAllRooms);
+router.put("/rooms/:id", auth_protect, admin_protect, updateAdminRoom);
+router.delete("/rooms/:id/participants/:userId", auth_protect, admin_protect, removeRoomParticipant);
+router.get("/rooms/:id/messages", auth_protect, admin_protect, getRoomMessagesAdmin);
+router.post("/rooms/:id/messages", auth_protect, admin_protect, sendAdminRoomMessage);
 router.delete("/rooms/:id", auth_protect, admin_protect, deleteRoom);
 
 // Ratings

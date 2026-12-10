@@ -69,6 +69,26 @@ export const updateUserTitle = async (userId, title) => {
   return response.data;
 };
 
+export const updateAdminRoom = async (roomId, payload) => {
+  const response = await API.put(`/admin/rooms/${roomId}`, payload, getHeaders());
+  return response.data;
+};
+
+export const removeAdminRoomParticipant = async (roomId, userId) => {
+  const response = await API.delete(`/admin/rooms/${roomId}/participants/${userId}`, getHeaders());
+  return response.data;
+};
+
+export const getAdminRoomMessages = async (roomId) => {
+  const response = await API.get(`/admin/rooms/${roomId}/messages`, getHeaders());
+  return response.data;
+};
+
+export const sendAdminRoomMessage = async (roomId, message) => {
+  const response = await API.post(`/admin/rooms/${roomId}/messages`, { message }, getHeaders());
+  return response.data;
+};
+
 export const getRecentMessages = async (page = 1, limit = 30, search = "") => {
   const response = await API.get(`/admin/messages?page=${page}&limit=${limit}&search=${encodeURIComponent(search)}`, getHeaders());
   return response.data;
@@ -216,8 +236,9 @@ export const toggleAdminStoryFeature = async (storyId, isFeatured) => {
   return response.data;
 };
 
-export const getAdminReports = async (status = "pending") => {
-  const response = await API.get(`/admin/reports?status=${status}`, getHeaders());
+export const getAdminReports = async (status = "pending", userId = "") => {
+  const userQuery = userId ? `&userId=${encodeURIComponent(userId)}` : "";
+  const response = await API.get(`/admin/reports?status=${status}${userQuery}`, getHeaders());
   return response.data;
 };
 

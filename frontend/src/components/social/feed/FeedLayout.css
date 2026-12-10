@@ -546,10 +546,18 @@ body.light,
 .post-comment-input-box input {
   flex: 1;
   background: transparent;
-  border: none;
-  outline: none;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
   color: #ffffff;
   font-size: 0.8rem;
+}
+
+.post-comment-input-box input:focus,
+.post-comment-input-box input:focus-visible {
+  outline: none !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 /* Right Sidebar */

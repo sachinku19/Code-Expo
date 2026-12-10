@@ -8,6 +8,10 @@ import {
   deleteUser,
   updateUserRole,
   getAdminRooms,
+  updateAdminRoom,
+  removeAdminRoomParticipant,
+  getAdminRoomMessages,
+  sendAdminRoomMessage,
   deleteRoom,
   getAdminRatings,
   deleteRating,
@@ -84,13 +88,17 @@ import {
   Moon,
   Menu,
   X,
+  Download,
   Megaphone,
   HelpCircle,
   Sparkles,
   Link,
   BarChart2,
   FileText,
-  CreditCard
+  CreditCard,
+  Copy,
+  Clock,
+  Send
 } from "lucide-react";
 import Logo from "../components/shared/Logo";
 import { Pin, Heart, Edit, EyeOff } from "lucide-react";
@@ -592,6 +600,8 @@ const AdminDashboard = () => {
   const { user, setUser } = useAuth();
   const isSuperAdmin = user?.email === "adminsachin@gmail.com";
   const [activeTab, setActiveTab] = useState(() => localStorage.getItem("ce_admin_activeTab") || "overview");
+  const [logLevelFilter, setLogLevelFilter] = useState("ALL");
+  const [hoveredHeatCell, setHoveredHeatCell] = useState(null);
   useEffect(() => {
     localStorage.setItem("ce_admin_activeTab", activeTab);
   }, [activeTab]);
@@ -629,6 +639,7 @@ const AdminDashboard = () => {
   const [expandedUserLogs, setExpandedUserLogs] = useState({});
   const [loadingLoginLogs, setLoadingLoginLogs] = useState(true);
   const [loginLogSearch, setLoginLogSearch] = useState("");
+  const [loginLogFilter, setLoginLogFilter] = useState("all");
   const [loginLogPage, setLoginLogPage] = useState(1);
   const [loginLogPagination, setLoginLogPagination] = useState({ totalPages: 1, totalLogs: 0 });
 
@@ -638,6 +649,9 @@ const AdminDashboard = () => {
   const [storyPage, setStoryPage] = useState(1);
   const [storyPagination, setStoryPagination] = useState({ totalPages: 1, totalStories: 0 });
   const [feedSubTab, setFeedSubTab] = useState("posts");
+  const [copiedPostLinkId, setCopiedPostLinkId] = useState(null);
+  const [feedViewMode, setFeedViewMode] = useState("creators"); // "creators" | "posts" | "stories"
+  const [feedContentFilter, setFeedContentFilter] = useState("all"); // "all" | "active" | "hidden" | "flagged" | "featured"
 
   // Developer Profile & Auth logs modal states
   const [selectedUserLogs, setSelectedUserLogs] = useState(null);
@@ -649,6 +663,11 @@ const AdminDashboard = () => {
   const [loadingModalPosts, setLoadingModalPosts] = useState(false);
   const [loadingModalStories, setLoadingModalStories] = useState(false);
   const [expandedModalPostLegal, setExpandedModalPostLegal] = useState({});
+  const [modalSessionSearch, setModalSessionSearch] = useState("");
+  const [modalSessionFilter, setModalSessionFilter] = useState("all");
+  const [userReportsForModal, setUserReportsForModal] = useState([]);
+  const [loadingModalReports, setLoadingModalReports] = useState(false);
+  const [modalReportCategory, setModalReportCategory] = useState("all");
 
   // Feed Moderation states
   const [postStatusFilter, setPostStatusFilter] = useState("all");
@@ -656,6 +675,7 @@ const AdminDashboard = () => {
   const [savingCompliance, setSavingCompliance] = useState({});
   const [selectedPostsBulk, setSelectedPostsBulk] = useState([]);
   const [selectedPostAnalytics, setSelectedPostAnalytics] = useState(null);
+  const [selectedPostReports, setSelectedPostReports] = useState(null);
   const [storySearch, setStorySearch] = useState("");
   const [storyStatusFilter, setStoryStatusFilter] = useState("all");
 
@@ -702,10 +722,28 @@ const AdminDashboard = () => {
   const [userSearch, setUserSearch] = useState("");
   const [userPage, setUserPage] = useState(1);
   const [userPagination, setUserPagination] = useState({ totalPages: 1, totalUsers: 0 });
+  const [userRoleFilter, setUserRoleFilter] = useState("all");
+  const [userSortBy, setUserSortBy] = useState("newest");
 
   const [roomSearch, setRoomSearch] = useState("");
   const [roomPage, setRoomPage] = useState(1);
   const [roomPagination, setRoomPagination] = useState({ totalPages: 1, totalRooms: 0 });
+  const [roomPrivacyFilter, setRoomPrivacyFilter] = useState("all");
+  const [roomLangFilter, setRoomLangFilter] = useState("all");
+  const [roomSortBy, setRoomSortBy] = useState("newest");
+  const [selectedRoomForEdit, setSelectedRoomForEdit] = useState(null);
+  const [editRoomForm, setEditRoomForm] = useState({
+    title: "",
+    description: "",
+    language: "javascript",
+    isPrivate: false
+  });
+  const [savingRoomEdit, setSavingRoomEdit] = useState(false);
+  const [roomModalActiveTab, setRoomModalActiveTab] = useState("participants");
+  const [roomMessagesForModal, setRoomMessagesForModal] = useState([]);
+  const [loadingRoomMessages, setLoadingRoomMessages] = useState(false);
+  const [adminRoomMsgText, setAdminRoomMsgText] = useState("");
+  const [sendingRoomMsg, setSendingRoomMsg] = useState(false);
 
   const [messageSearch, setMessageSearch] = useState("");
   const [messagePage, setMessagePage] = useState(1);
@@ -1138,7 +1176,12 @@ const AdminDashboard = () => {
     setUserLogsForModal([]);
     setUserPostsForModal([]);
     setUserStoriesForModal([]);
+    setUserReportsForModal([]);
+    setLoadingModalReports(true);
     setModalActiveTab("sessions");
+    setModalSessionSearch("");
+    setModalSessionFilter("all");
+    setModalReportCategory("all");
     try {
       const data = await getAdminLoginLogs(1, 10, "", targetUser.id);
       if (data.success) {
@@ -1160,7 +1203,7 @@ const AdminDashboard = () => {
       setLoadingModalPosts(false);
     }
     try {
-      const storyData = await getAdminStories(1, 20, targetUser.id);
+      const storyData = await getAdminStories(1, 20, "", "all", targetUser.id);
       if (storyData.success) {
         setUserStoriesForModal(storyData.stories);
       }
@@ -1168,6 +1211,17 @@ const AdminDashboard = () => {
       addToast("Failed to load developer stories", "error");
     } finally {
       setLoadingModalStories(false);
+    }
+    try {
+      const repData = await getAdminReports("all", targetUser.id);
+      if (repData.success) {
+        const list = (repData.groups || []).flatMap((g) => g.reports || []);
+        setUserReportsForModal(list);
+      }
+    } catch (err) {
+      // non-fatal if reports fail
+    } finally {
+      setLoadingModalReports(false);
     }
   };
 
@@ -1310,65 +1364,125 @@ const AdminDashboard = () => {
     }
   };
 
+  const patchPostInLists = (postId, patch) => {
+    setPosts((prev) => prev.map((p) => ((p.id === postId || p._id === postId) ? { ...p, ...patch } : p)));
+    setFeedUsers((prev) =>
+      prev.map((dev) => ({
+        ...dev,
+        posts: (dev.posts || []).map((p) => ((p.id === postId || p._id === postId) ? { ...p, ...patch } : p))
+      }))
+    );
+  };
+
+  const patchStoryInLists = (storyId, patch) => {
+    setStories((prev) => prev.map((s) => ((s.id === storyId || s._id === storyId) ? { ...s, ...patch } : s)));
+    setFeedUsers((prev) =>
+      prev.map((dev) => ({
+        ...dev,
+        stories: (dev.stories || []).map((s) => ((s.id === storyId || s._id === storyId) ? { ...s, ...patch } : s))
+      }))
+    );
+  };
+
   const handleStatusChange = async (postId, status) => {
+    let prevStatus = "active";
+    const existing =
+      posts.find((p) => p.id === postId || p._id === postId) ||
+      feedUsers.flatMap((d) => d.posts || []).find((p) => p.id === postId || p._id === postId);
+    if (existing) prevStatus = existing.status || "active";
+
+    // Optimistic instant UI update
+    patchPostInLists(postId, { status });
+    setFeedStats((prev) => {
+      const next = { ...prev };
+      if (prevStatus === "flagged") next.flaggedPosts = Math.max(0, next.flaggedPosts - 1);
+      if (prevStatus === "hidden") next.hiddenPosts = Math.max(0, next.hiddenPosts - 1);
+      if (status === "flagged") next.flaggedPosts += 1;
+      if (status === "hidden") next.hiddenPosts += 1;
+      return next;
+    });
+
     try {
       const res = await updateAdminPostStatus(postId, status);
       if (res.success) {
         addToast(res.message, "success");
-        let oldStatus = "active";
-        setPosts(prev => prev.map(p => {
-          if (p.id === postId || p._id === postId) {
-            oldStatus = p.status || "active";
-            return { ...p, status };
-          }
-          return p;
-        }));
-
-        // Update stats locally
-        setFeedStats(prev => {
-          const next = { ...prev };
-          if (oldStatus === "flagged") next.flaggedPosts = Math.max(0, next.flaggedPosts - 1);
-          if (oldStatus === "hidden") next.hiddenPosts = Math.max(0, next.hiddenPosts - 1);
-
-          if (status === "flagged") next.flaggedPosts += 1;
-          if (status === "hidden") next.hiddenPosts += 1;
-
-          return next;
-        });
         return true;
       }
     } catch (err) {
       addToast(err.response?.data?.message || err.message || "Failed to update status", "error");
     }
+
+    // Rollback on failure
+    patchPostInLists(postId, { status: prevStatus });
+    setFeedStats((prev) => {
+      const next = { ...prev };
+      if (status === "flagged") next.flaggedPosts = Math.max(0, next.flaggedPosts - 1);
+      if (status === "hidden") next.hiddenPosts = Math.max(0, next.hiddenPosts - 1);
+      if (prevStatus === "flagged") next.flaggedPosts += 1;
+      if (prevStatus === "hidden") next.hiddenPosts += 1;
+      return next;
+    });
     return false;
   };
 
   const handleTogglePin = async (post) => {
+    const targetId = post.id || post._id;
+    const prevVal = !!post.isPinned;
+    const nextVal = !prevVal;
+
+    // Optimistic instant UI update
+    patchPostInLists(targetId, { isPinned: nextVal });
+    setFeedStats((prev) => ({
+      ...prev,
+      pinnedPosts: Math.max(0, (prev.pinnedPosts || 0) + (nextVal ? 1 : -1))
+    }));
+
     try {
-      const targetId = post.id || post._id;
-      const nextVal = !post.isPinned;
       const res = await updateAdminPostStatus(targetId, post.status, { isPinned: nextVal });
       if (res.success) {
         addToast(nextVal ? "Post pinned successfully" : "Post unpinned successfully", "success");
-        setPosts(prev => prev.map(p => (p.id === targetId || p._id === targetId) ? { ...p, isPinned: nextVal } : p));
+        return;
       }
     } catch (err) {
       addToast(err.response?.data?.message || err.message, "error");
     }
+
+    // Rollback on failure
+    patchPostInLists(targetId, { isPinned: prevVal });
+    setFeedStats((prev) => ({
+      ...prev,
+      pinnedPosts: Math.max(0, (prev.pinnedPosts || 0) + (prevVal ? 1 : -1))
+    }));
   };
 
   const handleToggleFeature = async (post) => {
+    const targetId = post.id || post._id;
+    const prevVal = !!post.isFeatured;
+    const nextVal = !prevVal;
+
+    // Optimistic instant UI update
+    patchPostInLists(targetId, { isFeatured: nextVal });
+    setFeedStats((prev) => ({
+      ...prev,
+      featuredPosts: Math.max(0, (prev.featuredPosts || 0) + (nextVal ? 1 : -1))
+    }));
+
     try {
-      const targetId = post.id || post._id;
-      const nextVal = !post.isFeatured;
       const res = await updateAdminPostStatus(targetId, post.status, { isFeatured: nextVal });
       if (res.success) {
         addToast(nextVal ? "Post featured successfully" : "Post unfeatured successfully", "success");
-        setPosts(prev => prev.map(p => (p.id === targetId || p._id === targetId) ? { ...p, isFeatured: nextVal } : p));
+        return;
       }
     } catch (err) {
       addToast(err.response?.data?.message || err.message, "error");
     }
+
+    // Rollback on failure
+    patchPostInLists(targetId, { isFeatured: prevVal });
+    setFeedStats((prev) => ({
+      ...prev,
+      featuredPosts: Math.max(0, (prev.featuredPosts || 0) + (prevVal ? 1 : -1))
+    }));
   };
 
   const handleToggleCommentsLock = async (post) => {
@@ -1664,6 +1778,10 @@ const AdminDashboard = () => {
     fetchStats();
     fetchRatings();
     fetchMaintenanceMode();
+    fetchFeedContent();
+    fetchReports();
+    fetchAppealsList();
+    fetchAdminTickets();
   }, []);
 
   useEffect(() => {
@@ -1929,36 +2047,62 @@ const AdminDashboard = () => {
   };
 
   const handleToggleStoryHide = async (storyId, currentStatus) => {
+    const prevStatus = currentStatus || "active";
+    const nextStatus = prevStatus === "hidden" ? "active" : "hidden";
+
+    // Optimistic instant UI update
+    patchStoryInLists(storyId, { status: nextStatus });
+    setFeedStats((prev) => ({
+      ...prev,
+      hiddenStories: Math.max(0, (prev.hiddenStories || 0) + (nextStatus === "hidden" ? 1 : -1))
+    }));
+
     try {
-      const nextStatus = currentStatus === "hidden" ? "active" : "hidden";
       const res = await updateAdminStoryStatus(storyId, nextStatus);
       if (res.success) {
         addToast(res.message, "success");
-        fetchStories();
-        fetchPosts();
+        return;
       }
     } catch (err) {
       addToast(err.response?.data?.message || err.message, "error");
     }
+
+    // Rollback on failure
+    patchStoryInLists(storyId, { status: prevStatus });
+    setFeedStats((prev) => ({
+      ...prev,
+      hiddenStories: Math.max(0, (prev.hiddenStories || 0) + (prevStatus === "hidden" ? 1 : -1))
+    }));
   };
 
   const handleToggleStoryFeature = async (storyId, currentFeature) => {
+    const prevFeature = !!currentFeature;
+    const nextFeature = !prevFeature;
+
+    // Optimistic instant UI update
+    patchStoryInLists(storyId, { isFeatured: nextFeature });
+
     try {
-      const nextFeature = !currentFeature;
       const res = await toggleAdminStoryFeature(storyId, nextFeature);
       if (res.success) {
         addToast(res.message, "success");
-        fetchStories();
-        fetchPosts();
+        return;
       }
     } catch (err) {
       addToast(err.response?.data?.message || err.message, "error");
     }
+
+    // Rollback on failure
+    patchStoryInLists(storyId, { isFeatured: prevFeature });
   };
 
   const handleCopyPostLink = (postId) => {
     const url = `${window.location.origin}/posts/${postId}`;
     navigator.clipboard.writeText(url);
+    setCopiedPostLinkId(postId);
+    setTimeout(() => {
+      setCopiedPostLinkId((prev) => (prev === postId ? null : prev));
+    }, 2000);
     addToast("Post link copied to clipboard", "success");
   };
 
@@ -2234,6 +2378,139 @@ const AdminDashboard = () => {
     }
   };
 
+  // Room Inspector & Editor Handlers
+  const handleOpenRoomEditor = async (room) => {
+    setSelectedRoomForEdit(room);
+    setEditRoomForm({
+      title: room.title || "",
+      description: room.description || "",
+      language: (room.language || "javascript").toLowerCase(),
+      isPrivate: !!room.isPrivate
+    });
+    setRoomModalActiveTab("participants");
+    setRoomMessagesForModal([]);
+    setAdminRoomMsgText("");
+    setLoadingRoomMessages(true);
+    try {
+      const res = await getAdminRoomMessages(room.id);
+      if (res.success) {
+        setRoomMessagesForModal(res.messages || []);
+      }
+    } catch (err) {
+      addToast("Failed to load room messages.", "error");
+    } finally {
+      setLoadingRoomMessages(false);
+    }
+  };
+
+  const handleSendAdminRoomMessage = async (e) => {
+    e.preventDefault();
+    if (!selectedRoomForEdit || !adminRoomMsgText.trim()) return;
+    setSendingRoomMsg(true);
+    try {
+      const res = await sendAdminRoomMessage(selectedRoomForEdit.id, adminRoomMsgText);
+      if (res.success && res.message) {
+        setRoomMessagesForModal((prev) => [...prev, res.message]);
+        setAdminRoomMsgText("");
+        addToast("Message sent to room chat.", "success");
+      }
+    } catch (err) {
+      addToast(err.response?.data?.message || "Failed to send message.", "error");
+    } finally {
+      setSendingRoomMsg(false);
+    }
+  };
+
+  const handleDeleteRoomModalMessage = async (msgId) => {
+    try {
+      const res = await deleteChatMessage(msgId);
+      if (res.success) {
+        setRoomMessagesForModal((prev) => prev.filter((m) => m.id !== msgId));
+        addToast("Message deleted from room.", "success");
+      }
+    } catch (err) {
+      addToast(err.response?.data?.message || "Failed to delete message.", "error");
+    }
+  };
+
+  const handleSaveRoomEdit = async (e) => {
+    e.preventDefault();
+    if (!selectedRoomForEdit) return;
+    if (!editRoomForm.title.trim()) {
+      addToast("Room title cannot be empty.", "warning");
+      return;
+    }
+    setSavingRoomEdit(true);
+    try {
+      const res = await updateAdminRoom(selectedRoomForEdit.id, editRoomForm);
+      if (res.success) {
+        addToast(res.message || "Room updated successfully.", "success");
+        setRooms((prev) =>
+          prev.map((r) =>
+            r.id === selectedRoomForEdit.id
+              ? { ...r, ...res.room }
+              : r
+          )
+        );
+        setSelectedRoomForEdit((prev) => (prev ? { ...prev, ...res.room } : null));
+      }
+    } catch (err) {
+      addToast(err.response?.data?.message || "Failed to update room.", "error");
+    } finally {
+      setSavingRoomEdit(false);
+    }
+  };
+
+  const handleQuickToggleRoomPrivacy = async (room) => {
+    try {
+      const nextPrivate = !room.isPrivate;
+      const res = await updateAdminRoom(room.id, { isPrivate: nextPrivate });
+      if (res.success) {
+        addToast(`Room "${room.title}" is now ${nextPrivate ? "Private" : "Public"}.`, "success");
+        setRooms((prev) =>
+          prev.map((r) => (r.id === room.id ? { ...r, isPrivate: nextPrivate } : r))
+        );
+        if (selectedRoomForEdit?.id === room.id) {
+          setSelectedRoomForEdit((prev) => (prev ? { ...prev, isPrivate: nextPrivate } : null));
+          setEditRoomForm((prev) => ({ ...prev, isPrivate: nextPrivate }));
+        }
+      }
+    } catch (err) {
+      addToast(err.response?.data?.message || "Failed to toggle room privacy.", "error");
+    }
+  };
+
+  const handleRemoveRoomMember = async (roomId, userId, username) => {
+    try {
+      const res = await removeAdminRoomParticipant(roomId, userId);
+      if (res.success) {
+        addToast(`Removed ${username || "participant"} from room.`, "success");
+        setSelectedRoomForEdit((prev) => {
+          if (!prev || prev.id !== roomId) return prev;
+          const nextParticipants = (prev.participants || []).filter((p) => String(p.userId) !== String(userId));
+          return {
+            ...prev,
+            participants: nextParticipants,
+            participantsCount: nextParticipants.length
+          };
+        });
+        setRooms((prev) =>
+          prev.map((r) => {
+            if (r.id !== roomId) return r;
+            const nextParticipants = (r.participants || []).filter((p) => String(p.userId) !== String(userId));
+            return {
+              ...r,
+              participants: nextParticipants,
+              participantsCount: nextParticipants.length
+            };
+          })
+        );
+      }
+    } catch (err) {
+      addToast(err.response?.data?.message || "Failed to remove participant.", "error");
+    }
+  };
+
   // Helper rating stars
   const renderStars = (rating) => {
     const stars = [];
@@ -2336,7 +2613,7 @@ const AdminDashboard = () => {
 
       {/* Confirmation Overlays Modals */}
       {confirmModal.isOpen && (
-        <div className="admin-modal-overlay">
+        <div className="admin-modal-overlay" style={{ zIndex: 1200 }}>
           <div className="admin-modal-card">
             <div className="modal-header">
               <AlertTriangle className="warning-icon" size={22} />
@@ -2435,439 +2712,1281 @@ const AdminDashboard = () => {
       )}
 
       {/* Developer Profile & Auth Logs Modal Overlay */}
-      {selectedUserLogs && (
-        <div className="admin-modal-overlay">
-          <div className="admin-modal-card profile-details-modal" style={{ maxWidth: "800px", width: "95%" }}>
-            <div className="modal-header">
-              <Users className="warning-icon" size={22} style={{ color: "var(--accent)" }} />
-              <h3>Developer Profile & Auth Logs</h3>
-              <button className="btn-modal-close-x" onClick={() => setSelectedUserLogs(null)} style={{ background: "none", border: "none", color: "var(--admin-text-muted)", fontSize: "1.5rem", cursor: "pointer", display: "flex", alignItems: "center" }}>
-                <X size={20} />
+      {selectedUserLogs && (() => {
+        const uid = selectedUserLogs.id || selectedUserLogs._id || "";
+        const isSelf = uid === user?.id;
+        const activeSessionsCount = userLogsForModal.filter((l) => !l.logoutTime).length;
+        const uniqueIpsCount = new Set(userLogsForModal.map((l) => l.ipAddress).filter(Boolean)).size;
+        const lastKnownIp = userLogsForModal[0]?.ipAddress || "N/A";
+        const filteredModalLogs = userLogsForModal.filter((log) => {
+          const matchesStatus =
+            modalSessionFilter === "all"
+              ? true
+              : modalSessionFilter === "active"
+                ? !log.logoutTime
+                : !!log.logoutTime;
+          const q = modalSessionSearch.trim().toLowerCase();
+          const matchesSearch = !q || (log.ipAddress || "").toLowerCase().includes(q);
+          return matchesStatus && matchesSearch;
+        });
+        const initials = (selectedUserLogs?.username || selectedUserLogs?.email || "U")
+          .substring(0, 2)
+          .toUpperCase();
+
+        const copyToClipboard = (val, label) => {
+          if (!val) return;
+          navigator.clipboard?.writeText(String(val));
+          addToast(`${label} copied to clipboard`, "success");
+        };
+
+        return (
+          <div className="admin-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setSelectedUserLogs(null); }}>
+            <div className="admin-modal-card dev-inspector-modal">
+              {/* Modal Top Bar */}
+              <div className="dev-inspector-header">
+                <div className="dev-inspector-header-left">
+                  <div className="dev-inspector-icon-badge">
+                    <Shield size={18} />
+                  </div>
+                  <div>
+                    <h3 className="dev-inspector-title">Developer Inspector &amp; Auth Telemetry</h3>
+                    <div className="dev-inspector-subtitle">
+                      <button
+                        type="button"
+                        className="dev-id-copy-chip"
+                        onClick={() => copyToClipboard(uid, "Developer ID")}
+                        title="Copy Developer ID"
+                      >
+                        <span>ID: {uid.slice(-10) || "N/A"}</span>
+                        <Copy size={11} />
+                      </button>
+                      <span className={`status-badge-dot ${selectedUserLogs.isOnline ? "online" : "offline"}`}>
+                        <span className="dot"></span>
+                        <span className="label">{selectedUserLogs.isOnline ? "Online Now" : "Offline"}</span>
+                      </span>
+                      {selectedUserLogs.isSuspended && (
+                        <span className="dev-banned-pill">BANNED</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="dev-inspector-close-btn"
+                  onClick={() => setSelectedUserLogs(null)}
+                  aria-label="Close Developer Inspector"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              {/* Split Body */}
+              <div className="dev-inspector-body">
+                {/* LEFT SIDEBAR: Identity, Stats, Quick Actions & Penalty Form */}
+                <aside className="dev-inspector-sidebar">
+                  {/* Identity Card */}
+                  <div className="dev-identity-card">
+                    <div className="dev-identity-top">
+                      <div className="dev-avatar-frame">
+                        {selectedUserLogs.avatar ? (
+                          <img src={selectedUserLogs.avatar} alt={selectedUserLogs.username} />
+                        ) : (
+                          <span>{initials}</span>
+                        )}
+                      </div>
+                      <div className="dev-identity-info">
+                        <div className="dev-name-row">
+                          <h4>{selectedUserLogs.username || "Unknown Developer"}</h4>
+                          <span className={`role-badge ${selectedUserLogs.role}`}>
+                            {(selectedUserLogs.role || "user").toUpperCase()}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="dev-email-copy-btn"
+                          onClick={() => copyToClipboard(selectedUserLogs.email, "Email")}
+                          title="Copy Email"
+                        >
+                          <Mail size={12} />
+                          <span>{selectedUserLogs.email}</span>
+                          <Copy size={11} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* 3-Tile Telemetry Strip */}
+                    <div className="dev-telemetry-strip">
+                      <div className="dev-telemetry-tile">
+                        <span className="tile-val">{selectedUserLogs.executionsCount || 0}</span>
+                        <span className="tile-lbl">Runs</span>
+                      </div>
+                      <div className="dev-telemetry-tile">
+                        <span className="tile-val">{userLogsForModal.length}</span>
+                        <span className="tile-lbl">Sessions</span>
+                      </div>
+                      <div className="dev-telemetry-tile">
+                        <span className="tile-val">{userPostsForModal.length} / {userStoriesForModal.length}</span>
+                        <span className="tile-lbl">Posts / Stories</span>
+                      </div>
+                    </div>
+
+                    {/* Metadata List */}
+                    <div className="dev-meta-list">
+                      <div className="dev-meta-row">
+                        <span className="meta-key">Developer Rank</span>
+                        <span className="meta-val">{selectedUserLogs.title || "Developer"}</span>
+                      </div>
+                      <div className="dev-meta-row">
+                        <span className="meta-key">Registered</span>
+                        <span className="meta-val">{new Date(selectedUserLogs.createdAt).toLocaleDateString()}</span>
+                      </div>
+                      <div className="dev-meta-row">
+                        <span className="meta-key">Last Known IP</span>
+                        <span className="meta-val monospaced-text">{lastKnownIp}</span>
+                      </div>
+                    </div>
+
+                    {/* Quick Admin Controls */}
+                    {!isSelf && (
+                      <div className="dev-quick-controls">
+                        <button
+                          type="button"
+                          className="dev-ctrl-btn"
+                          onClick={() => handleRoleToggle(uid, selectedUserLogs.role, selectedUserLogs.username)}
+                        >
+                          <Shield size={13} />
+                          <span>{selectedUserLogs.role === "admin" ? "Revoke Admin" : "Make Admin"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`dev-ctrl-btn ${selectedUserLogs.isSuspended ? "is-positive" : "is-danger"}`}
+                          onClick={() => handleUserSuspensionToggle(uid, selectedUserLogs.isSuspended, selectedUserLogs.username)}
+                        >
+                          {selectedUserLogs.isSuspended ? <Unlock size={13} /> : <Lock size={13} />}
+                          <span>{selectedUserLogs.isSuspended ? "Unban Account" : "Ban Account"}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Moderation Penalty Form */}
+                  <form onSubmit={handleIssueUserAction} className="dev-penalty-card">
+                    <div className="dev-penalty-header">
+                      <ShieldAlert size={14} />
+                      <h5>Issue Moderation Penalty</h5>
+                    </div>
+
+                    <div className="dev-form-field">
+                      <label>Action Type</label>
+                      <select
+                        value={issueActionType}
+                        onChange={(e) => setIssueActionType(e.target.value)}
+                        className="dev-inspector-select"
+                      >
+                        <option value="Warning Issued">Warning</option>
+                        <option value="Temporary Restriction">Restricted Standing</option>
+                        <option value="Suspension">Suspension</option>
+                        <option value="Ban">Permanent Ban</option>
+                        <option value="Account Reactivated">Lift Restrictions / Reactivate (Active)</option>
+                      </select>
+                    </div>
+
+                    <div className="dev-form-field">
+                      <label>Reason *</label>
+                      <input
+                        type="text"
+                        value={issueReason}
+                        onChange={(e) => setIssueReason(e.target.value)}
+                        required
+                        placeholder="e.g. Terms of Service violation..."
+                        className="dev-inspector-input"
+                      />
+                    </div>
+
+                    <div className="dev-form-field">
+                      <label>Private Notes (Optional)</label>
+                      <input
+                        type="text"
+                        value={issueNotes}
+                        onChange={(e) => setIssueNotes(e.target.value)}
+                        placeholder="Internal admin notes..."
+                        className="dev-inspector-input"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={submittingUserAction}
+                      className="dev-penalty-submit-btn"
+                    >
+                      {submittingUserAction ? "Issuing Action..." : "Submit Penalty Action"}
+                    </button>
+                  </form>
+                </aside>
+
+                {/* RIGHT WORKSPACE: Segmented Tabs for Sessions, Posts, Stories */}
+                <section className="dev-inspector-workspace">
+                  <div className="dev-workspace-tabs">
+                    <button
+                      type="button"
+                      onClick={() => setModalActiveTab("sessions")}
+                      className={`dev-tab-btn ${modalActiveTab === "sessions" ? "active" : ""}`}
+                    >
+                      <Activity size={14} />
+                      <span>Auth Sessions</span>
+                      <span className="dev-tab-count">{userLogsForModal.length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalActiveTab("posts")}
+                      className={`dev-tab-btn ${modalActiveTab === "posts" ? "active" : ""}`}
+                    >
+                      <FileText size={14} />
+                      <span>Posts</span>
+                      <span className="dev-tab-count">{userPostsForModal.length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalActiveTab("stories")}
+                      className={`dev-tab-btn ${modalActiveTab === "stories" ? "active" : ""}`}
+                    >
+                      <Sparkles size={14} />
+                      <span>Stories</span>
+                      <span className="dev-tab-count">{userStoriesForModal.length}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModalActiveTab("reports")}
+                      className={`dev-tab-btn ${modalActiveTab === "reports" ? "active" : ""}`}
+                    >
+                      <AlertTriangle size={14} />
+                      <span>Reports</span>
+                      <span className="dev-tab-count">{userReportsForModal.length}</span>
+                    </button>
+                  </div>
+
+                  {/* TAB 1: AUTH SESSIONS */}
+                  {modalActiveTab === "sessions" && (
+                    <div className="dev-workspace-content">
+                      <div className="dev-sessions-toolbar">
+                        <div className="dev-sessions-metrics">
+                          <span className="dev-metric-pill">
+                            <strong>{activeSessionsCount}</strong> Active
+                          </span>
+                          <span className="dev-metric-pill">
+                            <strong>{uniqueIpsCount}</strong> Unique IPs
+                          </span>
+                        </div>
+                        <div className="dev-sessions-controls">
+                          <div className="dev-ip-search">
+                            <Search size={13} />
+                            <input
+                              type="text"
+                              value={modalSessionSearch}
+                              onChange={(e) => setModalSessionSearch(e.target.value)}
+                              placeholder="Filter by IP..."
+                            />
+                          </div>
+                          <div className="dev-session-filter-pills">
+                            {["all", "active", "ended"].map((f) => (
+                              <button
+                                key={f}
+                                type="button"
+                                className={`dev-mini-pill ${modalSessionFilter === f ? "active" : ""}`}
+                                onClick={() => setModalSessionFilter(f)}
+                              >
+                                {f.charAt(0).toUpperCase() + f.slice(1)}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="dev-scroll-area">
+                        {loadingModalLogs ? (
+                          <div className="dev-empty-state">
+                            <Loader className="spinner" size={22} />
+                            <span>Loading authentication telemetry...</span>
+                          </div>
+                        ) : filteredModalLogs.length === 0 ? (
+                          <div className="dev-empty-state">
+                            <Clock size={22} />
+                            <span>No matching session logs found.</span>
+                          </div>
+                        ) : (
+                          <div className="dev-sessions-list">
+                            {filteredModalLogs.map((log, index) => {
+                              let durationStr = "Running...";
+                              if (log.logoutTime) {
+                                const durationMs = new Date(log.logoutTime) - new Date(log.loginTime);
+                                if (durationMs > 0) {
+                                  const secs = Math.floor(durationMs / 1000);
+                                  const mins = Math.floor(secs / 60);
+                                  const hours = Math.floor(mins / 60);
+                                  if (hours > 0) durationStr = `${hours}h ${mins % 60}m`;
+                                  else if (mins > 0) durationStr = `${mins}m ${secs % 60}s`;
+                                  else durationStr = `${secs}s`;
+                                } else {
+                                  durationStr = "0s";
+                                }
+                              }
+                              const isActiveSession = !log.logoutTime;
+
+                              return (
+                                <div key={log.id || index} className={`dev-session-card ${isActiveSession ? "is-live" : ""}`}>
+                                  <div className="dev-session-card-top">
+                                    <div className="dev-session-title-group">
+                                      <span className="dev-session-num">Session #{index + 1}</span>
+                                      <span className={`dev-session-state ${isActiveSession ? "live" : "ended"}`}>
+                                        {isActiveSession ? "Active Now" : "Ended"}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className="dev-ip-badge"
+                                      onClick={() => copyToClipboard(log.ipAddress || "Unknown IP", "IP Address")}
+                                      title="Copy IP Address"
+                                    >
+                                      <Globe size={11} />
+                                      <span>{log.ipAddress || "Unknown IP"}</span>
+                                    </button>
+                                  </div>
+                                  <div className="dev-session-grid">
+                                    <div className="dev-session-cell">
+                                      <span className="cell-lbl">Login Time</span>
+                                      <span className="cell-val">{new Date(log.loginTime).toLocaleString()}</span>
+                                    </div>
+                                    <div className="dev-session-cell">
+                                      <span className="cell-lbl">Logout Time</span>
+                                      <span className={`cell-val ${isActiveSession ? "is-active-text" : ""}`}>
+                                        {log.logoutTime ? new Date(log.logoutTime).toLocaleString() : "Active Session"}
+                                      </span>
+                                    </div>
+                                    <div className="dev-session-cell">
+                                      <span className="cell-lbl">Duration</span>
+                                      <span className="cell-val monospaced-text">{durationStr}</span>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 2: POSTS */}
+                  {modalActiveTab === "posts" && (
+                    <div className="dev-workspace-content">
+                      <div className="dev-scroll-area">
+                        {loadingModalPosts ? (
+                          <div className="dev-empty-state">
+                            <Loader className="spinner" size={22} />
+                            <span>Loading developer posts...</span>
+                          </div>
+                        ) : userPostsForModal.length === 0 ? (
+                          <div className="dev-empty-state">
+                            <FileText size={22} />
+                            <span>No posts found for this developer.</span>
+                          </div>
+                        ) : (
+                          <div className="dev-posts-list">
+                            {userPostsForModal.map((p) => (
+                              <div key={p.id} className="dev-content-card">
+                                <div className="dev-content-card-top">
+                                  <div className="dev-content-meta">
+                                    <span className="dev-content-date">{new Date(p.createdAt).toLocaleString()}</span>
+                                    <span className={`post-status-badge status-${p.status}`}>
+                                      {(p.status || "active").toUpperCase()}
+                                    </span>
+                                  </div>
+                                  <div className="dev-content-actions">
+                                    <select
+                                      value={p.status || "active"}
+                                      onChange={async (e) => {
+                                        const success = await handleStatusChange(p.id, e.target.value);
+                                        if (success) {
+                                          const postData = await getAdminPosts(1, 20, "", "all", selectedUserLogs.id);
+                                          if (postData.success) setUserPostsForModal(postData.posts);
+                                        }
+                                      }}
+                                      className="dev-inline-select"
+                                    >
+                                      <option value="active">Active</option>
+                                      <option value="flagged">Flagged</option>
+                                      <option value="hidden">Hidden</option>
+                                    </select>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setExpandedModalPostLegal((prev) => ({
+                                          ...prev,
+                                          [p.id]: !prev[p.id]
+                                        }));
+                                      }}
+                                      className={`dev-legal-btn ${expandedModalPostLegal[p.id] ? "active" : ""}`}
+                                      title="Manage legal case file & compliance notes"
+                                    >
+                                      <ShieldAlert size={11} />
+                                      <span>Legal File</span>
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      className="dev-trash-btn"
+                                      onClick={async () => {
+                                        if (window.confirm("Are you sure you want to delete this post?")) {
+                                          const res = await deleteAdminPost(p.id);
+                                          if (res.success) {
+                                            addToast(res.message, "success");
+                                            const postData = await getAdminPosts(1, 20, "", "all", selectedUserLogs.id);
+                                            if (postData.success) setUserPostsForModal(postData.posts);
+                                            fetchPosts();
+                                          }
+                                        }
+                                      }}
+                                      title="Delete Post"
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {renderPostContent(p.text, addToast)}
+                                {parsePollBlock(p.id, p.text)}
+                                {parseRepoBlock(p.text)}
+                                {parseEventBlock(p.text)}
+
+                                {p.techStack && p.techStack.length > 0 && (
+                                  <div className="post-tech-tags" style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" }}>
+                                    {p.techStack.map((tech, idx) => (
+                                      <span key={idx} className="tech-tag-pill">{tech}</span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {renderPostImages(p)}
+
+                                {expandedModalPostLegal[p.id] && (
+                                  <div className="post-legal-compliance-section dev-legal-box">
+                                    <h5>Compliance File &amp; Legal Claims</h5>
+                                    <form
+                                      onSubmit={async (e) => {
+                                        e.preventDefault();
+                                        const form = e.target;
+                                        await handleSaveCompliance(p.id, p.status, {
+                                          caseId: form.caseId.value,
+                                          infringementType: form.infringementType.value,
+                                          caseStatus: form.caseStatus.value,
+                                          notes: form.notes.value
+                                        });
+                                        const postData = await getAdminPosts(1, 20, "", "all", selectedUserLogs.id);
+                                        if (postData.success) setUserPostsForModal(postData.posts);
+                                      }}
+                                    >
+                                      <div className="dev-legal-grid">
+                                        <div>
+                                          <label>Case ID</label>
+                                          <input type="text" name="caseId" defaultValue={p.legalCase?.caseId || ""} className="dev-inspector-input" />
+                                        </div>
+                                        <div>
+                                          <label>Infringement Type</label>
+                                          <select name="infringementType" defaultValue={p.legalCase?.infringementType || "None"} className="dev-inspector-select">
+                                            <option value="None">None</option>
+                                            <option value="DMCA Takedown Request">DMCA Takedown Request</option>
+                                            <option value="Copyright Infringement">Copyright Infringement</option>
+                                            <option value="TOS Violation">TOS Violation</option>
+                                            <option value="Hate Speech / Harassment">Hate Speech / Harassment</option>
+                                            <option value="Other Legal Claim">Other Legal Claim</option>
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label>Case Status</label>
+                                          <select name="caseStatus" defaultValue={p.legalCase?.caseStatus || "Resolved"} className="dev-inspector-select">
+                                            <option value="Open">Open</option>
+                                            <option value="Under Review">Under Review</option>
+                                            <option value="Compliance Action Taken">Compliance Action Taken</option>
+                                            <option value="Dismissed">Dismissed</option>
+                                            <option value="Resolved">Resolved</option>
+                                          </select>
+                                        </div>
+                                        <div>
+                                          <label>Action Taken By</label>
+                                          <input type="text" readOnly value={p.legalCase?.actionTakenBy || "System Admin"} className="dev-inspector-input is-readonly" />
+                                        </div>
+                                      </div>
+                                      <div className="dev-form-field" style={{ marginTop: "8px", marginBottom: "8px" }}>
+                                        <label>Compliance Notes</label>
+                                        <textarea name="notes" defaultValue={p.legalCase?.notes || ""} rows={2} className="dev-inspector-input" style={{ resize: "none" }} />
+                                      </div>
+                                      <button type="submit" className="dev-penalty-submit-btn">
+                                        Save Compliance File
+                                      </button>
+                                    </form>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* TAB 3: STORIES */}
+                  {modalActiveTab === "stories" && (
+                    <div className="dev-workspace-content">
+                      <div className="dev-scroll-area">
+                        {loadingModalStories ? (
+                          <div className="dev-empty-state">
+                            <Loader className="spinner" size={22} />
+                            <span>Loading developer stories...</span>
+                          </div>
+                        ) : userStoriesForModal.length === 0 ? (
+                          <div className="dev-empty-state">
+                            <Sparkles size={22} />
+                            <span>No stories found for this developer.</span>
+                          </div>
+                        ) : (
+                          <div className="dev-stories-list">
+                            {userStoriesForModal.map((s) => (
+                              <div key={s.id} className="dev-content-card dev-story-card">
+                                <div className="dev-content-card-top">
+                                  <span className="dev-content-date">{new Date(s.createdAt).toLocaleString()}</span>
+                                  <button
+                                    type="button"
+                                    className="dev-trash-btn"
+                                    onClick={async () => {
+                                      if (window.confirm("Are you sure you want to delete this story?")) {
+                                        const res = await deleteAdminStory(s.id);
+                                        if (res.success) {
+                                          addToast(res.message, "success");
+                                          const storyData = await getAdminStories(1, 20, "", "all", selectedUserLogs.id);
+                                          if (storyData.success) setUserStoriesForModal(storyData.stories);
+                                          fetchStories();
+                                        }
+                                      }
+                                    }}
+                                    title="Delete Story"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </div>
+                                <div className="dev-story-body">
+                                  {s.mediaUrl && (
+                                    <div className="dev-story-thumb">
+                                      {s.mediaUrl.match(/\.(mp4|mov|avi|webm)/i) || s.mediaUrl.includes("video") ? (
+                                        <video src={s.mediaUrl} />
+                                      ) : (
+                                        <img src={s.mediaUrl} alt="Story Media" />
+                                      )}
+                                    </div>
+                                  )}
+                                  {s.text && <p className="dev-story-text">{s.text}</p>}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  {/* TAB 4: USER REPORTS (ROOM & FEED CATEGORIES) */}
+                  {modalActiveTab === "reports" && (() => {
+                    const getRepCategory = (r) => {
+                      const t = (r.evidenceType || "").toUpperCase();
+                      if (t === "POST" || t === "COMMENT") return "feed";
+                      if (t === "ROOM" || t === "MESSAGE") return "room";
+                      return "other";
+                    };
+                    const feedRepCount = userReportsForModal.filter((r) => getRepCategory(r) === "feed").length;
+                    const roomRepCount = userReportsForModal.filter((r) => getRepCategory(r) === "room").length;
+                    const otherRepCount = userReportsForModal.filter((r) => getRepCategory(r) === "other").length;
+                    const visibleReports = userReportsForModal.filter((r) =>
+                      modalReportCategory === "all" ? true : getRepCategory(r) === modalReportCategory
+                    );
+
+                    return (
+                      <div className="dev-workspace-content">
+                        <div className="dev-sessions-toolbar">
+                          <div className="dev-session-filter-pills">
+                            {[
+                              { id: "all", label: `All (${userReportsForModal.length})` },
+                              { id: "feed", label: `Feed (${feedRepCount})` },
+                              { id: "room", label: `Room (${roomRepCount})` },
+                              { id: "other", label: `Profile / Other (${otherRepCount})` }
+                            ].map((cat) => (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                className={`dev-mini-pill ${modalReportCategory === cat.id ? "active" : ""}`}
+                                onClick={() => setModalReportCategory(cat.id)}
+                              >
+                                {cat.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="dev-scroll-area">
+                          {loadingModalReports ? (
+                            <div className="dev-empty-state">
+                              <Loader className="spinner" size={22} />
+                              <span>Loading user reports...</span>
+                            </div>
+                          ) : visibleReports.length === 0 ? (
+                            <div className="dev-empty-state">
+                              <Shield size={22} />
+                              <span>No reports in this category for this developer.</span>
+                            </div>
+                          ) : (
+                            <div className="post-reports-list">
+                              {visibleReports.map((rep, idx) => {
+                                const cat = getRepCategory(rep);
+                                const catLabel = cat === "feed" ? "Feed" : cat === "room" ? "Room" : "Profile / Other";
+                                const evidenceText =
+                                  rep.evidenceContent?.title ||
+                                  rep.evidenceContent?.text ||
+                                  rep.evidenceContent?.roomTitle ||
+                                  "";
+
+                                return (
+                                  <div key={rep.id || idx} className="post-report-detail-card">
+                                    <div className="post-report-detail-top">
+                                      <div className="room-member-row-left">
+                                        <div className="user-avatar-wrapper">
+                                          {rep.reporter?.avatar ? (
+                                            <img src={rep.reporter.avatar} alt={rep.reporter.username} className="avatar-img" />
+                                          ) : (
+                                            <div className="avatar-placeholder">
+                                              {(rep.reporter?.username || "U").substring(0, 2).toUpperCase()}
+                                            </div>
+                                          )}
+                                        </div>
+                                        <div>
+                                          <div className="room-member-name">@{rep.reporter?.username || "Unknown User"}</div>
+                                          <div className="room-member-email">{rep.reporter?.email || "No email"}</div>
+                                        </div>
+                                      </div>
+
+                                      <div className="post-report-detail-badges">
+                                        <span className={`report-cat-pill cat-${cat}`}>{catLabel} · {rep.evidenceType}</span>
+                                        <span className="report-reason-badge">{rep.reason}</span>
+                                        <span className={`report-status-pill status-${rep.status || "pending"}`}>
+                                          {(rep.status || "pending").toUpperCase()}
+                                        </span>
+                                      </div>
+                                    </div>
+
+                                    {evidenceText && (
+                                      <div className="report-evidence-snippet">
+                                        Target: {evidenceText}
+                                      </div>
+                                    )}
+
+                                    <p className="post-report-detail-desc">{rep.details}</p>
+
+                                    <div className="post-report-detail-footer">
+                                      <span>Submitted: {new Date(rep.createdAt).toLocaleString()}</span>
+                                      {rep.resolvedBy && (
+                                        <span>
+                                          Reviewed by <strong>@{rep.resolvedBy}</strong>
+                                          {rep.resolutionNotes ? ` — "${rep.resolutionNotes}"` : ""}
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </section>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Workspace Inspector & Room Editor Modal */}
+      {selectedRoomForEdit && (
+        <div
+          className="admin-modal-overlay"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedRoomForEdit(null);
+          }}
+        >
+          <div className="admin-modal-card dev-inspector-modal room-inspector-modal">
+            <div className="dev-inspector-header">
+              <div className="dev-inspector-header-left">
+                <div className="dev-inspector-icon-badge">
+                  <FolderCode size={18} />
+                </div>
+                <div>
+                  <h3 className="dev-inspector-title">Workspace Inspector &amp; Room Editor</h3>
+                  <div className="dev-inspector-subtitle">
+                    <button
+                      type="button"
+                      className="dev-id-copy-chip"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(selectedRoomForEdit.roomId || "");
+                        addToast("Room ID copied to clipboard", "success");
+                      }}
+                      title="Copy Room ID"
+                    >
+                      <span>#{selectedRoomForEdit.roomId}</span>
+                      <Copy size={11} />
+                    </button>
+                    <span className={`privacy-badge ${selectedRoomForEdit.isPrivate ? "private" : "public"}`}>
+                      {selectedRoomForEdit.isPrivate ? "Private" : "Public"}
+                    </span>
+                    <span className={`lang-pill ${(selectedRoomForEdit.language || "javascript").toLowerCase()}`}>
+                      {(selectedRoomForEdit.language || "javascript").toUpperCase()}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="dev-inspector-close-btn"
+                onClick={() => setSelectedRoomForEdit(null)}
+                aria-label="Close Room Editor"
+              >
+                <X size={18} />
               </button>
             </div>
 
-            <div className="modal-body user-profile-logs-layout" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px", marginTop: "15px" }}>
-              {/* Profile details panel */}
-              <div className="profile-overview-card glass-panel" style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "20px", textAlign: "center" }}>
-                <div className="profile-large-avatar" style={{ width: "80px", height: "80px", borderRadius: "50%", overflow: "hidden", border: "2px solid var(--accent)", marginBottom: "12px", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--admin-btn-active-bg)" }}>
-                  {selectedUserLogs.avatar ? (
-                    <img src={selectedUserLogs.avatar} alt={selectedUserLogs.username} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                  ) : (
-                    <span style={{ fontSize: "2rem", fontWeight: "800", color: "var(--accent)" }}>{selectedUserLogs.username.substring(0, 2).toUpperCase()}</span>
-                  )}
-                </div>
-
-                <h4 style={{ margin: "5px 0", color: "var(--admin-text-h)" }}>{selectedUserLogs.username}</h4>
-                <p style={{ margin: "2px 0 15px", fontSize: "0.85rem", color: "var(--admin-text-muted)" }}>{selectedUserLogs.email}</p>
-
-                <div style={{ display: "flex", gap: "10px", marginBottom: "20px" }}>
-                  <span className={`role-badge ${selectedUserLogs.role}`}>
-                    {selectedUserLogs.role.toUpperCase()}
-                  </span>
-                  <span className={`status-badge-dot ${selectedUserLogs.isOnline ? "online" : "offline"}`}>
-                    <span className="dot"></span>
-                    <span className="label" style={{ fontSize: "0.75rem" }}>{selectedUserLogs.isOnline ? "Online" : "Offline"}</span>
-                  </span>
-                </div>
-
-                <div style={{ width: "100%", borderTop: "1px solid var(--admin-border)", padding: "15px 0 0", display: "flex", flexDirection: "column", gap: "10px", textAlign: "left" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
-                    <span style={{ color: "var(--admin-text-muted)", flex: "1" }}>Developer Rank:</span>
-                    <span style={{ color: "var(--admin-text-h)", fontWeight: "600" }}>{selectedUserLogs.title || "Developer"}</span>
+            <div className="dev-inspector-body">
+              {/* LEFT: Edit Room Configuration */}
+              <aside className="dev-inspector-sidebar">
+                <div className="dev-identity-card">
+                  <div className="dev-telemetry-strip">
+                    <div className="dev-telemetry-tile">
+                      <span className="tile-val">{selectedRoomForEdit.participantsCount || 0}</span>
+                      <span className="tile-lbl">Members</span>
+                    </div>
+                    <div className="dev-telemetry-tile">
+                      <span className="tile-val">{selectedRoomForEdit.likesCount || 0}</span>
+                      <span className="tile-lbl">Likes</span>
+                    </div>
+                    <div className="dev-telemetry-tile">
+                      <span className="tile-val">{selectedRoomForEdit.pendingRequestsCount || 0}</span>
+                      <span className="tile-lbl">Pending</span>
+                    </div>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
-                    <span style={{ color: "var(--admin-text-muted)", flex: "1" }}>Compiler Runs:</span>
-                    <span style={{ color: "var(--admin-text-h)", fontWeight: "600" }}>{selectedUserLogs.executionsCount || 0} runs</span>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.85rem" }}>
-                    <span style={{ color: "var(--admin-text-muted)", flex: "1" }}>Registered Date:</span>
-                    <span style={{ color: "var(--admin-text-h)", fontWeight: "600" }}>{new Date(selectedUserLogs.createdAt).toLocaleDateString()}</span>
-                  </div>
-                </div>
 
-                {/* Manual Moderation Compliance Action Panel */}
-                <form onSubmit={handleIssueUserAction} style={{ width: "100%", borderTop: "1px solid var(--admin-border)", padding: "15px 0 0", marginTop: "15px", display: "flex", flexDirection: "column", gap: "10px", textAlign: "left" }}>
-                  <h5 style={{ margin: "0 0 5px", fontSize: "0.82rem", color: "var(--admin-text-h)" }}>Issue Moderation Penalty</h5>
+                  <div className="dev-meta-list">
+                    <div className="dev-meta-row">
+                      <span className="meta-key">Creator</span>
+                      <span className="meta-val">{selectedRoomForEdit.createdBy?.username || "Deleted User"}</span>
+                    </div>
+                    <div className="dev-meta-row">
+                      <span className="meta-key">Created</span>
+                      <span className="meta-val">{new Date(selectedRoomForEdit.createdAt).toLocaleDateString()}</span>
+                    </div>
+                    <div className="dev-meta-row">
+                      <span className="meta-key">Last Activity</span>
+                      <span className="meta-val">{new Date(selectedRoomForEdit.lastActivity || selectedRoomForEdit.createdAt).toLocaleString()}</span>
+                    </div>
+                  </div>
 
-                  <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                    <label style={{ fontSize: "0.68rem", color: "var(--admin-text-muted)" }}>Action Type</label>
-                    <select
-                      value={issueActionType}
-                      onChange={(e) => setIssueActionType(e.target.value)}
-                      style={{ background: "rgba(0,0,0,0.3)", color: "#fff", border: "1px solid var(--admin-border)", borderRadius: "4px", padding: "6px 8px", fontSize: "0.75rem" }}
+                  <div className="dev-quick-controls">
+                    <button
+                      type="button"
+                      className="dev-ctrl-btn"
+                      onClick={() => handleQuickToggleRoomPrivacy(selectedRoomForEdit)}
                     >
-                      <option value="Warning Issued">Warning</option>
-                      <option value="Temporary Restriction">Restricted Standing</option>
-                      <option value="Suspension">Suspension</option>
-                      <option value="Ban">Permanent Ban</option>
-                      <option value="Account Reactivated">Lift Restrictions / Reactivate (Active)</option>
+                      {selectedRoomForEdit.isPrivate ? <Unlock size={13} /> : <Lock size={13} />}
+                      <span>{selectedRoomForEdit.isPrivate ? "Make Public" : "Make Private"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="dev-ctrl-btn is-danger"
+                      onClick={() => {
+                        const r = selectedRoomForEdit;
+                        setSelectedRoomForEdit(null);
+                        handleDeleteRoomClick(r.id, r.title);
+                      }}
+                    >
+                      <Trash2 size={13} />
+                      <span>Teardown Room</span>
+                    </button>
+                  </div>
+                </div>
+
+                <form onSubmit={handleSaveRoomEdit} className="dev-penalty-card">
+                  <div className="dev-penalty-header">
+                    <Edit size={14} />
+                    <h5>Edit Room Configuration</h5>
+                  </div>
+
+                  <div className="dev-form-field">
+                    <label>Room Title *</label>
+                    <input
+                      type="text"
+                      value={editRoomForm.title}
+                      onChange={(e) => setEditRoomForm((prev) => ({ ...prev, title: e.target.value }))}
+                      required
+                      placeholder="Workspace title..."
+                      className="dev-inspector-input"
+                    />
+                  </div>
+
+                  <div className="dev-form-field">
+                    <label>Environment / Language</label>
+                    <select
+                      value={editRoomForm.language}
+                      onChange={(e) => setEditRoomForm((prev) => ({ ...prev, language: e.target.value }))}
+                      className="dev-inspector-select"
+                    >
+                      <option value="javascript">JavaScript</option>
+                      <option value="typescript">TypeScript</option>
+                      <option value="python">Python</option>
+                      <option value="cpp">C++</option>
+                      <option value="java">Java</option>
+                      <option value="go">Go</option>
+                      <option value="rust">Rust</option>
+                      <option value="html">HTML / CSS</option>
                     </select>
                   </div>
 
-                  <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                    <label style={{ fontSize: "0.68rem", color: "var(--admin-text-muted)" }}>Reason *</label>
-                    <input
-                      type="text"
-                      value={issueReason}
-                      onChange={(e) => setIssueReason(e.target.value)}
-                      required
-                      placeholder="e.g. Terms of Service violation..."
-                      style={{ background: "rgba(0,0,0,0.3)", color: "#fff", border: "1px solid var(--admin-border)", borderRadius: "4px", padding: "6px 8px", fontSize: "0.75rem" }}
+                  <div className="dev-form-field">
+                    <label>Visibility &amp; Access</label>
+                    <select
+                      value={editRoomForm.isPrivate ? "private" : "public"}
+                      onChange={(e) => setEditRoomForm((prev) => ({ ...prev, isPrivate: e.target.value === "private" }))}
+                      className="dev-inspector-select"
+                    >
+                      <option value="public">Public (Open Discovery)</option>
+                      <option value="private">Private (Invite / Approval Only)</option>
+                    </select>
+                  </div>
+
+                  <div className="dev-form-field">
+                    <label>Description</label>
+                    <textarea
+                      rows={3}
+                      value={editRoomForm.description}
+                      onChange={(e) => setEditRoomForm((prev) => ({ ...prev, description: e.target.value }))}
+                      placeholder="Room description or purpose..."
+                      className="dev-inspector-input"
+                      style={{ resize: "none" }}
                     />
                   </div>
 
-                  <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                    <label style={{ fontSize: "0.68rem", color: "var(--admin-text-muted)" }}>Private Notes (Optional)</label>
-                    <input
-                      type="text"
-                      value={issueNotes}
-                      onChange={(e) => setIssueNotes(e.target.value)}
-                      placeholder="Admin notes..."
-                      style={{ background: "rgba(0,0,0,0.3)", color: "#fff", border: "1px solid var(--admin-border)", borderRadius: "4px", padding: "6px 8px", fontSize: "0.75rem" }}
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={submittingUserAction}
-                    style={{ background: "var(--admin-accent)", border: "none", color: "#fff", padding: "8px", borderRadius: "6px", fontSize: "0.78rem", fontWeight: "650", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-                  >
-                    {submittingUserAction ? "Issuing..." : "Submit Penalty Action"}
+                  <button type="submit" disabled={savingRoomEdit} className="dev-penalty-submit-btn">
+                    {savingRoomEdit ? "Saving Changes..." : "Save Room Changes"}
                   </button>
                 </form>
-              </div>
+              </aside>
 
-              {/* Tabbed panel for Sessions, Posts, and Stories */}
-              <div className="sessions-list-panel glass-panel" style={{ padding: "20px", display: "flex", flexDirection: "column", minHeight: "380px", flex: 1 }}>
-                {/* Modal Tab Headers */}
-                <div style={{ display: "flex", gap: "10px", borderBottom: "1px solid var(--admin-border)", paddingBottom: "10px", marginBottom: "15px" }}>
+              {/* RIGHT: Connected Members & Message Box */}
+              <section className="dev-inspector-workspace">
+                <div className="dev-workspace-tabs">
                   <button
-                    onClick={() => setModalActiveTab("sessions")}
-                    className={`feed-subtab-btn ${modalActiveTab === "sessions" ? "active" : ""}`}
-                    style={{
-                      background: modalActiveTab === "sessions" ? "var(--admin-btn-active-bg)" : "none",
-                      border: `1px solid ${modalActiveTab === "sessions" ? "var(--admin-btn-active-border)" : "transparent"}`,
-                      color: modalActiveTab === "sessions" ? "var(--accent)" : "var(--admin-text-muted)",
-                      padding: "6px 12px",
-                      borderRadius: "6px",
-                      cursor: "pointer",
-                      fontSize: "0.78rem",
-                      fontWeight: "700"
-                    }}
+                    type="button"
+                    className={`dev-tab-btn ${roomModalActiveTab === "participants" ? "active" : ""}`}
+                    onClick={() => setRoomModalActiveTab("participants")}
                   >
-                    Sessions ({userLogsForModal.length})
+                    <Users size={14} />
+                    <span>Room Participants</span>
+                    <span className="dev-tab-count">{(selectedRoomForEdit.participants || []).length}</span>
                   </button>
                   <button
-                    onClick={() => setModalActiveTab("posts")}
-                    className={`feed-subtab-btn ${modalActiveTab === "posts" ? "active" : ""}`}
-                    style={{
-                      background: modalActiveTab === "posts" ? "var(--admin-btn-active-bg)" : "none",
-                      border: `1px solid ${modalActiveTab === "posts" ? "var(--admin-btn-active-border)" : "transparent"}`,
-                      color: modalActiveTab === "posts" ? "var(--accent)" : "var(--admin-text-muted)",
-                      padding: "6px 12px",
-                      borderRadius: "6px",
-                      cursor: "pointer",
-                      fontSize: "0.78rem",
-                      fontWeight: "700"
-                    }}
+                    type="button"
+                    className={`dev-tab-btn ${roomModalActiveTab === "messages" ? "active" : ""}`}
+                    onClick={() => setRoomModalActiveTab("messages")}
                   >
-                    Posts ({userPostsForModal.length})
-                  </button>
-                  <button
-                    onClick={() => setModalActiveTab("stories")}
-                    className={`feed-subtab-btn ${modalActiveTab === "stories" ? "active" : ""}`}
-                    style={{
-                      background: modalActiveTab === "stories" ? "var(--admin-btn-active-bg)" : "none",
-                      border: `1px solid ${modalActiveTab === "stories" ? "var(--admin-btn-active-border)" : "transparent"}`,
-                      color: modalActiveTab === "stories" ? "var(--accent)" : "var(--admin-text-muted)",
-                      padding: "6px 12px",
-                      borderRadius: "6px",
-                      cursor: "pointer",
-                      fontSize: "0.78rem",
-                      fontWeight: "700"
-                    }}
-                  >
-                    Stories ({userStoriesForModal.length})
+                    <MessageSquare size={14} />
+                    <span>Message Box</span>
+                    <span className="dev-tab-count">{roomMessagesForModal.length}</span>
                   </button>
                 </div>
 
-                {/* TAB 1: SESSIONS */}
-                {modalActiveTab === "sessions" && (
-                  <div className="admin-modal-scrollable-list">
-                    {loadingModalLogs ? (
-                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "40px 0", flex: 1 }}>
-                        <Loader className="spinner" size={20} />
-                      </div>
-                    ) : userLogsForModal.length === 0 ? (
-                      <div style={{ textAlign: "center", color: "var(--admin-text-muted)", fontStyle: "italic", padding: "40px 0" }}>No session logs found.</div>
-                    ) : (
-                      <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                        {userLogsForModal.map((log, index) => {
-                          let durationStr = "Running...";
-                          if (log.logoutTime) {
-                            const durationMs = new Date(log.logoutTime) - new Date(log.loginTime);
-                            if (durationMs > 0) {
-                              const secs = Math.floor(durationMs / 1000);
-                              const mins = Math.floor(secs / 60);
-                              const hours = Math.floor(mins / 60);
-                              if (hours > 0) durationStr = `${hours}h ${mins % 60}m`;
-                              else if (mins > 0) durationStr = `${mins}m ${secs % 60}s`;
-                              else durationStr = `${secs}s`;
-                            } else {
-                              durationStr = "0s";
-                            }
-                          }
+                {roomModalActiveTab === "participants" && (
+                  <div className="dev-workspace-content">
+                    <div className="dev-scroll-area">
+                      {(!selectedRoomForEdit.participants || selectedRoomForEdit.participants.length === 0) ? (
+                        <div className="dev-empty-state">
+                          <Users size={22} />
+                          <span>No participants currently registered in this room.</span>
+                        </div>
+                      ) : (
+                        <div className="dev-sessions-list">
+                          {selectedRoomForEdit.participants.map((member, idx) => {
+                            const isOwner =
+                              member.role === "OWNER" ||
+                              String(member.userId) === String(selectedRoomForEdit.createdBy?.id);
+                            return (
+                              <div key={member.userId || idx} className="dev-session-card">
+                                <div className="dev-session-card-top">
+                                  <div className="room-member-row-left">
+                                    <div className="user-avatar-wrapper">
+                                      {member.avatar ? (
+                                        <img src={member.avatar} alt={member.username} className="avatar-img" />
+                                      ) : (
+                                        <div className="avatar-placeholder">
+                                          {(member.username || "D").substring(0, 2).toUpperCase()}
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div>
+                                      <div className="room-member-name">{member.username}</div>
+                                      <div className="room-member-email">{member.email || "No email"}</div>
+                                    </div>
+                                  </div>
 
-                          return (
-                            <div key={log.id || index} style={{ borderBottom: "1px solid var(--admin-border-subtle)", paddingBottom: "10px" }}>
-                              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem", marginBottom: "4px" }}>
-                                <span style={{ fontWeight: "700", color: "var(--accent)" }}>Session #{index + 1}</span>
-                                <span style={{ fontFamily: "monospace", color: "var(--admin-text-muted)" }}>{log.ipAddress || "Unknown IP"}</span>
+                                  <div className="room-member-actions">
+                                    <span className={`role-badge ${isOwner ? "admin" : "user"}`}>
+                                      {member.role || "MEMBER"}
+                                    </span>
+                                    {member.isMuted && (
+                                      <span className="dev-banned-pill">MUTED</span>
+                                    )}
+                                    {!isOwner && (
+                                      <button
+                                        type="button"
+                                        className="btn-action btn-action-ban"
+                                        onClick={() =>
+                                          handleRemoveRoomMember(
+                                            selectedRoomForEdit.id,
+                                            member.userId,
+                                            member.username
+                                          )
+                                        }
+                                        title="Remove participant from room"
+                                      >
+                                        Remove
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
                               </div>
-                              <div style={{ display: "flex", flexDirection: "column", gap: "2px", fontSize: "0.78rem", color: "var(--admin-text)" }}>
-                                <div style={{ display: "flex" }}><span style={{ width: "60px", color: "var(--admin-text-muted)" }}>Login:</span> <span>{new Date(log.loginTime).toLocaleString()}</span></div>
-                                <div style={{ display: "flex" }}><span style={{ width: "60px", color: "var(--admin-text-muted)" }}>Logout:</span> <span>{log.logoutTime ? new Date(log.logoutTime).toLocaleString() : <span style={{ color: "var(--chart-green-color, #10b981)", fontWeight: "600" }}>Active Session</span>}</span></div>
-                                <div style={{ display: "flex" }}><span style={{ width: "60px", color: "var(--admin-text-muted)" }}>Duration:</span> <span style={{ fontWeight: !log.logoutTime ? "600" : "normal" }}>{durationStr}</span></div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
-                {/* TAB 2: POSTS */}
-                {modalActiveTab === "posts" && (
-                  <div className="admin-modal-scrollable-list" style={{ gap: "12px" }}>
-                    {loadingModalPosts ? (
-                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "40px 0", flex: 1 }}>
-                        <Loader className="spinner" size={20} />
-                      </div>
-                    ) : userPostsForModal.length === 0 ? (
-                      <div style={{ textAlign: "center", color: "var(--admin-text-muted)", fontStyle: "italic", padding: "40px 0" }}>No posts found for this user.</div>
-                    ) : (
-                      userPostsForModal.map((p) => (
-                        <div key={p.id} style={{ borderBottom: "1px solid var(--admin-border-subtle)", paddingBottom: "12px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                              <span style={{ fontSize: "0.74rem", color: "var(--admin-text-muted)" }}>{new Date(p.createdAt).toLocaleString()}</span>
-                              <span className={`post-status-badge status-${p.status}`} style={{ fontSize: "0.6rem", padding: "1px 4px", borderRadius: "3px" }}>
-                                {p.status.toUpperCase()}
-                              </span>
-                            </div>
-                            <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                              <select
-                                value={p.status || "active"}
-                                onChange={async (e) => {
-                                  const success = await handleStatusChange(p.id, e.target.value);
-                                  if (success) {
-                                    const postData = await getAdminPosts(1, 20, "", "all", selectedUserLogs.id);
-                                    if (postData.success) setUserPostsForModal(postData.posts);
-                                  }
-                                }}
-                                style={{ background: "var(--admin-input-bg)", border: "1px solid var(--admin-border)", borderRadius: "4px", fontSize: "0.7rem", color: "var(--admin-text-h)", padding: "2px 6px", outline: "none" }}
-                              >
-                                <option value="active">Active</option>
-                                <option value="flagged">Flagged</option>
-                                <option value="hidden">Hidden</option>
-                              </select>
-
-                              <button
-                                onClick={() => {
-                                  setExpandedModalPostLegal(prev => ({
-                                    ...prev,
-                                    [p.id]: !prev[p.id]
-                                  }));
-                                }}
-                                className={`btn-compliance-action ${expandedModalPostLegal[p.id] ? "active" : ""}`}
-                                title="Manage legal case file & compliance notes"
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: "4px",
-                                  background: expandedModalPostLegal[p.id] ? "var(--admin-btn-active-bg)" : "var(--admin-btn-secondary-bg)",
-                                  border: `1px solid ${expandedModalPostLegal[p.id] ? "var(--admin-btn-active-border)" : "var(--admin-border)"}`,
-                                  color: expandedModalPostLegal[p.id] ? "var(--accent)" : "var(--admin-text-muted)",
-                                  padding: "3px 8px",
-                                  borderRadius: "4px",
-                                  cursor: "pointer",
-                                  fontSize: "0.7rem",
-                                  fontWeight: "700",
-                                  transition: "all 0.15s ease"
-                                }}
-                              >
-                                <ShieldAlert size={10} />
-                                <span>Legal File</span>
-                              </button>
-
-                              <button
-                                onClick={async () => {
-                                  if (window.confirm("Are you sure you want to delete this post?")) {
-                                    const res = await deleteAdminPost(p.id);
-                                    if (res.success) {
-                                      addToast(res.message, "success");
-                                      const postData = await getAdminPosts(1, 20, "", "all", selectedUserLogs.id);
-                                      if (postData.success) setUserPostsForModal(postData.posts);
-                                      fetchPosts();
-                                    }
-                                  }
-                                }}
-                                style={{ background: "none", border: "none", color: "var(--admin-text-muted)", cursor: "pointer", padding: "2px", display: "flex", alignItems: "center" }}
-                              >
-                                <Trash2 size={12} />
-                              </button>
-                            </div>
-                          </div>
-
-                          {renderPostContent(p.text, addToast)}
-                          {parsePollBlock(p.id, p.text)}
-                          {parseRepoBlock(p.text)}
-                          {parseEventBlock(p.text)}
-
-                          {p.techStack && p.techStack.length > 0 && (
-                            <div className="post-tech-tags" style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "8px" }}>
-                              {p.techStack.map((tech, idx) => (
-                                <span key={idx} className="tech-tag-pill" style={{ fontSize: "0.68rem", padding: "1px 6px", background: "var(--admin-btn-active-bg)", border: "1px solid var(--admin-border-subtle)", borderRadius: "4px", color: "var(--admin-text)" }}>{tech}</span>
-                              ))}
-                            </div>
-                          )}
-
-                          {renderPostImages(p)}
-
-                          {expandedModalPostLegal[p.id] && (
-                            <div className="post-legal-compliance-section animate-slide-down" style={{
-                              background: "rgba(170, 59, 255, 0.03)",
-                              border: "1px solid rgba(170, 59, 255, 0.15)",
-                              borderRadius: "8px",
-                              padding: "12px",
-                              marginTop: "10px"
-                            }}>
-                              <h5 style={{ margin: "0 0 8px 0", fontSize: "0.75rem", textTransform: "uppercase", color: "var(--accent)" }}>
-                                Compliance File & Legal Claims
-                              </h5>
-
-                              <form onSubmit={async (e) => {
-                                e.preventDefault();
-                                const form = e.target;
-                                const infringementType = form.infringementType.value;
-                                const caseStatus = form.caseStatus.value;
-                                const notes = form.notes.value;
-                                const caseId = form.caseId.value;
-
-                                await handleSaveCompliance(p.id, p.status, {
-                                  caseId,
-                                  infringementType,
-                                  caseStatus,
-                                  notes
-                                });
-
-                                const postData = await getAdminPosts(1, 20, "", "all", selectedUserLogs.id);
-                                if (postData.success) setUserPostsForModal(postData.posts);
-                              }}>
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "8px" }}>
-                                  <div>
-                                    <label style={{ fontSize: "0.68rem", color: "var(--admin-text-muted)" }}>Case ID</label>
-                                    <input type="text" name="caseId" defaultValue={p.legalCase?.caseId || ""} style={{ width: "100%", padding: "4px", fontSize: "0.7rem", background: "var(--admin-input-bg)", border: "1px solid var(--admin-border)", borderRadius: "4px", color: "var(--admin-text-h)" }} />
+                {roomModalActiveTab === "messages" && (
+                  <div className="dev-workspace-content">
+                    <div className="dev-scroll-area">
+                      {loadingRoomMessages ? (
+                        <div className="dev-empty-state">
+                          <Loader className="spinner" size={22} />
+                          <span>Loading room chat history...</span>
+                        </div>
+                      ) : roomMessagesForModal.length === 0 ? (
+                        <div className="dev-empty-state">
+                          <MessageSquare size={22} />
+                          <span>No messages in this room yet. Send an admin announcement below.</span>
+                        </div>
+                      ) : (
+                        <div className="dev-sessions-list">
+                          {roomMessagesForModal.map((msg) => (
+                            <div key={msg.id} className="dev-content-card room-msg-card">
+                              <div className="dev-content-card-top">
+                                <div className="room-member-row-left">
+                                  <div className="user-avatar-wrapper">
+                                    {msg.avatar ? (
+                                      <img src={msg.avatar} alt={msg.username} className="avatar-img" />
+                                    ) : (
+                                      <div className="avatar-placeholder">
+                                        {(msg.username || "U").substring(0, 2).toUpperCase()}
+                                      </div>
+                                    )}
                                   </div>
                                   <div>
-                                    <label style={{ fontSize: "0.68rem", color: "var(--admin-text-muted)" }}>Infringement Type</label>
-                                    <select name="infringementType" defaultValue={p.legalCase?.infringementType || "None"} style={{ width: "100%", padding: "4px", fontSize: "0.7rem", background: "var(--admin-input-bg)", border: "1px solid var(--admin-border)", borderRadius: "4px", color: "var(--admin-text-h)" }}>
-                                      <option value="None">None</option>
-                                      <option value="Copyright">Copyright</option>
-                                      <option value="Plagiarism">Plagiarism</option>
-                                      <option value="Harassment">Harassment</option>
-                                      <option value="Terms Violation">Terms Violation</option>
-                                    </select>
+                                    <div className="room-msg-author-row">
+                                      <span className="room-member-name">{msg.username}</span>
+                                      {msg.role === "admin" && (
+                                        <span className="role-badge admin">ADMIN</span>
+                                      )}
+                                    </div>
+                                    <span className="dev-content-date">
+                                      {new Date(msg.createdAt).toLocaleString()}
+                                    </span>
                                   </div>
                                 </div>
-                                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px", marginBottom: "8px" }}>
-                                  <div>
-                                    <label style={{ fontSize: "0.68rem", color: "var(--admin-text-muted)" }}>Case Status</label>
-                                    <select name="caseStatus" defaultValue={p.legalCase?.caseStatus || "Resolved"} style={{ width: "100%", padding: "4px", fontSize: "0.7rem", background: "var(--admin-input-bg)", border: "1px solid var(--admin-border)", borderRadius: "4px", color: "var(--admin-text-h)" }}>
-                                      <option value="Pending">Pending</option>
-                                      <option value="Under Review">Under Review</option>
-                                      <option value="Resolved">Resolved</option>
-                                    </select>
-                                  </div>
-                                  <div>
-                                    <label style={{ fontSize: "0.68rem", color: "var(--admin-text-muted)" }}>Action Taken By</label>
-                                    <input type="text" readOnly value={p.legalCase?.actionTakenBy || "System Admin"} style={{ width: "100%", padding: "4px", fontSize: "0.7rem", background: "rgba(0,0,0,0.1)", border: "1px solid var(--admin-border)", borderRadius: "4px", color: "var(--admin-text-muted)" }} />
-                                  </div>
-                                </div>
-                                <div style={{ marginBottom: "8px" }}>
-                                  <label style={{ fontSize: "0.68rem", color: "var(--admin-text-muted)" }}>Compliance Notes</label>
-                                  <textarea name="notes" defaultValue={p.legalCase?.notes || ""} rows={2} style={{ width: "100%", padding: "4px", fontSize: "0.7rem", background: "var(--admin-input-bg)", border: "1px solid var(--admin-border)", borderRadius: "4px", color: "var(--admin-text-h)", resize: "none" }} />
-                                </div>
-                                <button type="submit" style={{ padding: "4px 8px", background: "var(--accent)", border: "none", borderRadius: "4px", color: "#fff", fontSize: "0.7rem", cursor: "pointer", fontWeight: "700" }}>
-                                  Save Compliance File
+                                <button
+                                  type="button"
+                                  className="dev-trash-btn"
+                                  onClick={() => handleDeleteRoomModalMessage(msg.id)}
+                                  title="Delete message"
+                                >
+                                  <Trash2 size={13} />
                                 </button>
-                              </form>
+                              </div>
+                              <p className="room-msg-body">{msg.message}</p>
                             </div>
-                          )}
+                          ))}
                         </div>
-                      ))
-                    )}
+                      )}
+                    </div>
+
+                    <form onSubmit={handleSendAdminRoomMessage} className="room-msg-composer">
+                      <input
+                        type="text"
+                        value={adminRoomMsgText}
+                        onChange={(e) => setAdminRoomMsgText(e.target.value)}
+                        placeholder="Send an official admin message to this room..."
+                        className="dev-inspector-input"
+                        disabled={sendingRoomMsg}
+                      />
+                      <button
+                        type="submit"
+                        disabled={sendingRoomMsg || !adminRoomMsgText.trim()}
+                        className="room-msg-send-btn"
+                      >
+                        <Send size={13} />
+                        <span>{sendingRoomMsg ? "Sending..." : "Send"}</span>
+                      </button>
+                    </form>
                   </div>
                 )}
-
-                {/* TAB 3: STORIES */}
-                {modalActiveTab === "stories" && (
-                  <div className="admin-modal-scrollable-list" style={{ gap: "12px" }}>
-                    {loadingModalStories ? (
-                      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: "40px 0", flex: 1 }}>
-                        <Loader className="spinner" size={20} />
-                      </div>
-                    ) : userStoriesForModal.length === 0 ? (
-                      <div style={{ textAlign: "center", color: "var(--admin-text-muted)", fontStyle: "italic", padding: "40px 0" }}>No stories found for this user.</div>
-                    ) : (
-                      userStoriesForModal.map((s) => (
-                        <div key={s.id} style={{ borderBottom: "1px solid var(--admin-border-subtle)", paddingBottom: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                            <span style={{ fontSize: "0.74rem", color: "var(--admin-text-muted)" }}>{new Date(s.createdAt).toLocaleString()}</span>
-                            <button
-                              onClick={async () => {
-                                if (window.confirm("Are you sure you want to delete this story?")) {
-                                  const res = await deleteAdminStory(s.id);
-                                  if (res.success) {
-                                    addToast(res.message, "success");
-                                    const storyData = await getAdminStories(1, 20, selectedUserLogs.id);
-                                    if (storyData.success) setUserStoriesForModal(storyData.stories);
-                                    fetchStories();
-                                  }
-                                }
-                              }}
-                              style={{ background: "none", border: "none", color: "var(--admin-text-muted)", cursor: "pointer", padding: "2px", display: "flex", alignItems: "center" }}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </div>
-                          {s.text && <p style={{ margin: "0", fontSize: "0.8rem", color: "var(--admin-text-h)" }}>{s.text}</p>}
-                          {s.mediaUrl && (
-                            <div style={{ width: "60px", height: "60px", borderRadius: "4px", overflow: "hidden", background: "rgba(0,0,0,0.2)" }}>
-                              {s.mediaUrl.match(/\.(mp4|mov|avi|webm)/i) || s.mediaUrl.includes("video") ? (
-                                <video src={s.mediaUrl} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                              ) : (
-                                <img src={s.mediaUrl} alt="Story Media" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="modal-actions" style={{ marginTop: "20px", display: "flex", justifyContent: "flex-end" }}>
-              <button className="btn-modal-cancel" onClick={() => setSelectedUserLogs(null)}>
-                Close Window
-              </button>
+              </section>
             </div>
           </div>
         </div>
       )}
+
+      {/* POST ANALYTICS MODAL (Top-level so transform on .admin-backoffice-main never offsets position: fixed) */}
+      {selectedPostAnalytics && (() => {
+        const views = selectedPostAnalytics.viewsCount || 0;
+        const likes = selectedPostAnalytics.likesCount || 0;
+        const comments = selectedPostAnalytics.comments?.length || 0;
+        const interactions = likes + comments;
+        const engRate = ((interactions / Math.max(1, views)) * 100).toFixed(1);
+        const maxVal = Math.max(1, views, likes, comments, interactions);
+        const pts = [
+          { label: "Views", val: views, x: 24 },
+          { label: "Interactions", val: interactions, x: 146 },
+          { label: "Likes", val: likes, x: 268 },
+          { label: "Comments", val: comments, x: 390 }
+        ].map((p) => ({
+          ...p,
+          y: Math.round(84 - (p.val / maxVal) * 62)
+        }));
+        const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
+        const areaPath = `${linePath} L 390 96 L 24 96 Z`;
+
+        return (
+          <div className="admin-modal-overlay animate-fade-in" onClick={() => setSelectedPostAnalytics(null)}>
+            <div className="admin-modal-card post-analytics-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="dev-inspector-header">
+                <div className="dev-inspector-header-left">
+                  <div className="dev-inspector-icon-badge">
+                    <BarChart2 size={18} />
+                  </div>
+                  <div>
+                    <h3 className="dev-inspector-title">Post Engagement Metrics</h3>
+                    <div className="dev-inspector-subtitle">
+                      <span style={{ fontSize: "0.74rem", color: "var(--admin-text-muted)" }}>
+                        Real-time reach &amp; interaction telemetry
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedPostAnalytics(null)}
+                  className="dev-inspector-close-btn"
+                  aria-label="Close Post Analytics"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="post-analytics-body">
+                <div className="post-analytics-grid">
+                  <div className="post-analytics-card">
+                    <span className="pa-label">Views</span>
+                    <span className="pa-val">{views}</span>
+                  </div>
+                  <div className="post-analytics-card">
+                    <span className="pa-label">Likes</span>
+                    <span className="pa-val">{likes}</span>
+                  </div>
+                  <div className="post-analytics-card">
+                    <span className="pa-label">Comments</span>
+                    <span className="pa-val">{comments}</span>
+                  </div>
+                  <div className="post-analytics-card is-highlight">
+                    <span className="pa-label">Engagement Rate</span>
+                    <span className="pa-val is-accent">{engRate}%</span>
+                  </div>
+                </div>
+
+                {/* Telemetry Line Map */}
+                <div className="post-analytics-linemap">
+                  <div className="pa-linemap-header">
+                    <span>Engagement Distribution Line Map</span>
+                    <span className="pa-linemap-badge">{interactions} total interactions</span>
+                  </div>
+                  <svg viewBox="0 0 414 106" className="pa-linemap-svg" preserveAspectRatio="none">
+                    <defs>
+                      <linearGradient id="paAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="rgba(168, 85, 247, 0.32)" />
+                        <stop offset="100%" stopColor="rgba(168, 85, 247, 0.0)" />
+                      </linearGradient>
+                    </defs>
+                    <line x1="16" y1="22" x2="398" y2="22" stroke="rgba(148,163,184,0.12)" strokeDasharray="3 3" />
+                    <line x1="16" y1="54" x2="398" y2="54" stroke="rgba(148,163,184,0.12)" strokeDasharray="3 3" />
+                    <line x1="16" y1="86" x2="398" y2="86" stroke="rgba(148,163,184,0.12)" strokeDasharray="3 3" />
+                    <path d={areaPath} fill="url(#paAreaGrad)" />
+                    <path d={linePath} fill="none" stroke="#a855f7" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                    {pts.map((p) => (
+                      <g key={p.label}>
+                        <circle cx={p.x} cy={p.y} r="4.5" fill="#0f111a" stroke="#c084fc" strokeWidth="2.5" />
+                      </g>
+                    ))}
+                  </svg>
+                  <div className="pa-linemap-labels">
+                    {pts.map((p) => (
+                      <span key={p.label}>
+                        {p.label}: <strong>{p.val}</strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <p className="analytics-tip">
+                  Engagement rate is calculated as total interactions (likes + comments) divided by total post views.
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* POST REPORTS INSPECTOR MODAL (Top-level so it always centers on viewport) */}
+      {selectedPostReports && (() => {
+        const { post, developer } = selectedPostReports;
+        const reportList = post.reports || [];
+        const postId = post.id || post._id;
+        return (
+          <div className="admin-modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setSelectedPostReports(null); }}>
+            <div className="admin-modal-card post-reports-modal">
+              <div className="dev-inspector-header">
+                <div className="dev-inspector-header-left">
+                  <div className="dev-inspector-icon-badge" style={{ color: reportList.length > 0 ? "#ef4444" : "var(--accent)" }}>
+                    <AlertTriangle size={18} />
+                  </div>
+                  <div>
+                    <h3 className="dev-inspector-title">Post Reports &amp; User Flags ({reportList.length})</h3>
+                    <div className="dev-inspector-subtitle">
+                      <span style={{ fontSize: "0.74rem", color: "var(--admin-text-muted)" }}>
+                        Author: <strong style={{ color: "var(--admin-text-h)" }}>@{developer?.username || "Unknown"}</strong>
+                      </span>
+                      <span className={`badge badge-status ${post.status || "active"}`}>
+                        {(post.status || "active").toUpperCase()}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="dev-inspector-close-btn"
+                  onClick={() => setSelectedPostReports(null)}
+                  aria-label="Close Post Reports"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div className="post-reports-modal-body">
+                {/* Post Snippet */}
+                <div className="post-report-target-box">
+                  <div className="post-report-target-label">Reported Post Content</div>
+                  <p className="post-report-target-text">{post.text || "(Media-only post)"}</p>
+                  <div className="post-report-quick-actions">
+                    <button
+                      type="button"
+                      className="dev-ctrl-btn"
+                      onClick={() => {
+                        const nextStatus = post.status === "hidden" ? "active" : "hidden";
+                        handleStatusChange(postId, nextStatus);
+                        setSelectedPostReports((prev) => prev ? { ...prev, post: { ...prev.post, status: nextStatus } } : null);
+                      }}
+                    >
+                      <EyeOff size={12} />
+                      <span>{post.status === "hidden" ? "Unhide Post" : "Hide Post"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="dev-ctrl-btn is-danger"
+                      onClick={() => {
+                        setSelectedPostReports(null);
+                        handleDeletePostClick(postId, developer?.username);
+                      }}
+                    >
+                      <Trash2 size={12} />
+                      <span>Delete Post</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Reports List */}
+                {reportList.length === 0 ? (
+                  <div className="dev-empty-state" style={{ padding: "36px 20px" }}>
+                    <Shield size={24} />
+                    <span>No users have reported this post.</span>
+                  </div>
+                ) : (
+                  <div className="post-reports-list">
+                    {reportList.map((rep, idx) => (
+                      <div key={rep.id || idx} className="post-report-detail-card">
+                        <div className="post-report-detail-top">
+                          <div className="room-member-row-left">
+                            <div className="user-avatar-wrapper">
+                              {rep.reporter?.avatar ? (
+                                <img src={rep.reporter.avatar} alt={rep.reporter.username} className="avatar-img" />
+                              ) : (
+                                <div className="avatar-placeholder">
+                                  {(rep.reporter?.username || "U").substring(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                            </div>
+                            <div>
+                              <div className="room-member-name">@{rep.reporter?.username || "Unknown User"}</div>
+                              <div className="room-member-email">{rep.reporter?.email || "No email"}</div>
+                            </div>
+                          </div>
+                          <div className="post-report-detail-badges">
+                            <span className="report-reason-badge">{rep.reason}</span>
+                            <span className={`report-status-pill status-${rep.status || "pending"}`}>
+                              {(rep.status || "pending").toUpperCase()}
+                            </span>
+                          </div>
+                        </div>
+
+                        <p className="post-report-detail-desc">{rep.details}</p>
+
+                        <div className="post-report-detail-footer">
+                          <span>Submitted: {new Date(rep.createdAt).toLocaleString()}</span>
+                          {rep.resolvedBy && (
+                            <span>
+                              Reviewed by <strong>@{rep.resolvedBy}</strong>
+                              {rep.resolutionNotes ? ` — "${rep.resolutionNotes}"` : ""}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* DEDICATED INDEPENDENT SIDEBAR */}
       <aside className={`admin-backoffice-sidebar ${isMobileSidebarOpen ? "mobile-open" : ""}`}>
@@ -3076,7 +4195,106 @@ const AdminDashboard = () => {
 
         <div className="admin-backoffice-content">
           {/* TAB 1: DIAGNOSTICS & PLOTS */}
-          {activeTab === "overview" && (
+          {activeTab === "overview" && (() => {
+            const pendingReportsCount = reportGroups.filter(g => g.status === "pending" || (g.pendingCount || 0) > 0).length;
+            const openTicketsCount = adminTickets.filter(t => t.status !== "resolved" && t.status !== "closed").length;
+            const pendingAppealsCount = appeals.filter(a => a.status === "pending").length;
+
+            // Real 84-day (12 weeks) activity heatmap from real platform records
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+            const activityMap = {};
+            const recordTimestamp = (ts) => {
+              if (!ts) return;
+              const d = new Date(ts);
+              if (Number.isNaN(d.getTime())) return;
+              const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+              activityMap[key] = (activityMap[key] || 0) + 1;
+            };
+            (loginLogs || []).forEach(l => recordTimestamp(l.createdAt || l.loginAt));
+            (rooms || []).forEach(r => recordTimestamp(r.createdAt));
+            (posts || []).forEach(p => recordTimestamp(p.createdAt));
+            (users || []).forEach(u => recordTimestamp(u.createdAt));
+            (adminTickets || []).forEach(t => recordTimestamp(t.createdAt));
+
+            const heatDays = [];
+            for (let i = 83; i >= 0; i--) {
+              const d = new Date(today);
+              d.setDate(today.getDate() - i);
+              const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+              heatDays.push({
+                key,
+                label: d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }),
+                count: activityMap[key] || 0
+              });
+            }
+            const maxHeatCount = Math.max(1, ...heatDays.map(d => d.count));
+            const totalHeatEvents = heatDays.reduce((sum, d) => sum + d.count, 0);
+            const heatWeeks = [];
+            for (let w = 0; w < 12; w++) {
+              heatWeeks.push(heatDays.slice(w * 7, w * 7 + 7));
+            }
+
+            // Real Language Distribution from loaded workspaces
+            const langCounts = {};
+            (rooms || []).forEach(r => {
+              const lang = (r.language || "other").toLowerCase();
+              langCounts[lang] = (langCounts[lang] || 0) + 1;
+            });
+            const totalLoadedRooms = Math.max(1, (rooms || []).length);
+            const topLanguages = Object.entries(langCounts)
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 5)
+              .map(([lang, count]) => ({
+                lang: lang.toUpperCase(),
+                count,
+                pct: Math.round((count / totalLoadedRooms) * 100)
+              }));
+
+            // Real Platform Progress & Capacity Metrics
+            const onlineRatio = stats ? Math.min(100, Math.round((stats.onlineUsers / Math.max(1, stats.totalUsers)) * 100)) : 0;
+            const publicRoomsCount = (rooms || []).filter(r => !r.isPrivate).length;
+            const publicRatio = (rooms || []).length > 0 ? Math.round((publicRoomsCount / rooms.length) * 100) : 0;
+            const totalQueueItems = (reportGroups || []).length + (adminTickets || []).length;
+            const openQueueItems = pendingReportsCount + openTicketsCount;
+            const resolutionRate = totalQueueItems > 0 ? Math.round(((totalQueueItems - openQueueItems) / totalQueueItems) * 100) : 100;
+            const execution24hPct = stats ? Math.min(100, Math.round((stats.recentExecutions / Math.max(1, stats.totalExecutions)) * 100)) : 0;
+
+            // Real Social & Feed Overview Metrics (from feedStats + feedUsers)
+            const totalFeedPosts = feedStats?.totalPosts || 0;
+            const totalFeedStories = feedStats?.totalStories || 0;
+            const hiddenFeedPosts = feedStats?.hiddenPosts || 0;
+            const hiddenFeedStories = feedStats?.hiddenStories || 0;
+            const featuredFeedPosts = feedStats?.featuredPosts || 0;
+            const pinnedFeedPosts = feedStats?.pinnedPosts || 0;
+            const flaggedFeedPosts = feedStats?.flaggedPosts || 0;
+            const activePostsPct = totalFeedPosts > 0 ? Math.max(0, Math.round(((totalFeedPosts - hiddenFeedPosts) / totalFeedPosts) * 100)) : 100;
+            const activeStoriesPct = totalFeedStories > 0 ? Math.max(0, Math.round(((totalFeedStories - hiddenFeedStories) / totalFeedStories) * 100)) : 100;
+            const featuredSharePct = totalFeedPosts > 0 ? Math.min(100, Math.round(((featuredFeedPosts + pinnedFeedPosts) / totalFeedPosts) * 100)) : 0;
+            const cleanFeedPct = totalFeedPosts > 0 ? Math.max(0, Math.round(((totalFeedPosts - flaggedFeedPosts) / totalFeedPosts) * 100)) : 100;
+
+            const topFeedCreators = [...(feedUsers || [])]
+              .map(u => {
+                const uPosts = Array.isArray(u.posts) ? u.posts : [];
+                const uStories = Array.isArray(u.stories) ? u.stories : [];
+                const engagement = uPosts.reduce((sum, p) => sum + (p.likes?.length || p.likesCount || 0) + (p.comments?.length || 0), 0);
+                return {
+                  id: u.id || u._id,
+                  username: u.username || u.email || "creator",
+                  avatar: u.avatar,
+                  postsCount: u.postsCount ?? uPosts.length,
+                  storiesCount: u.storiesCount ?? uStories.length,
+                  engagement
+                };
+              })
+              .sort((a, b) => (b.postsCount + b.storiesCount) - (a.postsCount + a.storiesCount))
+              .slice(0, 5);
+
+            const filteredTerminalLogs = logLevelFilter === "ALL"
+              ? terminalLogs
+              : terminalLogs.filter(l => String(l.type || "").toUpperCase() === logLevelFilter);
+
+            return (
             <div className="tab-pane-overview animate-fade-in">
               {loadingStats ? (
                 <div className="diag-loader-container">
@@ -3090,16 +4308,125 @@ const AdminDashboard = () => {
                 </div>
               ) : (
                 <>
-                  {/* ANIMAED RADIAL GAUGES */}
-                  <div className="radial-gauges-grid">
-                    <AdminRadialGauge value={cpuUsage} label="CPU Core Load" colorClass="purple" />
-                    <AdminRadialGauge value={memoryUsage} label="Memory Load" colorClass="blue" />
-                    <AdminRadialGauge value={networkStats} label="Socket Pool Capacity" colorClass="green" />
+                  {/* COMMAND CENTER HIGHLIGHT STRIP */}
+                  <div className="diag-highlight-banner glass-panel">
+                    <div className="diag-highlight-left">
+                      <div className="diag-highlight-badge">
+                        <Activity size={15} />
+                        <span>SYSTEM TELEMETRY</span>
+                      </div>
+                    </div>
+                    <div className="diag-highlight-actions">
+                      <button
+                        type="button"
+                        className={`diag-highlight-pill ${pendingReportsCount > 0 ? "warn" : ""}`}
+                        onClick={() => setActiveTab("reports")}
+                      >
+                        <ShieldAlert size={14} />
+                        <span>{pendingReportsCount} Pending Reports</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`diag-highlight-pill ${openTicketsCount > 0 ? "info" : ""}`}
+                        onClick={() => setActiveTab("tickets")}
+                      >
+                        <MessageSquare size={14} />
+                        <span>{openTicketsCount} Open Tickets</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`diag-highlight-pill ${pendingAppealsCount > 0 ? "purple" : ""}`}
+                        onClick={() => setActiveTab("appeals")}
+                      >
+                        <Shield size={14} />
+                        <span>{pendingAppealsCount} Appeals</span>
+                      </button>
+                      <button
+                        type="button"
+                        className={`diag-highlight-pill ${maintenanceMode ? "danger" : "success"}`}
+                        onClick={() => setActiveTab("maintenance")}
+                      >
+                        <Zap size={14} />
+                        <span>{maintenanceMode ? "Maintenance Mode" : "Production Live"}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="diag-refresh-btn"
+                        onClick={() => {
+                          fetchStats();
+                          fetchFeedContent();
+                          fetchReports();
+                          fetchAppealsList();
+                          fetchAdminTickets();
+                        }}
+                        title="Refresh Diagnostics"
+                      >
+                        <RefreshCw size={14} />
+                        <span>Sync</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* SYSTEM HEALTH: RADIAL GAUGES + CAPACITY PROGRESS BARS */}
+                  <div className="diag-health-row">
+                    <div className="radial-gauges-grid">
+                      <AdminRadialGauge value={cpuUsage} label="CPU Core Load" colorClass="purple" />
+                      <AdminRadialGauge value={memoryUsage} label="Memory Load" colorClass="blue" />
+                      <AdminRadialGauge value={networkStats} label="Socket Pool Capacity" colorClass="green" />
+                    </div>
+
+                    <div className="diag-progress-card glass-panel">
+                      <div className="diag-section-head">
+                        <h4>Platform Health & Capacity</h4>
+                        <span className="diag-chip-muted">Live Ratios</span>
+                      </div>
+                      <div className="diag-progress-list">
+                        <div className="diag-progress-item">
+                          <div className="diag-progress-meta">
+                            <span>Online Developer Ratio</span>
+                            <strong>{stats.onlineUsers} / {stats.totalUsers} ({onlineRatio}%)</strong>
+                          </div>
+                          <div className="diag-progress-track">
+                            <div className="diag-progress-fill green" style={{ width: `${onlineRatio}%` }} />
+                          </div>
+                        </div>
+
+                        <div className="diag-progress-item">
+                          <div className="diag-progress-meta">
+                            <span>Public Workspace Availability</span>
+                            <strong>{publicRoomsCount} / {Math.max(0, rooms.length)} ({publicRatio}%)</strong>
+                          </div>
+                          <div className="diag-progress-track">
+                            <div className="diag-progress-fill blue" style={{ width: `${publicRatio}%` }} />
+                          </div>
+                        </div>
+
+                        <div className="diag-progress-item">
+                          <div className="diag-progress-meta">
+                            <span>Trust & Support Resolution</span>
+                            <strong>{resolutionRate}%</strong>
+                          </div>
+                          <div className="diag-progress-track">
+                            <div className="diag-progress-fill purple" style={{ width: `${resolutionRate}%` }} />
+                          </div>
+                        </div>
+
+                        <div className="diag-progress-item">
+                          <div className="diag-progress-meta">
+                            <span>24h Compiler Throughput Share</span>
+                            <strong>{stats.recentExecutions} runs ({execution24hPct}%)</strong>
+                          </div>
+                          <div className="diag-progress-track">
+                            <div className="diag-progress-fill amber" style={{ width: `${execution24hPct}%` }} />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
 
                   {/* METRICS GRID */}
                   <div className="diag-stats-grid">
-                    <div className="diag-card glass-panel">
+                    <div className="diag-card glass-panel clickable" onClick={() => setActiveTab("users")}>
                       <div className="diag-card-left">
                         <div className="card-top">
                           <Users size={18} className="diag-icon purple" />
@@ -3121,7 +4448,7 @@ const AdminDashboard = () => {
                       </div>
                     </div>
 
-                    <div className="diag-card glass-panel">
+                    <div className="diag-card glass-panel clickable" onClick={() => setActiveTab("rooms")}>
                       <div className="diag-card-left">
                         <div className="card-top">
                           <FolderCode size={18} className="diag-icon green" />
@@ -3142,7 +4469,7 @@ const AdminDashboard = () => {
                       </div>
                     </div>
 
-                    <div className="diag-card glass-panel">
+                    <div className="diag-card glass-panel clickable" onClick={() => setActiveTab("loginLogs")}>
                       <div className="diag-card-left">
                         <div className="card-top">
                           <Terminal size={18} className="diag-icon blue" />
@@ -3163,7 +4490,7 @@ const AdminDashboard = () => {
                       </div>
                     </div>
 
-                    <div className="diag-card glass-panel">
+                    <div className="diag-card glass-panel clickable" onClick={() => setActiveTab("chat")}>
                       <div className="diag-card-left">
                         <div className="card-top">
                           <MessageSquare size={18} className="diag-icon yellow" />
@@ -3185,7 +4512,7 @@ const AdminDashboard = () => {
                     </div>
                   </div>
 
-                  {/* SVG LINE PLOTS */}
+                  {/* HIGH-LEVEL SVG GRAPHS */}
                   <div className="admin-charts-grid">
                     <AdminSVGChart
                       data={mockRegistrationTrends}
@@ -3201,8 +4528,283 @@ const AdminDashboard = () => {
                     />
                   </div>
 
+                  {/* PLATFORM ACTIVITY HEATMAP + LANGUAGE BREAKDOWN */}
+                  <div className="diag-analytics-suite">
+                    <div className="diag-heatmap-card glass-panel">
+                      <div className="diag-section-head">
+                        <div>
+                          <h4>Platform Activity Heatmap (12 Weeks)</h4>
+                          <p className="diag-section-sub">
+                            {totalHeatEvents.toLocaleString()} recorded logins, rooms, posts, and tickets in the last 84 days
+                          </p>
+                        </div>
+                        <div className="diag-heat-legend">
+                          <span>Less</span>
+                          <span className="heat-box level-0" />
+                          <span className="heat-box level-1" />
+                          <span className="heat-box level-2" />
+                          <span className="heat-box level-3" />
+                          <span className="heat-box level-4" />
+                          <span>More</span>
+                        </div>
+                      </div>
+
+                      <div className="diag-heatmap-grid">
+                        {heatWeeks.map((week, wIdx) => (
+                          <div key={wIdx} className="diag-heat-col">
+                            {week.map((day) => {
+                              const ratio = day.count / maxHeatCount;
+                              const level = day.count === 0 ? 0 : ratio <= 0.25 ? 1 : ratio <= 0.5 ? 2 : ratio <= 0.75 ? 3 : 4;
+                              return (
+                                <div
+                                  key={day.key}
+                                  className={`diag-heat-cell level-${level}`}
+                                  onMouseEnter={() => setHoveredHeatCell(day)}
+                                  onMouseLeave={() => setHoveredHeatCell(null)}
+                                  title={`${day.label}: ${day.count} events`}
+                                />
+                              );
+                            })}
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="diag-heatmap-footer">
+                        <span>
+                          {hoveredHeatCell
+                            ? `${hoveredHeatCell.label} — ${hoveredHeatCell.count} platform event${hoveredHeatCell.count === 1 ? "" : "s"}`
+                            : "Hover any cell to inspect daily platform activity"}
+                        </span>
+                        <span>Peak Day: {maxHeatCount} events</span>
+                      </div>
+                    </div>
+
+                    <div className="diag-lang-card glass-panel">
+                      <div className="diag-section-head">
+                        <div>
+                          <h4>Workspace Runtime Breakdown</h4>
+                          <p className="diag-section-sub">Top languages across {rooms.length} workspaces</p>
+                        </div>
+                        <FileCode2 size={16} style={{ color: "var(--accent-strong)" }} />
+                      </div>
+                      {topLanguages.length === 0 ? (
+                        <div className="diag-empty-mini">No workspace language telemetry yet.</div>
+                      ) : (
+                        <div className="diag-progress-list">
+                          {topLanguages.map((item, idx) => {
+                            const barColor = ["purple", "blue", "green", "amber", "rose"][idx % 5];
+                            return (
+                              <div key={item.lang} className="diag-progress-item">
+                                <div className="diag-progress-meta">
+                                  <span className="diag-lang-name">{item.lang}</span>
+                                  <strong>{item.count} rooms ({item.pct}%)</strong>
+                                </div>
+                                <div className="diag-progress-track">
+                                  <div className={`diag-progress-fill ${barColor}`} style={{ width: `${item.pct}%` }} />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* INSTAGRAM-STYLE SOCIAL & FEED MANAGEMENT OVERVIEW */}
+                  <div className="diag-feed-ops-section">
+                    <div className="diag-section-head" style={{ marginBottom: "14px" }}>
+                      <div>
+                        <h4 style={{ fontSize: "1.02rem" }}>Social & Feed Management Overview</h4>
+                        <p className="diag-section-sub">
+                          Instagram-style creator activity, stories reach, and content moderation health
+                        </p>
+                      </div>
+                      <div className="diag-highlight-actions">
+                        <button
+                          type="button"
+                          className="diag-highlight-pill"
+                          onClick={() => { setFeedSubTab("posts"); setActiveTab("feed"); }}
+                        >
+                          <FileText size={13} />
+                          <span>Manage Posts</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="diag-highlight-pill"
+                          onClick={() => { setFeedSubTab("stories"); setActiveTab("feed"); }}
+                        >
+                          <Sparkles size={13} />
+                          <span>Manage Stories</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`diag-highlight-pill ${flaggedFeedPosts > 0 ? "warn" : ""}`}
+                          onClick={() => setActiveTab("reports")}
+                        >
+                          <AlertTriangle size={13} />
+                          <span>Moderation Queue</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="diag-stats-grid">
+                      <div className="diag-card glass-panel clickable" onClick={() => { setFeedSubTab("posts"); setActiveTab("feed"); }}>
+                        <div className="diag-card-left">
+                          <div className="card-top">
+                            <FileText size={18} className="diag-icon blue" />
+                            <span className="card-label">Feed Posts</span>
+                          </div>
+                          <div className="card-val">{totalFeedPosts}</div>
+                          <div className="card-footer-info">
+                            <span className="subtext">{featuredFeedPosts} featured · {pinnedFeedPosts} pinned</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="diag-card glass-panel clickable" onClick={() => { setFeedSubTab("stories"); setActiveTab("feed"); }}>
+                        <div className="diag-card-left">
+                          <div className="card-top">
+                            <Sparkles size={18} className="diag-icon purple" />
+                            <span className="card-label">Active Stories (24h)</span>
+                          </div>
+                          <div className="card-val">{totalFeedStories}</div>
+                          <div className="card-footer-info">
+                            <span className="subtext">{Math.max(0, totalFeedStories - hiddenFeedStories)} visible · {hiddenFeedStories} hidden</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="diag-card glass-panel clickable" onClick={() => setActiveTab("reports")}>
+                        <div className="diag-card-left">
+                          <div className="card-top">
+                            <AlertTriangle size={18} className="diag-icon yellow" />
+                            <span className="card-label">Flagged & Reported</span>
+                          </div>
+                          <div className="card-val">{flaggedFeedPosts}</div>
+                          <div className="card-footer-info">
+                            <span className="subtext">{pendingReportsCount} pending user reports</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="diag-card glass-panel clickable" onClick={() => { setFeedSubTab("posts"); setActiveTab("feed"); }}>
+                        <div className="diag-card-left">
+                          <div className="card-top">
+                            <EyeOff size={18} className="diag-icon red" />
+                            <span className="card-label">Hidden Content</span>
+                          </div>
+                          <div className="card-val">{hiddenFeedPosts + hiddenFeedStories}</div>
+                          <div className="card-footer-info">
+                            <span className="subtext">{hiddenFeedPosts} posts · {hiddenFeedStories} stories</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="diag-analytics-suite" style={{ marginTop: 0 }}>
+                      <div className="diag-lang-card glass-panel">
+                        <div className="diag-section-head">
+                          <div>
+                            <h4>Top Feed Creators</h4>
+                            <p className="diag-section-sub">Most active developers posting to Network Feed</p>
+                          </div>
+                          <button
+                            type="button"
+                            className="diag-highlight-pill"
+                            onClick={() => { setFeedSubTab("posts"); setActiveTab("feed"); }}
+                          >
+                            <span>View All</span>
+                          </button>
+                        </div>
+                        {topFeedCreators.length === 0 ? (
+                          <div className="diag-empty-mini">No feed creators loaded yet.</div>
+                        ) : (
+                          <div className="diag-creators-list">
+                            {topFeedCreators.map((creator) => (
+                              <div
+                                key={creator.id || creator.username}
+                                className="diag-creator-row"
+                                onClick={() => { setFeedSubTab("posts"); setActiveTab("feed"); }}
+                              >
+                                <div className="diag-creator-left">
+                                  {creator.avatar ? (
+                                    <img src={creator.avatar} alt={creator.username} className="diag-creator-avatar" />
+                                  ) : (
+                                    <div className="diag-creator-avatar-fallback">
+                                      {String(creator.username).substring(0, 2).toUpperCase()}
+                                    </div>
+                                  )}
+                                  <div className="diag-creator-meta">
+                                    <span className="diag-creator-name">@{creator.username}</span>
+                                    <span className="diag-creator-sub">
+                                      {creator.postsCount} posts · {creator.storiesCount} stories
+                                    </span>
+                                  </div>
+                                </div>
+                                <span className="diag-creator-eng">
+                                  {creator.engagement} eng.
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="diag-progress-card glass-panel">
+                        <div className="diag-section-head">
+                          <div>
+                            <h4>Feed Safety & Moderation Health</h4>
+                            <p className="diag-section-sub">Live content visibility and safety metrics</p>
+                          </div>
+                          <Shield size={16} style={{ color: "var(--chart-green-color)" }} />
+                        </div>
+                        <div className="diag-progress-list">
+                          <div className="diag-progress-item">
+                            <div className="diag-progress-meta">
+                              <span>Active Visible Posts</span>
+                              <strong>{Math.max(0, totalFeedPosts - hiddenFeedPosts)} / {totalFeedPosts} ({activePostsPct}%)</strong>
+                            </div>
+                            <div className="diag-progress-track">
+                              <div className="diag-progress-fill green" style={{ width: `${activePostsPct}%` }} />
+                            </div>
+                          </div>
+
+                          <div className="diag-progress-item">
+                            <div className="diag-progress-meta">
+                              <span>Active 24h Stories</span>
+                              <strong>{Math.max(0, totalFeedStories - hiddenFeedStories)} / {totalFeedStories} ({activeStoriesPct}%)</strong>
+                            </div>
+                            <div className="diag-progress-track">
+                              <div className="diag-progress-fill purple" style={{ width: `${activeStoriesPct}%` }} />
+                            </div>
+                          </div>
+
+                          <div className="diag-progress-item">
+                            <div className="diag-progress-meta">
+                              <span>Featured & Pinned Reach</span>
+                              <strong>{featuredFeedPosts + pinnedFeedPosts} posts ({featuredSharePct}%)</strong>
+                            </div>
+                            <div className="diag-progress-track">
+                              <div className="diag-progress-fill blue" style={{ width: `${featuredSharePct}%` }} />
+                            </div>
+                          </div>
+
+                          <div className="diag-progress-item">
+                            <div className="diag-progress-meta">
+                              <span>Clean Content Safety Score</span>
+                              <strong>{cleanFeedPct}%</strong>
+                            </div>
+                            <div className="diag-progress-track">
+                              <div className="diag-progress-fill amber" style={{ width: `${cleanFeedPct}%` }} />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
                   {/* LIVE PRESENCE & TRACKING PANEL */}
-                  <div className="live-presence-card glass-panel" style={{ marginTop: "24px", marginBottom: "24px" }}>
+                  <div className="live-presence-card glass-panel" style={{ marginTop: "20px", marginBottom: "20px" }}>
                     <div className="console-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid var(--admin-border)", paddingBottom: "12px", marginBottom: "16px" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                         <span className="online-pulse-live" style={{ display: "inline-block", width: "10px", height: "10px", borderRadius: "50%", background: "#10b981", boxShadow: "0 0 8px #10b981" }}></span>
@@ -3221,7 +4823,6 @@ const AdminDashboard = () => {
                       ) : (
                         <div className="live-presence-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "16px" }}>
                           {stats.onlineUsersList.map((onlineUser) => {
-                            // Calculate online duration
                             let activeSince = "Just now";
                             if (onlineUser.lastSeene) {
                               const diffMs = Date.now() - new Date(onlineUser.lastSeene);
@@ -3236,12 +4837,18 @@ const AdminDashboard = () => {
                               }
                             }
                             return (
-                              <div key={onlineUser.id} className="live-user-session-card glass-panel" style={{ display: "flex", gap: "12px", padding: "12px", background: "rgba(255,255,255,0.01)", border: "1px solid var(--admin-border-subtle)", borderRadius: "10px", transition: "transform 0.2s ease, border-color 0.2s ease" }}>
+                              <div
+                                key={onlineUser.id}
+                                onClick={() => handleViewUserLogs(onlineUser)}
+                                title="Click to inspect session logs & profile"
+                                className="live-user-session-card glass-panel"
+                                style={{ display: "flex", gap: "12px", padding: "12px", background: "rgba(255,255,255,0.02)", border: "1px solid var(--admin-border-subtle)", borderRadius: "10px", cursor: "pointer", transition: "transform 0.2s ease, border-color 0.2s ease" }}
+                              >
                                 <div className="user-avatar-wrapper" style={{ width: "40px", height: "40px", position: "relative" }}>
                                   {onlineUser.avatar ? (
                                     <img src={onlineUser.avatar} alt={onlineUser.username} className="avatar-img" style={{ width: "100%", height: "100%", borderRadius: "50%", objectFit: "cover" }} />
                                   ) : (
-                                    <div className="avatar-placeholder" style={{ width: "100%", height: "100%", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--admin-btn-active-bg)", color: "var(--accent)", fontWeight: "700" }}>{onlineUser.username.substring(0, 2).toUpperCase()}</div>
+                                    <div className="avatar-placeholder" style={{ width: "100%", height: "100%", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--admin-btn-active-bg)", color: "var(--accent)", fontWeight: "700" }}>{(onlineUser?.username || onlineUser?.email || "U").substring(0, 2).toUpperCase()}</div>
                                   )}
                                   <span style={{ position: "absolute", bottom: "0", right: "0", width: "10px", height: "10px", borderRadius: "50%", background: "#10b981", border: "2px solid var(--admin-panel-bg)" }}></span>
                                 </div>
@@ -3270,15 +4877,31 @@ const AdminDashboard = () => {
                         <span className="dot green"></span>
                       </div>
                       <span className="console-title">platform-logs-stream.sh</span>
+                      <div className="console-filter-pills">
+                        {["ALL", "INFO", "WARN", "ERROR"].map((lvl) => (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() => setLogLevelFilter(lvl)}
+                            className={`console-filter-pill ${logLevelFilter === lvl ? "active" : ""}`}
+                          >
+                            {lvl}
+                          </button>
+                        ))}
+                      </div>
                       <button onClick={() => setTerminalLogs([])} className="btn-console-clear">
                         Clear Logs
                       </button>
                     </div>
                     <div className="console-body" ref={consoleBodyRef}>
-                      {terminalLogs.length === 0 ? (
-                        <div className="console-empty">Logs buffer empty. Stream awaiting platform activities...</div>
+                      {filteredTerminalLogs.length === 0 ? (
+                        <div className="console-empty">
+                          {terminalLogs.length === 0
+                            ? "Logs buffer empty. Stream awaiting platform activities..."
+                            : `No ${logLevelFilter} events in current log buffer.`}
+                        </div>
                       ) : (
-                        terminalLogs.map((log) => (
+                        filteredTerminalLogs.map((log) => (
                           <div key={log.id} className="console-log-row">
                             <span className="log-time">[{log.time}]</span>
                             <span className={`log-type ${log.type.toLowerCase()}`}>[{log.type}]</span>
@@ -3291,12 +4914,66 @@ const AdminDashboard = () => {
                 </>
               )}
             </div>
-          )}
+            );
+          })()}
 
           {/* TAB 2: DEVELOPERS ACCOUNTS */}
           {activeTab === "users" && (() => {
-            const adminUsers = admins;
-            const regularUsers = users;
+            const adminUsers = admins || [];
+            const regularUsers = users || [];
+            const allLoadedUsers = [...adminUsers, ...regularUsers];
+            const onlineLoadedCount = allLoadedUsers.filter(u => u.isOnline).length;
+            const bannedLoadedCount = allLoadedUsers.filter(u => u.isSuspended).length;
+
+            const applyUserFilterAndSort = (list) => {
+              const filtered = list.filter((u) => {
+                if (userRoleFilter === "online") return !!u.isOnline;
+                if (userRoleFilter === "banned") return !!u.isSuspended;
+                if (userRoleFilter === "admins") return u.role === "admin";
+                return true;
+              });
+              return [...filtered].sort((a, b) => {
+                if (userSortBy === "runs") return (b.executionsCount || 0) - (a.executionsCount || 0);
+                if (userSortBy === "name") {
+                  return String(a.username || a.email || "").localeCompare(String(b.username || b.email || ""));
+                }
+                return new Date(b.createdAt || 0) - new Date(a.createdAt || 0);
+              });
+            };
+
+            const filteredAdmins = applyUserFilterAndSort(adminUsers);
+            const filteredRegulars = userRoleFilter === "admins" ? [] : applyUserFilterAndSort(regularUsers);
+
+            const handleExportUsersCsv = () => {
+              const exportList = [...filteredAdmins, ...filteredRegulars];
+              if (exportList.length === 0) {
+                addToast?.("No developer accounts to export for the current filter.", "info");
+                return;
+              }
+              const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+              const headers = ["Username", "Email", "Role", "Rank", "Online", "Suspended", "Compiler Runs", "Registered"];
+              const rows = exportList.map((u) => [
+                u.username || "Pending User",
+                u.email || "",
+                u.role || "user",
+                u.title || "Developer",
+                u.isOnline ? "Online" : "Offline",
+                u.isSuspended ? "Banned" : "Active",
+                u.executionsCount || 0,
+                u.createdAt ? new Date(u.createdAt).toISOString().split("T")[0] : ""
+              ].map(esc).join(","));
+              const csv = [headers.map(esc).join(","), ...rows].join("\n");
+              const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.setAttribute("download", `codeexpo-developers-p${userPage}.csv`);
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              URL.revokeObjectURL(url);
+              addToast?.(`Exported ${exportList.length} developer account(s) to CSV.`, "success");
+            };
 
             const renderUserTable = (userList, emptyMessage) => (
               <div className="table-wrapper-responsive">
@@ -3330,11 +5007,11 @@ const AdminDashboard = () => {
                                 {u.avatar ? (
                                   <img src={u.avatar} alt={u.username} className="avatar-img" />
                                 ) : (
-                                  <div className="avatar-placeholder">{u.username.substring(0, 2).toUpperCase()}</div>
+                                  <div className="avatar-placeholder">{(u.username || u.email || "U").substring(0, 2).toUpperCase()}</div>
                                 )}
                               </div>
                               <span className="username-text">
-                                {u.username} {isSelf && <span className="self-tag">(You)</span>}
+                                {u.username || u.email || "Pending User"} {isSelf && <span className="self-tag">(You)</span>}
                               </span>
                             </td>
                             <td>
@@ -3346,7 +5023,7 @@ const AdminDashboard = () => {
                             <td>
                               <span className={`role-badge ${u.role}`}>
                                 {u.role === "admin" ? <Shield size={10} /> : <UserIcon size={10} />}
-                                {u.role.toUpperCase()}
+                                {(u.role || "user").toUpperCase()}
                               </span>
                               {u.isSuspended && <span className="role-badge suspended">BANNED</span>}
                             </td>
@@ -3379,6 +5056,15 @@ const AdminDashboard = () => {
                               </div>
                             </td>
                             <td className="actions-cell">
+                              <button
+                                type="button"
+                                onClick={() => handleViewUserLogs(u)}
+                                className="btn-action-inspect"
+                                title="Inspect Profile, Posts & Session Logs"
+                              >
+                                <Eye size={12} />
+                                <span>Inspect</span>
+                              </button>
                               {u.email !== "adminsachin@gmail.com" && (
                                 <button
                                   onClick={() => handleRoleToggle(u.id, u.role, u.username)}
@@ -3436,11 +5122,69 @@ const AdminDashboard = () => {
 
             return (
               <div className="tab-pane-developers-layout animate-fade-in">
-                <div className="table-search-row glass-panel" style={{ marginBottom: "20px" }}>
-                  <div className="search-input-wrapper">
+                {/* Summary KPI Strip */}
+                <div className="users-summary-grid">
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${userRoleFilter === "all" ? "is-active" : ""}`}
+                    onClick={() => setUserRoleFilter("all")}
+                  >
+                    <div className="users-kpi-top">
+                      <Users size={15} className="diag-icon purple" />
+                      <span>Total Developers</span>
+                    </div>
+                    <strong className="users-kpi-val">{userPagination.totalUsers || allLoadedUsers.length}</strong>
+                    <span className="users-kpi-sub">Page {userPage} of {userPagination.totalPages || 1}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${userRoleFilter === "admins" ? "is-active" : ""}`}
+                    onClick={() => setUserRoleFilter(prev => prev === "admins" ? "all" : "admins")}
+                  >
+                    <div className="users-kpi-top">
+                      <Shield size={15} className="diag-icon blue" />
+                      <span>System Admins</span>
+                    </div>
+                    <strong className="users-kpi-val">{adminUsers.length}</strong>
+                    <span className="users-kpi-sub">Privileged operators</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${userRoleFilter === "online" ? "is-active" : ""}`}
+                    onClick={() => setUserRoleFilter(prev => prev === "online" ? "all" : "online")}
+                  >
+                    <div className="users-kpi-top">
+                      <Activity size={15} className="diag-icon green" />
+                      <span>Online Now</span>
+                    </div>
+                    <strong className="users-kpi-val">{onlineLoadedCount}</strong>
+                    <span className="users-kpi-sub">Active on this page</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${userRoleFilter === "banned" ? "is-active" : ""}`}
+                    onClick={() => setUserRoleFilter(prev => prev === "banned" ? "all" : "banned")}
+                  >
+                    <div className="users-kpi-top">
+                      <VolumeX size={15} className="diag-icon red" />
+                      <span>Banned Accounts</span>
+                    </div>
+                    <strong className="users-kpi-val">{bannedLoadedCount}</strong>
+                    <span className="users-kpi-sub">Suspended access</span>
+                  </button>
+                </div>
+
+                {/* Search, Filter & Export Toolbar */}
+                <div className="users-toolbar-card glass-panel">
+                  <div className="users-toolbar-search">
                     <Search size={14} className="search-icon" />
                     <input
-                      type="text"
+                      type="search"
+                      name="admin-users-search"
+                      autoComplete="off"
                       placeholder="Search developers by name or email..."
                       value={userSearch}
                       onChange={(e) => {
@@ -3449,27 +5193,92 @@ const AdminDashboard = () => {
                       }}
                       className="table-search-input"
                     />
+                    {userSearch && (
+                      <button
+                        type="button"
+                        className="users-search-clear-btn"
+                        onClick={() => {
+                          setUserSearch("");
+                          setUserPage(1);
+                        }}
+                        title="Clear search"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                    {loadingUsers && <Loader className="spinner table-inline-loader" size={14} />}
                   </div>
-                  {loadingUsers && <Loader className="spinner table-inline-loader" size={14} />}
+
+                  <div className="users-toolbar-controls">
+                    <div className="users-filter-pills">
+                      {[
+                        { id: "all", label: "All" },
+                        { id: "online", label: "Online" },
+                        { id: "banned", label: "Banned" },
+                        { id: "admins", label: "Admins" }
+                      ].map(f => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setUserRoleFilter(f.id)}
+                          className={`users-filter-pill ${userRoleFilter === f.id ? "active" : ""}`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <select
+                      value={userSortBy}
+                      onChange={(e) => setUserSortBy(e.target.value)}
+                      className="users-sort-select"
+                      aria-label="Sort developers"
+                    >
+                      <option value="newest">Sort: Newest</option>
+                      <option value="runs">Sort: Most Runs</option>
+                      <option value="name">Sort: Name A–Z</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={handleExportUsersCsv}
+                      className="users-tool-btn"
+                      title="Export visible accounts to CSV"
+                    >
+                      <Download size={13} />
+                      <span>Export CSV</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={fetchUsers}
+                      className="users-tool-btn"
+                      title="Refresh developer list"
+                    >
+                      <RefreshCw size={13} />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Box 1: Administrators */}
-                <div className="developer-box-section glass-panel" style={{ marginBottom: "24px" }}>
+                <div className="developer-box-section glass-panel" style={{ marginBottom: "20px" }}>
                   <div className="section-box-header">
                     <Shield size={18} className="purple-accent-glow" />
-                    <h4>System Administrators ({adminUsers.length})</h4>
+                    <h4>System Administrators ({filteredAdmins.length})</h4>
                   </div>
-                  {renderUserTable(adminUsers, "No administrators found on this page.")}
+                  {renderUserTable(filteredAdmins, "No administrators match your current filter.")}
                 </div>
 
                 {/* Box 2: Regular Developers */}
-                <div className="developer-box-section glass-panel">
-                  <div className="section-box-header">
-                    <UserIcon size={18} className="blue-accent-glow" />
-                    <h4>Registered Developers ({regularUsers.length})</h4>
+                {userRoleFilter !== "admins" && (
+                  <div className="developer-box-section glass-panel">
+                    <div className="section-box-header">
+                      <UserIcon size={18} className="blue-accent-glow" />
+                      <h4>Registered Developers ({filteredRegulars.length})</h4>
+                    </div>
+                    {renderUserTable(filteredRegulars, "No regular developers match your current filter.")}
                   </div>
-                  {renderUserTable(regularUsers, "No regular developers found on this page.")}
-                </div>
+                )}
 
                 {/* PAGINATION */}
                 {userPagination.totalPages > 1 && (
@@ -3500,336 +5309,809 @@ const AdminDashboard = () => {
           })()}
 
           {/* TAB: LOGIN/LOGOUT LOGS */}
-          {activeTab === "loginLogs" && (
-            <div className="tab-pane-table glass-panel animate-fade-in">
-              <div className="table-search-row">
-                <div className="search-input-wrapper">
-                  <Search size={14} className="search-icon" />
-                  <input
-                    type="text"
-                    placeholder="Search logs by developer name or email..."
-                    value={loginLogSearch}
-                    onChange={(e) => {
-                      setLoginLogSearch(e.target.value);
-                      setLoginLogPage(1);
-                    }}
-                    className="table-search-input"
-                  />
-                </div>
-                {loadingLoginLogs && <Loader className="spinner table-inline-loader" size={14} />}
-              </div>
+          {activeTab === "loginLogs" && (() => {
+            const totalAccountsLogged = loginLogPagination.totalLogs || loginLogs.length;
+            const totalPageSessions = loginLogs.reduce((acc, dev) => acc + (dev.loginHistory?.length || 0), 0);
+            const activeLiveSessions = loginLogs.reduce(
+              (acc, dev) => acc + (dev.loginHistory || []).filter((l) => !l.logoutTime).length,
+              0
+            );
+            const uniqueIpsOnPage = new Set(
+              loginLogs.flatMap((dev) => (dev.loginHistory || []).map((l) => l.ipAddress).filter(Boolean))
+            ).size;
 
-              <div className="table-wrapper-responsive">
-                <table className="admin-data-table">
-                  <thead>
-                    <tr>
-                      <th>Developer</th>
-                      <th>Email</th>
-                      <th>Designation</th>
-                      <th>Total Sessions</th>
-                      <th style={{ textAlign: "right", paddingRight: "24px" }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {loginLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan="5" className="empty-table-row">
-                          {loadingLoginLogs ? "Loading session history..." : "No authentication logs found."}
-                        </td>
-                      </tr>
-                    ) : (
-                      loginLogs.map((developer) => {
-                        const isExpanded = !!expandedUserLogs[developer.id];
-                        return (
-                          <Fragment key={developer.id}>
-                            <tr
-                              className={`developer-log-row ${isExpanded ? 'row-expanded' : ''}`}
-                              onClick={() => {
-                                setExpandedUserLogs(prev => ({
-                                  ...prev,
-                                  [developer.id]: !prev[developer.id]
-                                }));
-                              }}
-                            >
-                              <td className="user-details-cell">
-                                <div className="user-avatar-wrapper">
-                                  {developer.avatar ? (
-                                    <img src={developer.avatar} alt={developer.username} className="avatar-img" />
-                                  ) : (
-                                    <div className="avatar-placeholder">{developer.username.substring(0, 2).toUpperCase()}</div>
-                                  )}
-                                </div>
-                                <span className="username-text">{developer.username}</span>
-                                {developer.isOnline && (
-                                  <span className="online-badge-dot" />
-                                )}
-                              </td>
-                              <td>
-                                <div className="email-flex">
-                                  <Mail size={12} className="muted-icon" />
-                                  <span>{developer.email}</span>
-                                </div>
-                              </td>
-                              <td className="developer-designation-cell">
-                                {developer.title || "Developer"}
-                              </td>
-                              <td>
-                                <span className="session-count-badge">
-                                  {developer.loginHistory?.length || 0} Sessions
-                                </span>
-                              </td>
-                              <td className="expand-action-cell">
-                                <button
-                                  className="btn-expand-logs"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setExpandedUserLogs(prev => ({
+            const filteredLoginLogs = loginLogs.filter((dev) => {
+              if (loginLogFilter === "active") {
+                return (dev.loginHistory || []).some((l) => !l.logoutTime);
+              }
+              if (loginLogFilter === "online") {
+                return !!dev.isOnline;
+              }
+              return true;
+            });
+
+            const allExpanded =
+              filteredLoginLogs.length > 0 &&
+              filteredLoginLogs.every((dev) => !!expandedUserLogs[dev.id]);
+
+            const handleToggleExpandAll = () => {
+              if (allExpanded) {
+                setExpandedUserLogs({});
+              } else {
+                const next = {};
+                filteredLoginLogs.forEach((dev) => {
+                  next[dev.id] = true;
+                });
+                setExpandedUserLogs(next);
+              }
+            };
+
+            const handleExportLoginLogsCsv = () => {
+              const rows = [["Developer", "Email", "Status", "Login Time", "Logout Time", "IP Address", "User Agent"]];
+              filteredLoginLogs.forEach((dev) => {
+                const history = dev.loginHistory || [];
+                if (history.length === 0) {
+                  rows.push([dev.username || "", dev.email || "", dev.isOnline ? "Online" : "Offline", "No sessions", "", "", ""]);
+                } else {
+                  history.forEach((log) => {
+                    rows.push([
+                      dev.username || "",
+                      dev.email || "",
+                      !log.logoutTime ? "Active Session" : "Ended",
+                      new Date(log.loginTime).toISOString(),
+                      log.logoutTime ? new Date(log.logoutTime).toISOString() : "Active",
+                      log.ipAddress || "N/A",
+                      (log.userAgent || "").replace(/"/g, "'")
+                    ]);
+                  });
+                }
+              });
+              const csv = rows.map((r) => r.map((v) => `"${String(v)}"`).join(",")).join("\n");
+              const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = `codeexpo-login-history-p${loginLogPage}.csv`;
+              link.click();
+              URL.revokeObjectURL(url);
+              addToast("Login history exported to CSV", "success");
+            };
+
+            return (
+              <div className="tab-pane-login-layout animate-fade-in">
+                {/* 4-Tile Auth Telemetry KPI Strip */}
+                <div className="users-summary-grid">
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${loginLogFilter === "all" ? "is-active" : ""}`}
+                    onClick={() => setLoginLogFilter("all")}
+                  >
+                    <div className="users-kpi-top">
+                      <Users size={15} style={{ color: "var(--accent)" }} />
+                      <span>Tracked Accounts</span>
+                    </div>
+                    <div className="users-kpi-val">{totalAccountsLogged}</div>
+                    <div className="users-kpi-sub">Page {loginLogPage} of {loginLogPagination.totalPages || 1}</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${loginLogFilter === "active" ? "is-active" : ""}`}
+                    onClick={() => setLoginLogFilter((prev) => (prev === "active" ? "all" : "active"))}
+                  >
+                    <div className="users-kpi-top">
+                      <Activity size={15} style={{ color: "#10b981" }} />
+                      <span>Active Live Sessions</span>
+                    </div>
+                    <div className="users-kpi-val">{activeLiveSessions}</div>
+                    <div className="users-kpi-sub">Open auth tokens on page</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${loginLogFilter === "online" ? "is-active" : ""}`}
+                    onClick={() => setLoginLogFilter((prev) => (prev === "online" ? "all" : "online"))}
+                  >
+                    <div className="users-kpi-top">
+                      <Clock size={15} style={{ color: "#38bdf8" }} />
+                      <span>Sessions (This Page)</span>
+                    </div>
+                    <div className="users-kpi-val">{totalPageSessions}</div>
+                    <div className="users-kpi-sub">Recorded login events</div>
+                  </button>
+
+                  <div className="users-kpi-card glass-panel" style={{ cursor: "default" }}>
+                    <div className="users-kpi-top">
+                      <Globe size={15} style={{ color: "#f59e0b" }} />
+                      <span>Unique IP Endpoints</span>
+                    </div>
+                    <div className="users-kpi-val">{uniqueIpsOnPage}</div>
+                    <div className="users-kpi-sub">Distinct origins on page</div>
+                  </div>
+                </div>
+
+                {/* Enterprise Search & Action Toolbar */}
+                <div className="users-toolbar-card glass-panel">
+                  <div className="users-toolbar-search">
+                    <Search size={14} className="search-icon" />
+                    <input
+                      type="search"
+                      name="admin-login-logs-search"
+                      autoComplete="off"
+                      placeholder="Search auth logs by developer name or email..."
+                      value={loginLogSearch}
+                      onChange={(e) => {
+                        setLoginLogSearch(e.target.value);
+                        setLoginLogPage(1);
+                      }}
+                      className="table-search-input"
+                    />
+                    {loginLogSearch && (
+                      <button
+                        type="button"
+                        className="users-search-clear-btn"
+                        onClick={() => {
+                          setLoginLogSearch("");
+                          setLoginLogPage(1);
+                        }}
+                        title="Clear search"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                    {loadingLoginLogs && <Loader className="spinner table-inline-loader" size={14} />}
+                  </div>
+
+                  <div className="users-toolbar-controls">
+                    <div className="users-filter-pills">
+                      {[
+                        { id: "all", label: "All" },
+                        { id: "active", label: "Active Sessions" },
+                        { id: "online", label: "Online Users" }
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className={`users-filter-pill ${loginLogFilter === f.id ? "active" : ""}`}
+                          onClick={() => setLoginLogFilter(f.id)}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="users-tool-btn"
+                      onClick={handleToggleExpandAll}
+                      disabled={filteredLoginLogs.length === 0}
+                    >
+                      <span>{allExpanded ? "Collapse All" : "Expand All"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="users-tool-btn"
+                      onClick={handleExportLoginLogsCsv}
+                      disabled={filteredLoginLogs.length === 0}
+                    >
+                      <Download size={13} />
+                      <span>Export CSV</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="users-tool-btn"
+                      onClick={fetchLoginLogs}
+                      title="Refresh Login Logs"
+                    >
+                      <RefreshCw size={13} className={loadingLoginLogs ? "spinner" : ""} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Main Auth History Table */}
+                <div className="tab-pane-table glass-panel">
+                  <div className="table-wrapper-responsive">
+                    <table className="admin-data-table">
+                      <thead>
+                        <tr>
+                          <th>Developer</th>
+                          <th>Email</th>
+                          <th>Latest Login &amp; IP</th>
+                          <th>Sessions</th>
+                          <th style={{ textAlign: "right", paddingRight: "20px" }}>Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredLoginLogs.length === 0 ? (
+                          <tr>
+                            <td colSpan="5" className="empty-table-row">
+                              {loadingLoginLogs ? "Loading session history..." : "No authentication logs match your filter."}
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredLoginLogs.map((developer) => {
+                            const isExpanded = !!expandedUserLogs[developer.id];
+                            const history = developer.loginHistory || [];
+                            const latestLog = history[0];
+                            const activeCount = history.filter((l) => !l.logoutTime).length;
+
+                            return (
+                              <Fragment key={developer.id}>
+                                <tr
+                                  className={`developer-log-row ${isExpanded ? "row-expanded" : ""}`}
+                                  onClick={() => {
+                                    setExpandedUserLogs((prev) => ({
                                       ...prev,
                                       [developer.id]: !prev[developer.id]
                                     }));
                                   }}
                                 >
-                                  {isExpanded ? "Hide Logs" : "View Logs"}
+                                  <td className="user-details-cell">
+                                    <div className="user-avatar-wrapper">
+                                      {developer.avatar ? (
+                                        <img src={developer.avatar} alt={developer.username} className="avatar-img" />
+                                      ) : (
+                                        <div className="avatar-placeholder">{(developer?.username || developer?.email || "U").substring(0, 2).toUpperCase()}</div>
+                                      )}
+                                    </div>
+                                    <div className="login-dev-name-col">
+                                      <span className="username-text">{developer.username}</span>
+                                      <span className="login-dev-rank">{developer.title || "Developer"}</span>
+                                    </div>
+                                    {developer.isOnline && <span className="online-badge-dot" />}
+                                  </td>
+                                  <td>
+                                    <div className="email-flex">
+                                      <Mail size={12} className="muted-icon" />
+                                      <span>{developer.email}</span>
+                                    </div>
+                                  </td>
+                                  <td>
+                                    {latestLog ? (
+                                      <div className="login-latest-meta">
+                                        <span className="login-latest-time">
+                                          {new Date(latestLog.loginTime).toLocaleString()}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          className="login-ip-chip"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            navigator.clipboard?.writeText(latestLog.ipAddress || "");
+                                            addToast("IP address copied", "success");
+                                          }}
+                                          title="Copy Latest IP"
+                                        >
+                                          <Globe size={11} />
+                                          <span>{latestLog.ipAddress || "N/A"}</span>
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <span style={{ color: "var(--admin-text-muted)", fontSize: "0.75rem" }}>No recorded login</span>
+                                    )}
+                                  </td>
+                                  <td>
+                                    <div className="login-session-badges">
+                                      <span className="session-count-badge">
+                                        {history.length} Sessions
+                                      </span>
+                                      {activeCount > 0 && (
+                                        <span className="login-live-pill">
+                                          {activeCount} Live
+                                        </span>
+                                      )}
+                                    </div>
+                                  </td>
+                                  <td className="expand-action-cell">
+                                    <div className="login-row-actions">
+                                      <button
+                                        type="button"
+                                        className="btn-action btn-action-inspect"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleViewUserLogs(developer);
+                                        }}
+                                        title="Open Developer Inspector"
+                                      >
+                                        <Eye size={12} />
+                                        <span>Inspect</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="btn-expand-logs"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setExpandedUserLogs((prev) => ({
+                                            ...prev,
+                                            [developer.id]: !prev[developer.id]
+                                          }));
+                                        }}
+                                      >
+                                        {isExpanded ? "Hide Logs" : "View Logs"}
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+
+                                {isExpanded && (
+                                  <tr className="expanded-logs-subrow">
+                                    <td colSpan="5">
+                                      <div className="nested-logs-container animate-fade-in">
+                                        <div className="nested-logs-header">
+                                          <span>
+                                            Auth Timeline for <strong>@{developer.username}</strong> ({history.length} entries)
+                                          </span>
+                                          {activeCount > 0 && (
+                                            <span className="login-live-pill">{activeCount} Active Session</span>
+                                          )}
+                                        </div>
+                                        <table className="admin-data-table nested-table">
+                                          <thead>
+                                            <tr>
+                                              <th>Login Date/Time</th>
+                                              <th>Logout Date/Time</th>
+                                              <th>Duration</th>
+                                              <th>IP Address</th>
+                                              <th>Client Info</th>
+                                            </tr>
+                                          </thead>
+                                          <tbody>
+                                            {history.length === 0 ? (
+                                              <tr>
+                                                <td colSpan="5" className="empty-nested-row">No history entries found.</td>
+                                              </tr>
+                                            ) : (
+                                              history.map((log) => {
+                                                let durationStr = "Running...";
+                                                if (log.logoutTime) {
+                                                  const durationMs = new Date(log.logoutTime) - new Date(log.loginTime);
+                                                  if (durationMs > 0) {
+                                                    const secs = Math.floor(durationMs / 1000);
+                                                    const mins = Math.floor(secs / 60);
+                                                    const hours = Math.floor(mins / 60);
+
+                                                    if (hours > 0) durationStr = `${hours}h ${mins % 60}m`;
+                                                    else if (mins > 0) durationStr = `${mins}m ${secs % 60}s`;
+                                                    else durationStr = `${secs}s`;
+                                                  } else {
+                                                    durationStr = "0s";
+                                                  }
+                                                }
+
+                                                let deviceStr = "Unknown Browser";
+                                                const ua = log.userAgent;
+                                                if (ua) {
+                                                  if (ua.includes("Chrome") && !ua.includes("Edg")) deviceStr = "Google Chrome";
+                                                  else if (ua.includes("Safari") && !ua.includes("Chrome")) deviceStr = "Safari";
+                                                  else if (ua.includes("Firefox")) deviceStr = "Mozilla Firefox";
+                                                  else if (ua.includes("Edg")) deviceStr = "Microsoft Edge";
+                                                  else if (ua.includes("Postman")) deviceStr = "Postman Runtime";
+                                                  else deviceStr = ua.split(" ")[0] || "Browser Client";
+
+                                                  if (ua.includes("Windows")) deviceStr += " (Windows)";
+                                                  else if (ua.includes("Macintosh")) deviceStr += " (macOS)";
+                                                  else if (ua.includes("Linux")) deviceStr += " (Linux)";
+                                                  else if (ua.includes("Android")) deviceStr += " (Android)";
+                                                  else if (ua.includes("iPhone")) deviceStr += " (iPhone)";
+                                                }
+
+                                                return (
+                                                  <tr key={log.id}>
+                                                    <td>
+                                                      <div className="date-flex">
+                                                        <Calendar size={12} className="muted-icon" />
+                                                        <span>{new Date(log.loginTime).toLocaleString()}</span>
+                                                      </div>
+                                                    </td>
+                                                    <td>
+                                                      {log.logoutTime ? (
+                                                        <div className="date-flex">
+                                                          <Calendar size={12} className="muted-icon" />
+                                                          <span>{new Date(log.logoutTime).toLocaleString()}</span>
+                                                        </div>
+                                                      ) : (
+                                                        <span className="status-badge-dot online">
+                                                          <span className="dot"></span>
+                                                          <span className="label">Active Session</span>
+                                                        </span>
+                                                      )}
+                                                    </td>
+                                                    <td className={`monospaced-text ${!log.logoutTime ? "active-session-duration" : ""}`}>
+                                                      {durationStr}
+                                                    </td>
+                                                    <td>
+                                                      <button
+                                                        type="button"
+                                                        className="login-ip-chip"
+                                                        onClick={() => {
+                                                          navigator.clipboard?.writeText(log.ipAddress || "");
+                                                          addToast("IP address copied", "success");
+                                                        }}
+                                                        title="Copy IP Address"
+                                                      >
+                                                        <span>{log.ipAddress || "N/A"}</span>
+                                                      </button>
+                                                    </td>
+                                                    <td className="client-info-cell" title={ua}>
+                                                      {deviceStr}
+                                                    </td>
+                                                  </tr>
+                                                );
+                                              })
+                                            )}
+                                          </tbody>
+                                        </table>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )}
+                              </Fragment>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* PAGINATION */}
+                  {loginLogPagination.totalPages > 1 && (
+                    <div className="table-pagination-row" style={{ marginTop: "24px" }}>
+                      <button
+                        disabled={loginLogPage <= 1}
+                        onClick={() => setLoginLogPage((prev) => Math.max(1, prev - 1))}
+                        className="btn-page-nav"
+                      >
+                        <ChevronLeft size={14} />
+                        <span>Previous</span>
+                      </button>
+                      <span className="page-indicator">
+                        Page <strong>{loginLogPage}</strong> of <strong>{loginLogPagination.totalPages}</strong> ({loginLogPagination.totalLogs} logs)
+                      </span>
+                      <button
+                        disabled={loginLogPage >= loginLogPagination.totalPages}
+                        onClick={() => setLoginLogPage((prev) => Math.min(loginLogPagination.totalPages, prev + 1))}
+                        className="btn-page-nav"
+                      >
+                        <span>Next</span>
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* TAB 3: ROOM MODERATION */}
+          {activeTab === "rooms" && (() => {
+            const totalRoomsCount = roomPagination.totalRooms || rooms.length;
+            const publicCount = rooms.filter((r) => !r.isPrivate).length;
+            const privateCount = rooms.filter((r) => r.isPrivate).length;
+            const totalMembersPage = rooms.reduce((acc, r) => acc + (r.participantsCount || 0), 0);
+            const availableLanguages = Array.from(
+              new Set(rooms.map((r) => (r.language || "javascript").toLowerCase()))
+            ).sort();
+
+            const filteredRooms = rooms
+              .filter((r) => {
+                if (roomPrivacyFilter === "public" && r.isPrivate) return false;
+                if (roomPrivacyFilter === "private" && !r.isPrivate) return false;
+                if (
+                  roomLangFilter !== "all" &&
+                  (r.language || "javascript").toLowerCase() !== roomLangFilter
+                ) {
+                  return false;
+                }
+                return true;
+              })
+              .sort((a, b) => {
+                if (roomSortBy === "members") {
+                  return (b.participantsCount || 0) - (a.participantsCount || 0);
+                }
+                if (roomSortBy === "title") {
+                  return (a.title || "").localeCompare(b.title || "");
+                }
+                return new Date(b.lastActivity || b.createdAt) - new Date(a.lastActivity || a.createdAt);
+              });
+
+            const handleExportRoomsCsv = () => {
+              const rows = [["Title", "Room ID", "Language", "Privacy", "Creator", "Members", "Likes", "Last Activity"]];
+              filteredRooms.forEach((r) => {
+                rows.push([
+                  r.title || "",
+                  r.roomId || "",
+                  r.language || "",
+                  r.isPrivate ? "Private" : "Public",
+                  r.createdBy?.username || "Deleted User",
+                  r.participantsCount || 0,
+                  r.likesCount || 0,
+                  new Date(r.lastActivity || r.createdAt).toISOString()
+                ]);
+              });
+              const csv = rows.map((row) => row.map((v) => `"${String(row ? v : "").replace(/"/g, "'")}"`).join(",")).join("\n");
+              const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = `codeexpo-rooms-p${roomPage}.csv`;
+              link.click();
+              URL.revokeObjectURL(url);
+              addToast("Rooms list exported to CSV", "success");
+            };
+
+            return (
+              <div className="tab-pane-rooms-layout animate-fade-in">
+                {/* 4-Tile Room Telemetry KPI Strip */}
+                <div className="users-summary-grid">
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${roomPrivacyFilter === "all" ? "is-active" : ""}`}
+                    onClick={() => setRoomPrivacyFilter("all")}
+                  >
+                    <div className="users-kpi-top">
+                      <FolderCode size={15} style={{ color: "var(--accent)" }} />
+                      <span>Total Workspaces</span>
+                    </div>
+                    <div className="users-kpi-val">{totalRoomsCount}</div>
+                    <div className="users-kpi-sub">Page {roomPage} of {roomPagination.totalPages || 1}</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${roomPrivacyFilter === "public" ? "is-active" : ""}`}
+                    onClick={() => setRoomPrivacyFilter((prev) => (prev === "public" ? "all" : "public"))}
+                  >
+                    <div className="users-kpi-top">
+                      <Globe size={15} style={{ color: "#10b981" }} />
+                      <span>Public Rooms</span>
+                    </div>
+                    <div className="users-kpi-val">{publicCount}</div>
+                    <div className="users-kpi-sub">Open discovery on page</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${roomPrivacyFilter === "private" ? "is-active" : ""}`}
+                    onClick={() => setRoomPrivacyFilter((prev) => (prev === "private" ? "all" : "private"))}
+                  >
+                    <div className="users-kpi-top">
+                      <Lock size={15} style={{ color: "#f59e0b" }} />
+                      <span>Private Rooms</span>
+                    </div>
+                    <div className="users-kpi-val">{privateCount}</div>
+                    <div className="users-kpi-sub">Restricted access on page</div>
+                  </button>
+
+                  <div className="users-kpi-card glass-panel" style={{ cursor: "default" }}>
+                    <div className="users-kpi-top">
+                      <Users size={15} style={{ color: "#38bdf8" }} />
+                      <span>Active Members</span>
+                    </div>
+                    <div className="users-kpi-val">{totalMembersPage}</div>
+                    <div className="users-kpi-sub">Connected across page</div>
+                  </div>
+                </div>
+
+                {/* Enterprise Search & Control Toolbar */}
+                <div className="users-toolbar-card glass-panel">
+                  <div className="users-toolbar-search">
+                    <Search size={14} className="search-icon" />
+                    <input
+                      type="search"
+                      name="admin-rooms-search"
+                      autoComplete="off"
+                      placeholder="Search rooms by title, ID, or language environment..."
+                      value={roomSearch}
+                      onChange={(e) => {
+                        setRoomSearch(e.target.value);
+                        setRoomPage(1);
+                      }}
+                      className="table-search-input"
+                    />
+                    {roomSearch && (
+                      <button
+                        type="button"
+                        className="users-search-clear-btn"
+                        onClick={() => {
+                          setRoomSearch("");
+                          setRoomPage(1);
+                        }}
+                        title="Clear search"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                    {loadingRooms && <Loader className="spinner table-inline-loader" size={14} />}
+                  </div>
+
+                  <div className="users-toolbar-controls">
+                    <div className="users-filter-pills">
+                      {[
+                        { id: "all", label: "All" },
+                        { id: "public", label: "Public" },
+                        { id: "private", label: "Private" }
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className={`users-filter-pill ${roomPrivacyFilter === f.id ? "active" : ""}`}
+                          onClick={() => setRoomPrivacyFilter(f.id)}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <select
+                      value={roomLangFilter}
+                      onChange={(e) => setRoomLangFilter(e.target.value)}
+                      className="users-sort-select"
+                    >
+                      <option value="all">All Languages</option>
+                      {availableLanguages.map((lang) => (
+                        <option key={lang} value={lang}>
+                          {lang.toUpperCase()}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={roomSortBy}
+                      onChange={(e) => setRoomSortBy(e.target.value)}
+                      className="users-sort-select"
+                    >
+                      <option value="newest">Sort: Recent</option>
+                      <option value="members">Sort: Most Members</option>
+                      <option value="title">Sort: Title A-Z</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      className="users-tool-btn"
+                      onClick={handleExportRoomsCsv}
+                      disabled={filteredRooms.length === 0}
+                    >
+                      <Download size={13} />
+                      <span>Export CSV</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="users-tool-btn"
+                      onClick={fetchRooms}
+                      title="Refresh Rooms"
+                    >
+                      <RefreshCw size={13} className={loadingRooms ? "spinner" : ""} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Room Table */}
+                <div className="tab-pane-table glass-panel">
+                  <div className="table-wrapper-responsive">
+                    <table className="admin-data-table">
+                      <thead>
+                        <tr>
+                          <th>Room &amp; ID</th>
+                          <th>Environment</th>
+                          <th>Privacy</th>
+                          <th>Creator</th>
+                          <th>Members</th>
+                          <th>Last Activity</th>
+                          <th className="actions-header">Moderate</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredRooms.length === 0 ? (
+                          <tr>
+                            <td colSpan="7" className="empty-table-row">
+                              {loadingRooms ? "Loading rooms..." : "No collaboration rooms match your filters."}
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredRooms.map((r) => (
+                            <tr key={r.id}>
+                              <td className="room-title-cell">
+                                <div className="room-title-row">
+                                  <span className="room-title-text">{r.title}</span>
+                                  <button
+                                    type="button"
+                                    className="login-ip-chip"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(r.roomId || "");
+                                      addToast("Room ID copied", "success");
+                                    }}
+                                    title="Copy Room ID"
+                                  >
+                                    #{r.roomId}
+                                  </button>
+                                </div>
+                                {r.description && (
+                                  <span className="room-desc-subtext" title={r.description}>
+                                    {r.description}
+                                  </span>
+                                )}
+                              </td>
+                              <td>
+                                <span className={`lang-pill ${(r.language || "javascript").toLowerCase()}`}>
+                                  {(r.language || "javascript").toUpperCase()}
+                                </span>
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  className={`privacy-badge room-privacy-toggle ${r.isPrivate ? "private" : "public"}`}
+                                  onClick={() => handleQuickToggleRoomPrivacy(r)}
+                                  title="Click to toggle Public / Private"
+                                >
+                                  {r.isPrivate ? <Lock size={11} /> : <Globe size={11} />}
+                                  <span>{r.isPrivate ? "Private" : "Public"}</span>
+                                </button>
+                              </td>
+                              <td>
+                                <span className="creator-name">{r.createdBy?.username || "Deleted User"}</span>
+                              </td>
+                              <td className="monospaced-text">
+                                {r.participantsCount || 0} connected
+                              </td>
+                              <td>{new Date(r.lastActivity || r.createdAt).toLocaleString()}</td>
+                              <td className="actions-cell">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRoomEditor(r)}
+                                  className="btn-action btn-action-inspect"
+                                  title="Inspect members & edit room settings"
+                                >
+                                  <Edit size={12} />
+                                  <span>Manage</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRoomClick(r.id, r.title)}
+                                  className="btn-action-delete"
+                                  title="Teardown collaboration room resources"
+                                >
+                                  <Trash2 size={13} />
+                                  <span>Teardown</span>
                                 </button>
                               </td>
                             </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
 
-                            {isExpanded && (
-                              <tr className="expanded-logs-subrow">
-                                <td colSpan="5">
-                                  <div className="nested-logs-container animate-fade-in">
-                                    <table className="admin-data-table nested-table">
-                                      <thead>
-                                        <tr>
-                                          <th>Login Date/Time</th>
-                                          <th>Logout Date/Time</th>
-                                          <th>Duration</th>
-                                          <th>IP Address</th>
-                                          <th>Client Info</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody>
-                                        {(!developer.loginHistory || developer.loginHistory.length === 0) ? (
-                                          <tr>
-                                            <td colSpan="5" className="empty-nested-row">No history entries found.</td>
-                                          </tr>
-                                        ) : (
-                                          developer.loginHistory.map((log) => {
-                                            // Calculate duration
-                                            let durationStr = "Running...";
-                                            if (log.logoutTime) {
-                                              const durationMs = new Date(log.logoutTime) - new Date(log.loginTime);
-                                              if (durationMs > 0) {
-                                                const secs = Math.floor(durationMs / 1000);
-                                                const mins = Math.floor(secs / 60);
-                                                const hours = Math.floor(mins / 60);
-
-                                                if (hours > 0) {
-                                                  durationStr = `${hours}h ${mins % 60}m`;
-                                                } else if (mins > 0) {
-                                                  durationStr = `${mins}m ${secs % 60}s`;
-                                                } else {
-                                                  durationStr = `${secs}s`;
-                                                }
-                                              } else {
-                                                durationStr = "0s";
-                                              }
-                                            }
-
-                                            // Parse simple user agent description
-                                            let deviceStr = "Unknown Browser";
-                                            const ua = log.userAgent;
-                                            if (ua) {
-                                              if (ua.includes("Chrome") && !ua.includes("Edg")) deviceStr = "Google Chrome";
-                                              else if (ua.includes("Safari") && !ua.includes("Chrome")) deviceStr = "Safari";
-                                              else if (ua.includes("Firefox")) deviceStr = "Mozilla Firefox";
-                                              else if (ua.includes("Edg")) deviceStr = "Microsoft Edge";
-                                              else if (ua.includes("Postman")) deviceStr = "Postman Runtime";
-                                              else deviceStr = ua.split(" ")[0] || "Browser Client";
-
-                                              if (ua.includes("Windows")) deviceStr += " (Windows)";
-                                              else if (ua.includes("Macintosh")) deviceStr += " (macOS)";
-                                              else if (ua.includes("Linux")) deviceStr += " (Linux)";
-                                              else if (ua.includes("Android")) deviceStr += " (Android)";
-                                              else if (ua.includes("iPhone")) deviceStr += " (iPhone)";
-                                            }
-
-                                            return (
-                                              <tr key={log.id}>
-                                                <td>
-                                                  <div className="date-flex">
-                                                    <Calendar size={12} className="muted-icon" />
-                                                    <span>{new Date(log.loginTime).toLocaleString()}</span>
-                                                  </div>
-                                                </td>
-                                                <td>
-                                                  {log.logoutTime ? (
-                                                    <div className="date-flex">
-                                                      <Calendar size={12} className="muted-icon" />
-                                                      <span>{new Date(log.logoutTime).toLocaleString()}</span>
-                                                    </div>
-                                                  ) : (
-                                                    <span className="status-badge-dot online">
-                                                      <span className="dot"></span>
-                                                      <span className="label">Active Session</span>
-                                                    </span>
-                                                  )}
-                                                </td>
-                                                <td className={`monospaced-text ${!log.logoutTime ? "active-session-duration" : ""}`}>
-                                                  {durationStr}
-                                                </td>
-                                                <td className="monospaced-text">{log.ipAddress || "N/A"}</td>
-                                                <td className="client-info-cell" title={ua}>
-                                                  {deviceStr}
-                                                </td>
-                                              </tr>
-                                            );
-                                          })
-                                        )}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                          </Fragment>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* PAGINATION */}
-              {loginLogPagination.totalPages > 1 && (
-                <div className="table-pagination-row" style={{ marginTop: "24px" }}>
-                  <button
-                    disabled={loginLogPage <= 1}
-                    onClick={() => setLoginLogPage((prev) => Math.max(1, prev - 1))}
-                    className="btn-page-nav"
-                  >
-                    <ChevronLeft size={14} />
-                    <span>Previous</span>
-                  </button>
-                  <span className="page-indicator">
-                    Page <strong>{loginLogPage}</strong> of <strong>{loginLogPagination.totalPages}</strong> ({loginLogPagination.totalLogs} logs)
-                  </span>
-                  <button
-                    disabled={loginLogPage >= loginLogPagination.totalPages}
-                    onClick={() => setLoginLogPage((prev) => Math.min(loginLogPagination.totalPages, prev + 1))}
-                    className="btn-page-nav"
-                  >
-                    <span>Next</span>
-                    <ChevronRight size={14} />
-                  </button>
+                  {/* PAGINATION */}
+                  {roomPagination.totalPages > 1 && (
+                    <div className="table-pagination-row">
+                      <button
+                        disabled={roomPage <= 1}
+                        onClick={() => setRoomPage((prev) => Math.max(1, prev - 1))}
+                        className="btn-page-nav"
+                      >
+                        <ChevronLeft size={14} />
+                        <span>Previous</span>
+                      </button>
+                      <span className="page-indicator">
+                        Page <strong>{roomPage}</strong> of <strong>{roomPagination.totalPages}</strong> ({roomPagination.totalRooms} rooms)
+                      </span>
+                      <button
+                        disabled={roomPage >= roomPagination.totalPages}
+                        onClick={() => setRoomPage((prev) => Math.min(roomPagination.totalPages, prev + 1))}
+                        className="btn-page-nav"
+                      >
+                        <span>Next</span>
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB 3: ROOM MODERATION */}
-          {activeTab === "rooms" && (
-            <div className="tab-pane-table glass-panel animate-fade-in">
-              <div className="table-search-row">
-                <div className="search-input-wrapper">
-                  <Search size={14} className="search-icon" />
-                  <input
-                    type="text"
-                    placeholder="Search rooms by title, ID, or language environment..."
-                    value={roomSearch}
-                    onChange={(e) => {
-                      setRoomSearch(e.target.value);
-                      setRoomPage(1);
-                    }}
-                    className="table-search-input"
-                  />
-                </div>
-                {loadingRooms && <Loader className="spinner table-inline-loader" size={14} />}
               </div>
-
-              <div className="table-wrapper-responsive">
-                <table className="admin-data-table">
-                  <thead>
-                    <tr>
-                      <th>Room Title / ID</th>
-                      <th>Environment</th>
-                      <th>Privacy</th>
-                      <th>Creator</th>
-                      <th>Active Members</th>
-                      <th>Last Updated</th>
-                      <th className="actions-header">Moderate</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rooms.length === 0 ? (
-                      <tr>
-                        <td colSpan="7" className="empty-table-row">
-                          {loadingRooms ? "Loading rooms..." : "No collaboration rooms found."}
-                        </td>
-                      </tr>
-                    ) : (
-                      rooms.map((r) => (
-                        <tr key={r.id}>
-                          <td className="room-title-cell">
-                            <span className="room-title-text">{r.title}</span>
-                            <span className="room-id-subtext">{r.roomId}</span>
-                          </td>
-                          <td>
-                            <span className={`lang-pill ${r.language.toLowerCase()}`}>{r.language.toUpperCase()}</span>
-                          </td>
-                          <td>
-                            <span className={`privacy-badge ${r.isPrivate ? "private" : "public"}`}>
-                              {r.isPrivate ? "Private" : "Public"}
-                            </span>
-                          </td>
-                          <td>
-                            <span className="creator-name">{r.createdBy?.username || "Deleted User"}</span>
-                          </td>
-                          <td className="monospaced-text">{r.participantsCount} connected</td>
-                          <td>{new Date(r.lastActivity || r.createdAt).toLocaleString()}</td>
-                          <td className="actions-cell">
-                            <button
-                              onClick={() => handleDeleteRoomClick(r.id, r.title)}
-                              className="btn-action-delete"
-                              title="Teardown collaboration room resources"
-                            >
-                              <Trash2 size={13} />
-                              <span>Teardown</span>
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* PAGINATION */}
-              {roomPagination.totalPages > 1 && (
-                <div className="table-pagination-row">
-                  <button
-                    disabled={roomPage <= 1}
-                    onClick={() => setRoomPage((prev) => Math.max(1, prev - 1))}
-                    className="btn-page-nav"
-                  >
-                    <ChevronLeft size={14} />
-                    <span>Previous</span>
-                  </button>
-                  <span className="page-indicator">
-                    Page <strong>{roomPage}</strong> of <strong>{roomPagination.totalPages}</strong> ({roomPagination.totalRooms} rooms)
-                  </span>
-                  <button
-                    disabled={roomPage >= roomPagination.totalPages}
-                    onClick={() => setRoomPage((prev) => Math.min(roomPagination.totalPages, prev + 1))}
-                    className="btn-page-nav"
-                  >
-                    <span>Next</span>
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+            );
+          })()}
 
           {/* TAB 4: CHAT MODERATION TIMELINE */}
           {activeTab === "chat" && (() => {
@@ -4037,427 +6319,675 @@ const AdminDashboard = () => {
           )}
 
           {/* TAB 4.5: NETWORK FEED MODERATION */}
-          {activeTab === "feed" && (
-            <div className="tab-pane-feed-moderation animate-fade-in">
-              {/* OVERVIEW STATS CARDS */}
-              <div className="feed-stats-overview-grid">
-                <div className="feed-stat-card glass-panel blue">
-                  <div className="stat-icon"><FileText size={18} /></div>
-                  <div className="stat-details">
-                    <span className="stat-title">Total Posts</span>
-                    <span className="stat-count">{feedStats.totalPosts}</span>
-                  </div>
-                </div>
-                <div className="feed-stat-card glass-panel indigo">
-                  <div className="stat-icon"><Sparkles size={18} /></div>
-                  <div className="stat-details">
-                    <span className="stat-title">Total Stories</span>
-                    <span className="stat-count">{feedStats.totalStories || 0}</span>
-                  </div>
-                </div>
-                <div className="feed-stat-card glass-panel yellow">
-                  <div className="stat-icon"><EyeOff size={18} /></div>
-                  <div className="stat-details">
-                    <span className="stat-title">Hidden Posts</span>
-                    <span className="stat-count">{feedStats.hiddenPosts}</span>
-                  </div>
-                </div>
-                <div className="feed-stat-card glass-panel orange">
-                  <div className="stat-icon"><VolumeX size={18} /></div>
-                  <div className="stat-details">
-                    <span className="stat-title">Hidden Stories</span>
-                    <span className="stat-count">{feedStats.hiddenStories || 0}</span>
-                  </div>
-                </div>
-                <div className="feed-stat-card glass-panel purple">
-                  <div className="stat-icon"><Star size={18} /></div>
-                  <div className="stat-details">
-                    <span className="stat-title">Featured Posts</span>
-                    <span className="stat-count">{feedStats.featuredPosts || 0}</span>
-                  </div>
-                </div>
-                <div className="feed-stat-card glass-panel teal">
-                  <div className="stat-icon"><Pin size={18} /></div>
-                  <div className="stat-details">
-                    <span className="stat-title">Pinned Posts</span>
-                    <span className="stat-count">{feedStats.pinnedPosts || 0}</span>
-                  </div>
-                </div>
-                <div className="feed-stat-card glass-panel red">
-                  <div className="stat-icon"><AlertTriangle size={18} /></div>
-                  <div className="stat-details">
-                    <span className="stat-title">Recent Reports</span>
-                    <span className="stat-count">{feedStats.flaggedPosts}</span>
-                  </div>
-                </div>
-              </div>
+          {activeTab === "feed" && (() => {
+            const allLoadedPosts = feedUsers.flatMap((dev) =>
+              (dev.posts || []).map((p) => ({ ...p, _creator: dev }))
+            );
+            const allLoadedStories = feedUsers.flatMap((dev) =>
+              (dev.stories || []).map((s) => ({ ...s, _creator: dev }))
+            );
 
-              {/* FEED CONTENT SEARCH BAR */}
-              <div className="feed-filters-bar glass-panel" style={{ marginBottom: "20px", marginTop: "10px" }}>
-                <div className="search-wrapper">
-                  <Search size={14} className="search-icon" />
-                  <input
-                    type="text"
-                    placeholder="Search creators by username or email..."
-                    value={feedSearch}
-                    onChange={(e) => {
-                      setFeedSearch(e.target.value);
-                      setFeedPage(1);
-                    }}
-                  />
-                  {loadingPosts && <Loader className="spinner" size={14} />}
-                </div>
-              </div>
+            const matchPostFilter = (post) => {
+              if (feedContentFilter === "active") return (post.status || "active") === "active";
+              if (feedContentFilter === "hidden") return post.status === "hidden";
+              if (feedContentFilter === "flagged") return post.status === "flagged" || (post.reportsCount || 0) > 0;
+              if (feedContentFilter === "featured") return !!post.isFeatured || !!post.isPinned;
+              return true;
+            };
 
-              {/* DEVELOPERS GRID TABLE */}
-              <div className="table-wrapper-responsive">
-                <table className="admin-data-table">
-                  <thead>
-                    <tr>
-                      <th>Developer</th>
-                      <th>Email</th>
-                      <th>Designation</th>
-                      <th>Platform Content</th>
-                      <th style={{ textAlign: "right", paddingRight: "24px" }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {feedUsers.length === 0 ? (
-                      <tr>
-                        <td colSpan="5" className="empty-table-row">
-                          {loadingPosts ? "Loading content creators..." : "No developers found with feed posts or stories."}
-                        </td>
-                      </tr>
-                    ) : (
-                      feedUsers.map((developer) => {
-                        const isExpanded = !!expandedUserFeed[developer.id];
-                        const activeSubTab = expandedUserSubTab[developer.id] || "posts";
+            const matchStoryFilter = (story) => {
+              if (feedContentFilter === "active") return (story.status || "active") === "active";
+              if (feedContentFilter === "hidden") return story.status === "hidden";
+              if (feedContentFilter === "flagged") return story.status === "flagged";
+              if (feedContentFilter === "featured") return !!story.isFeatured;
+              return true;
+            };
 
-                        return (
-                          <Fragment key={developer.id}>
-                            <tr
-                              className={`developer-log-row ${isExpanded ? 'row-expanded' : ''}`}
-                              onClick={() => {
-                                setExpandedUserFeed(prev => ({
-                                  ...prev,
-                                  [developer.id]: !prev[developer.id]
-                                }));
-                              }}
-                            >
-                              <td className="user-details-cell">
-                                <div className="user-avatar-wrapper">
-                                  {developer.avatar ? (
-                                    <img src={developer.avatar} alt={developer.username} className="avatar-img" />
-                                  ) : (
-                                    <div className="avatar-placeholder">{developer.username.substring(0, 2).toUpperCase()}</div>
-                                  )}
-                                </div>
-                                <span className="username-text">{developer.username}</span>
-                                {developer.isOnline && (
-                                  <span className="online-badge-dot" />
-                                )}
-                              </td>
-                              <td>
-                                <div className="email-flex">
-                                  <Mail size={12} className="muted-icon" />
-                                  <span>{developer.email}</span>
-                                </div>
-                              </td>
-                              <td className="developer-designation-cell">
-                                {developer.title || "Developer"}
-                              </td>
-                              <td>
-                                <span className="session-count-badge">
-                                  {developer.posts?.length || 0} Posts / {developer.stories?.length || 0} Stories
-                                </span>
-                              </td>
-                              <td className="expand-action-cell">
-                                <button
-                                  className="btn-expand-logs"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setExpandedUserFeed(prev => ({
-                                      ...prev,
-                                      [developer.id]: !prev[developer.id]
-                                    }));
-                                  }}
-                                >
-                                  {isExpanded ? "Hide Feed" : "View Feed"}
-                                </button>
-                              </td>
-                            </tr>
+            const filteredGalleryPosts = allLoadedPosts.filter(matchPostFilter);
+            const filteredGalleryStories = allLoadedStories.filter(matchStoryFilter);
+            const filteredFeedUsers = feedUsers.filter((dev) => {
+              if (feedContentFilter === "all") return true;
+              return (dev.posts || []).some(matchPostFilter) || (dev.stories || []).some(matchStoryFilter);
+            });
 
-                            {isExpanded && (
-                              <tr className="expanded-logs-subrow">
-                                <td colSpan="5">
-                                  <div className="nested-logs-container animate-fade-in" style={{ padding: "20px" }}>
-                                    {/* Sub-tab selection */}
-                                    <div style={{ display: "flex", gap: "10px", marginBottom: "20px" }}>
-                                      <button
-                                        onClick={() => setExpandedUserSubTab(prev => ({ ...prev, [developer.id]: "posts" }))}
-                                        className={`feed-subtab-btn ${activeSubTab === "posts" ? "active" : ""}`}
-                                        style={{
-                                          background: activeSubTab === "posts" ? "var(--admin-btn-active-bg)" : "none",
-                                          border: `1px solid ${activeSubTab === "posts" ? "var(--admin-btn-active-border)" : "rgba(255,255,255,0.05)"}`,
-                                          color: activeSubTab === "posts" ? "var(--accent)" : "var(--admin-text-muted)",
-                                          padding: "6px 12px",
-                                          borderRadius: "6px",
-                                          cursor: "pointer",
-                                          fontSize: "0.8rem",
-                                          fontWeight: "600"
-                                        }}
-                                      >
-                                        Posts ({developer.posts?.length || 0})
-                                      </button>
-                                      <button
-                                        onClick={() => setExpandedUserSubTab(prev => ({ ...prev, [developer.id]: "stories" }))}
-                                        className={`feed-subtab-btn ${activeSubTab === "stories" ? "active" : ""}`}
-                                        style={{
-                                          background: activeSubTab === "stories" ? "var(--admin-btn-active-bg)" : "none",
-                                          border: `1px solid ${activeSubTab === "stories" ? "var(--admin-btn-active-border)" : "rgba(255,255,255,0.05)"}`,
-                                          color: activeSubTab === "stories" ? "var(--accent)" : "var(--admin-text-muted)",
-                                          padding: "6px 12px",
-                                          borderRadius: "6px",
-                                          cursor: "pointer",
-                                          fontSize: "0.8rem",
-                                          fontWeight: "600"
-                                        }}
-                                      >
-                                        Stories ({developer.stories?.length || 0})
-                                      </button>
-                                    </div>
+            const allCreatorsExpanded =
+              filteredFeedUsers.length > 0 &&
+              filteredFeedUsers.every((d) => !!expandedUserFeed[d.id]);
 
-                                    {/* Active Tab View */}
-                                    {activeSubTab === "posts" ? (
-                                      <div className="admin-posts-list">
-                                        {(!developer.posts || developer.posts.length === 0) ? (
-                                          <div style={{ textAlign: "center", fontStyle: "italic", padding: "20px", color: "var(--admin-text-muted)" }}>
-                                            No posts created by this developer yet.
-                                          </div>
-                                        ) : (
-                                          developer.posts.map((post) => {
-                                            const postType = post.video ? "video" : post.images && post.images.length > 0 ? "image" : "text";
-                                            return (
-                                              <div key={post.id || post._id} className={`admin-post-card-premium glass-panel ${post.status}`} style={{ margin: "10px 0" }}>
-                                                <div className="card-main-content" style={{ width: "100%", paddingLeft: "10px" }}>
-                                                  {/* Post Header */}
-                                                  <div className="post-header-row">
-                                                    <div className="post-author-info">
-                                                      {developer.avatar ? (
-                                                        <img src={developer.avatar} alt={developer.username} className="author-avatar" />
-                                                      ) : (
-                                                        <div className="author-avatar-placeholder">
-                                                          {developer.username.substring(0, 2).toUpperCase()}
-                                                        </div>
-                                                      )}
-                                                      <div className="author-meta">
-                                                        <span className="author-name">{developer.username}</span>
-                                                        <span className="post-date">{new Date(post.createdAt).toLocaleString()}</span>
-                                                      </div>
-                                                    </div>
-                                                    <div className="post-badges">
-                                                      {post.isPinned && <span className="badge badge-pinned"><Pin size={10} fill="#818cf8" /> Pinned</span>}
-                                                      {post.isFeatured && <span className="badge badge-featured"><Sparkles size={10} fill="#c084fc" /> Featured</span>}
-                                                      <span className="badge badge-type">{postType.toUpperCase()}</span>
-                                                      <span className={`badge badge-status ${post.status}`}>{post.status.toUpperCase()}</span>
-                                                    </div>
-                                                  </div>
-                                                  {/* Post Body */}
-                                                  <div className="post-body-row">
-                                                    {editingPostId === (post.id || post._id) ? (
-                                                      <div className="edit-post-inline">
-                                                        <textarea
-                                                          value={editingPostText}
-                                                          onChange={(e) => setEditingPostText(e.target.value)}
-                                                          className="edit-textarea"
-                                                        />
-                                                        <div className="edit-actions">
-                                                          <button onClick={() => handleSaveEditedText(post.id || post._id, editingPostText, post.status)} className="btn-save">Save</button>
-                                                          <button onClick={() => setEditingPostId(null)} className="btn-cancel">Cancel</button>
-                                                        </div>
-                                                      </div>
-                                                    ) : (
-                                                      <div className="post-text-snippet">
-                                                        {renderPostContent(post.text, addToast)}
-                                                      </div>
-                                                    )}
-                                                    {post.techStack && post.techStack.length > 0 && (
-                                                      <div className="post-tags">
-                                                        {post.techStack.map((tech, idx) => (
-                                                          <span key={idx} className="tech-tag">{tech}</span>
-                                                        ))}
-                                                      </div>
-                                                    )}
-                                                    {(post.image || (post.images && post.images.length > 0) || post.video) && (
-                                                      <div className="post-media-preview-row">
-                                                        {post.video ? (
-                                                          <video src={post.video} className="media-preview-thumb" muted />
-                                                        ) : (
-                                                          <img src={post.image || post.images[0]} alt="Preview" className="media-preview-thumb" />
-                                                        )}
-                                                      </div>
-                                                    )}
-                                                  </div>
-                                                  {/* Post Footer */}
-                                                  <div className="post-footer-row">
-                                                    <div className="post-metrics">
-                                                      <span className="metric-item" title="Views"><Eye size={12} /> {post.viewsCount || 0}</span>
-                                                      <span className="metric-item" title="Likes"><Heart size={12} /> {post.likesCount}</span>
-                                                      <span className="metric-item" title="Comments"><MessageSquare size={12} /> {post.comments?.length || 0}</span>
-                                                    </div>
-                                                    <div className="post-actions-group">
-                                                      <button onClick={() => window.open(`/post/${post.id || post._id}`, "_blank")} className="btn-post-action" title="View Post"><Eye size={12} /></button>
-                                                      <button onClick={() => { setEditingPostId(post.id || post._id); setEditingPostText(post.text); }} className="btn-post-action" title="Edit Post"><Edit size={12} /></button>
-                                                      <button onClick={() => handleStatusChange(post.id || post._id, post.status === "hidden" ? "active" : "hidden")} className="btn-post-action" title={post.status === "hidden" ? "Unhide" : "Hide"}><EyeOff size={12} style={{ color: post.status === "hidden" ? "#10b981" : "inherit" }} /></button>
-                                                      <button onClick={() => handleTogglePin(post)} className="btn-post-action" title={post.isPinned ? "Unpin" : "Pin"}><Pin size={12} style={{ color: post.isPinned ? "#818cf8" : "inherit" }} /></button>
-                                                      <button onClick={() => handleToggleFeature(post)} className="btn-post-action" title={post.isFeatured ? "Unfeature" : "Feature"}><Sparkles size={12} style={{ color: post.isFeatured ? "#c084fc" : "inherit" }} /></button>
-                                                      <button onClick={() => handleCopyPostLink(post.id || post._id)} className="btn-post-action" title="Copy Link"><Link size={12} /></button>
-                                                      <button onClick={() => setSelectedPostAnalytics(post)} className="btn-post-action" title="View Analytics"><BarChart2 size={12} /></button>
-                                                      <button onClick={() => handleDeletePostClick(post.id || post._id, developer.username)} className="btn-post-action btn-delete" title="Delete Post"><Trash2 size={12} /></button>
-                                                    </div>
-                                                  </div>
-                                                </div>
-                                              </div>
-                                            );
-                                          })
-                                        )}
-                                      </div>
-                                    ) : (
-                                      <div className="admin-stories-grid-premium" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: "20px" }}>
-                                        {(!developer.stories || developer.stories.length === 0) ? (
-                                          <div style={{ gridColumn: "1 / -1", textAlign: "center", fontStyle: "italic", padding: "20px", color: "var(--admin-text-muted)" }}>
-                                            No stories uploaded by this developer yet.
-                                          </div>
-                                        ) : (
-                                          developer.stories.map((story) => {
-                                            const storyType = story.mediaUrl && (story.mediaUrl.match(/\.(mp4|mov|avi|webm)/i) || story.mediaUrl.includes("video")) ? "video" : story.mediaUrl ? "image" : "text";
-                                            const expiryDate = new Date(new Date(story.createdAt).getTime() + 24 * 60 * 60 * 1000);
-                                            const hoursRemaining = Math.max(0, Math.round((expiryDate.getTime() - Date.now()) / (1000 * 60 * 60)));
+            const handleToggleExpandAllFeed = () => {
+              if (allCreatorsExpanded) {
+                setExpandedUserFeed({});
+              } else {
+                const next = {};
+                filteredFeedUsers.forEach((d) => {
+                  next[d.id] = true;
+                });
+                setExpandedUserFeed(next);
+              }
+            };
 
-                                            return (
-                                              <div key={story.id} className={`admin-story-card-premium glass-panel ${story.status || "active"}`}>
-                                                <div className="story-card-header">
-                                                  <div className="story-author-info">
-                                                    {developer.avatar ? (
-                                                      <img src={developer.avatar} alt={developer.username} className="story-avatar" />
-                                                    ) : (
-                                                      <div className="story-avatar-placeholder">
-                                                        {developer.username.substring(0, 2).toUpperCase()}
-                                                      </div>
-                                                    )}
-                                                    <div className="story-author-meta">
-                                                      <span className="story-author-name">{developer.username}</span>
-                                                      <span className="story-expiry-time">Expires in {hoursRemaining}h</span>
-                                                    </div>
-                                                  </div>
-                                                  <div className="story-badges">
-                                                    {story.isFeatured && <span className="badge badge-featured"><Sparkles size={8} fill="#c084fc" /> Featured</span>}
-                                                    <span className="badge badge-type">{storyType.toUpperCase()}</span>
-                                                    <span className={`badge badge-status ${story.status || "active"}`}>{story.status || "active"}</span>
-                                                  </div>
-                                                </div>
-                                                <div className="story-card-body">
-                                                  {story.text && <p className="story-text-preview">{story.text}</p>}
-                                                  {story.mediaUrl && (
-                                                    <div className="story-media-frame">
-                                                      {storyType === "video" ? (
-                                                        <video src={story.mediaUrl} controls className="story-media-thumb" />
-                                                      ) : (
-                                                        <img src={story.mediaUrl} alt="Story Media" className="story-media-thumb" />
-                                                      )}
-                                                    </div>
-                                                  )}
-                                                </div>
-                                                <div className="story-card-footer">
-                                                  <div className="story-metrics">
-                                                    <span className="metric-item"><Eye size={10} /> {story.viewsCount || 0}</span>
-                                                    <span className="metric-item"><Heart size={10} /> {story.likesCount || 0}</span>
-                                                  </div>
-                                                  <div className="story-actions">
-                                                    <button onClick={() => handleToggleStoryHide(story.id, story.status)} className="btn-story-action" title={story.status === "hidden" ? "Unhide" : "Hide"}><EyeOff size={12} style={{ color: story.status === "hidden" ? "#10b981" : "inherit" }} /></button>
-                                                    <button onClick={() => handleToggleStoryFeature(story.id, story.isFeatured)} className="btn-story-action" title={story.isFeatured ? "Unfeature" : "Feature"}><Sparkles size={12} style={{ color: story.isFeatured ? "#c084fc" : "inherit" }} /></button>
-                                                    <button onClick={() => handleDeleteStoryClick(story.id, developer.username)} className="btn-story-action btn-delete" title="Delete"><Trash2 size={12} /></button>
-                                                  </div>
-                                                </div>
-                                              </div>
-                                            );
-                                          })
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                          </Fragment>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+            const handleExportFeedCsv = () => {
+              const rows = [["Creator", "Email", "Type", "Status", "Views", "Likes", "Comments", "Pinned", "Featured", "Created At", "Content"]];
+              allLoadedPosts.filter(matchPostFilter).forEach((p) => {
+                rows.push([
+                  p._creator?.username || "",
+                  p._creator?.email || "",
+                  p.video ? "video" : p.images?.length ? "image" : "text",
+                  p.status || "active",
+                  p.viewsCount || 0,
+                  p.likesCount || 0,
+                  p.comments?.length || 0,
+                  p.isPinned ? "Yes" : "No",
+                  p.isFeatured ? "Yes" : "No",
+                  new Date(p.createdAt).toISOString(),
+                  (p.text || "").replace(/"/g, "'").slice(0, 120)
+                ]);
+              });
+              const csv = rows.map((r) => r.map((v) => `"${String(v)}"`).join(",")).join("\n");
+              const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement("a");
+              link.href = url;
+              link.download = `codeexpo-network-feed-p${feedPage}.csv`;
+              link.click();
+              URL.revokeObjectURL(url);
+              addToast("Network feed exported to CSV", "success");
+            };
 
-              {/* PAGINATION PANEL */}
-              {feedPagination.totalPages > 1 && (
-                <div className="table-pagination-row" style={{ marginTop: "24px" }}>
-                  <button
-                    disabled={feedPage <= 1}
-                    onClick={() => setFeedPage((prev) => Math.max(1, prev - 1))}
-                    className="btn-page-nav"
-                  >
-                    <ChevronLeft size={14} />
-                    <span>Previous</span>
-                  </button>
-                  <span className="page-indicator">
-                    Page <strong>{feedPage}</strong> of <strong>{feedPagination.totalPages}</strong> ({feedPagination.totalUsers} content creators)
-                  </span>
-                  <button
-                    disabled={feedPage >= feedPagination.totalPages}
-                    onClick={() => setFeedPage((prev) => Math.min(feedPagination.totalPages, prev + 1))}
-                    className="btn-page-nav"
-                  >
-                    <span>Next</span>
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-              )}
-
-              {/* POST ANALYTICS MODAL */}
-              {selectedPostAnalytics && (
-                <div className="analytics-modal-overlay animate-fade-in" onClick={() => setSelectedPostAnalytics(null)}>
-                  <div className="analytics-modal-content glass-panel animate-scale-up" onClick={(e) => e.stopPropagation()}>
-                    <div className="modal-header">
-                      <h3>Post Engagement Metrics</h3>
-                      <button onClick={() => setSelectedPostAnalytics(null)} className="btn-close-modal"><X size={16} /></button>
+            const renderInstaPostCard = (post, developer) => {
+              const postId = post.id || post._id;
+              const postType = post.video ? "video" : post.images && post.images.length > 0 ? "image" : "text";
+              return (
+                <div key={postId} className={`admin-post-card-premium insta-mod-card glass-panel ${post.status || "active"}`}>
+                  {/* Post Header */}
+                  <div className="post-header-row">
+                    <div className="post-author-info">
+                      {developer.avatar ? (
+                        <img src={developer.avatar} alt={developer.username} className="author-avatar" />
+                      ) : (
+                        <div className="author-avatar-placeholder">
+                          {(developer?.username || developer?.email || "U").substring(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="author-meta">
+                        <span className="author-name">{developer.username}</span>
+                        <span className="post-date">{new Date(post.createdAt).toLocaleString()}</span>
+                      </div>
                     </div>
-                    <div className="modal-body">
-                      <div className="analytics-metrics-grid">
-                        <div className="metric-box">
-                          <span className="metric-label">Views</span>
-                          <span className="metric-val">{selectedPostAnalytics.viewsCount || 0}</span>
-                        </div>
-                        <div className="metric-box">
-                          <span className="metric-label">Likes</span>
-                          <span className="metric-val">{selectedPostAnalytics.likesCount}</span>
-                        </div>
-                        <div className="metric-box">
-                          <span className="metric-label">Comments</span>
-                          <span className="metric-val">{selectedPostAnalytics.comments?.length || 0}</span>
-                        </div>
-                        <div className="metric-box highlighted">
-                          <span className="metric-label">Engagement Rate</span>
-                          <span className="metric-val">
-                            {((selectedPostAnalytics.likesCount + (selectedPostAnalytics.comments?.length || 0)) / Math.max(1, selectedPostAnalytics.viewsCount || 0) * 100).toFixed(1)}%
-                          </span>
+                    <div className="post-badges">
+                      {post.isPinned && <span className="badge badge-pinned"><Pin size={10} fill="#818cf8" /> Pinned</span>}
+                      {post.isFeatured && <span className="badge badge-featured"><Sparkles size={10} fill="#c084fc" /> Featured</span>}
+                      <span className="badge badge-type">{postType.toUpperCase()}</span>
+                      <span className={`badge badge-status ${post.status || "active"}`}>{(post.status || "active").toUpperCase()}</span>
+                    </div>
+                  </div>
+
+                  {/* Media */}
+                  {(post.image || (post.images && post.images.length > 0) || post.video) && (
+                    <div className="insta-mod-media-box">
+                      {post.video ? (
+                        <video src={post.video} controls className="insta-mod-media" muted />
+                      ) : (
+                        <img src={post.image || post.images[0]} alt="Post media" className="insta-mod-media" />
+                      )}
+                    </div>
+                  )}
+
+                  {/* Body */}
+                  <div className="post-body-row">
+                    {editingPostId === postId ? (
+                      <div className="edit-post-inline">
+                        <textarea
+                          value={editingPostText}
+                          onChange={(e) => setEditingPostText(e.target.value)}
+                          className="edit-textarea"
+                        />
+                        <div className="edit-actions">
+                          <button type="button" onClick={() => handleSaveEditedText(postId, editingPostText, post.status)} className="btn-save">Save</button>
+                          <button type="button" onClick={() => setEditingPostId(null)} className="btn-cancel">Cancel</button>
                         </div>
                       </div>
-                      <p className="analytics-tip">Engagement rate is calculated as total interactions (likes + comments) divided by views.</p>
+                    ) : (
+                      <div className="post-text-snippet">
+                        {renderPostContent(post.text, addToast)}
+                      </div>
+                    )}
+                    {post.techStack && post.techStack.length > 0 && (
+                      <div className="post-tags">
+                        {post.techStack.map((tech, idx) => (
+                          <span key={idx} className="tech-tag">{tech}</span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Footer */}
+                  <div className="post-footer-row">
+                    <div className="post-metrics">
+                      <span className="metric-item" title="Views"><Eye size={12} /> {post.viewsCount || 0}</span>
+                      <span className="metric-item" title="Likes"><Heart size={12} /> {post.likesCount || 0}</span>
+                      <span className="metric-item" title="Comments"><MessageSquare size={12} /> {post.comments?.length || 0}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPostReports({ post, developer })}
+                        className={`post-report-pill ${(post.reportsCount || 0) > 0 ? "has-reports" : ""}`}
+                        title="View user reports for this post"
+                      >
+                        <AlertTriangle size={11} />
+                        <span>{post.reportsCount || 0} {(post.reportsCount || 0) === 1 ? "Report" : "Reports"}</span>
+                      </button>
+                    </div>
+                    <div className="post-actions-group">
+                      <button type="button" onClick={() => window.open(`/post/${postId}`, "_blank")} className="btn-post-action" title="Open Post"><Eye size={12} /></button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingPostId === postId) {
+                            setEditingPostId(null);
+                          } else {
+                            setEditingPostId(postId);
+                            setEditingPostText(post.text);
+                          }
+                        }}
+                        className={`btn-post-action ${editingPostId === postId ? "is-active-edit" : ""}`}
+                        title="Edit Text"
+                      >
+                        <Edit size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStatusChange(postId, post.status === "hidden" ? "active" : "hidden")}
+                        className={`btn-post-action ${post.status === "hidden" ? "is-active-hidden" : ""}`}
+                        title={post.status === "hidden" ? "Hidden (Click to Unhide)" : "Hide Post"}
+                      >
+                        <EyeOff size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePin(post)}
+                        className={`btn-post-action ${post.isPinned ? "is-active-pinned" : ""}`}
+                        title={post.isPinned ? "Pinned (Click to Unpin)" : "Pin Post"}
+                      >
+                        <Pin size={12} fill={post.isPinned ? "currentColor" : "none"} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleFeature(post)}
+                        className={`btn-post-action ${post.isFeatured ? "is-active-featured" : ""}`}
+                        title={post.isFeatured ? "Featured (Click to Unfeature)" : "Feature Post"}
+                      >
+                        <Sparkles size={12} fill={post.isFeatured ? "currentColor" : "none"} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPostLink(postId)}
+                        className={`btn-post-action ${copiedPostLinkId === postId ? "is-active-copied" : ""}`}
+                        title={copiedPostLinkId === postId ? "Link Copied!" : "Copy Link"}
+                      >
+                        <Link size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPostAnalytics(post)}
+                        className={`btn-post-action ${selectedPostAnalytics && (selectedPostAnalytics.id || selectedPostAnalytics._id) === postId ? "is-active-analytics" : ""}`}
+                        title="Engagement Analytics"
+                      >
+                        <BarChart2 size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPostReports({ post, developer })}
+                        className={`btn-post-action ${(post.reportsCount || 0) > 0 ? "is-active-reported" : ""}`}
+                        title={`View Reports (${post.reportsCount || 0})`}
+                      >
+                        <AlertTriangle size={12} />
+                      </button>
+                      <button type="button" onClick={() => handleDeletePostClick(postId, developer.username)} className="btn-post-action btn-delete" title="Delete Post"><Trash2 size={12} /></button>
                     </div>
                   </div>
                 </div>
-              )}
-            </div>
-          )}
+              );
+            };
+
+            const renderInstaStoryCard = (story, developer) => {
+              const storyType = story.mediaUrl && (story.mediaUrl.match(/\.(mp4|mov|avi|webm)/i) || story.mediaUrl.includes("video")) ? "video" : story.mediaUrl ? "image" : "text";
+              const expiryDate = new Date(new Date(story.createdAt).getTime() + 24 * 60 * 60 * 1000);
+              const hoursRemaining = Math.max(0, Math.round((expiryDate.getTime() - Date.now()) / (1000 * 60 * 60)));
+
+              return (
+                <div key={story.id} className={`admin-story-card-premium insta-story-card glass-panel ${story.status || "active"}`}>
+                  <div className="story-card-header">
+                    <div className="story-author-info">
+                      {developer.avatar ? (
+                        <img src={developer.avatar} alt={developer.username} className="story-avatar" />
+                      ) : (
+                        <div className="story-avatar-placeholder">
+                          {(developer?.username || developer?.email || "U").substring(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="story-author-meta">
+                        <span className="story-author-name">{developer.username}</span>
+                        <span className="story-expiry-time">Expires in {hoursRemaining}h</span>
+                      </div>
+                    </div>
+                    <div className="story-badges">
+                      {story.isFeatured && <span className="badge badge-featured"><Sparkles size={8} fill="#c084fc" /> Featured</span>}
+                      <span className="badge badge-type">{storyType.toUpperCase()}</span>
+                      <span className={`badge badge-status ${story.status || "active"}`}>{(story.status || "active").toUpperCase()}</span>
+                    </div>
+                  </div>
+                  <div className="story-card-body">
+                    {story.text && <p className="story-text-preview">{story.text}</p>}
+                    {story.mediaUrl && (
+                      <div className="story-media-frame">
+                        {storyType === "video" ? (
+                          <video src={story.mediaUrl} controls className="story-media-thumb" />
+                        ) : (
+                          <img src={story.mediaUrl} alt="Story Media" className="story-media-thumb" />
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="story-card-footer">
+                    <div className="story-metrics">
+                      <span className="metric-item"><Eye size={10} /> {story.viewsCount || 0}</span>
+                      <span className="metric-item"><Heart size={10} /> {story.likesCount || 0}</span>
+                    </div>
+                    <div className="story-actions">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStoryHide(story.id, story.status)}
+                        className={`btn-story-action ${story.status === "hidden" ? "is-active-hidden" : ""}`}
+                        title={story.status === "hidden" ? "Hidden (Click to Unhide)" : "Hide Story"}
+                      >
+                        <EyeOff size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStoryFeature(story.id, story.isFeatured)}
+                        className={`btn-story-action ${story.isFeatured ? "is-active-featured" : ""}`}
+                        title={story.isFeatured ? "Featured (Click to Unfeature)" : "Feature Story"}
+                      >
+                        <Sparkles size={12} fill={story.isFeatured ? "currentColor" : "none"} />
+                      </button>
+                      <button type="button" onClick={() => handleDeleteStoryClick(story.id, developer.username)} className="btn-story-action btn-delete" title="Delete"><Trash2 size={12} /></button>
+                    </div>
+                  </div>
+                </div>
+              );
+            };
+
+            return (
+              <div className="tab-pane-feed-moderation animate-fade-in">
+                {/* 4-TILE ENTERPRISE FEED TELEMETRY KPI STRIP */}
+                <div className="users-summary-grid">
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${feedViewMode === "posts" && feedContentFilter === "all" ? "is-active" : ""}`}
+                    onClick={() => { setFeedViewMode("posts"); setFeedContentFilter("all"); }}
+                  >
+                    <div className="users-kpi-top">
+                      <FileText size={15} style={{ color: "var(--accent)" }} />
+                      <span>Total Posts</span>
+                    </div>
+                    <div className="users-kpi-val">{feedStats.totalPosts}</div>
+                    <div className="users-kpi-sub">{feedStats.pinnedPosts || 0} pinned · {feedStats.featuredPosts || 0} featured</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${feedViewMode === "stories" && feedContentFilter === "all" ? "is-active" : ""}`}
+                    onClick={() => { setFeedViewMode("stories"); setFeedContentFilter("all"); }}
+                  >
+                    <div className="users-kpi-top">
+                      <Sparkles size={15} style={{ color: "#38bdf8" }} />
+                      <span>Total Stories</span>
+                    </div>
+                    <div className="users-kpi-val">{feedStats.totalStories || 0}</div>
+                    <div className="users-kpi-sub">{feedStats.hiddenStories || 0} hidden stories</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${feedContentFilter === "hidden" ? "is-active" : ""}`}
+                    onClick={() => { setFeedViewMode("posts"); setFeedContentFilter((prev) => (prev === "hidden" ? "all" : "hidden")); }}
+                  >
+                    <div className="users-kpi-top">
+                      <EyeOff size={15} style={{ color: "#f59e0b" }} />
+                      <span>Hidden Content</span>
+                    </div>
+                    <div className="users-kpi-val">{(feedStats.hiddenPosts || 0) + (feedStats.hiddenStories || 0)}</div>
+                    <div className="users-kpi-sub">{feedStats.hiddenPosts || 0} posts · {feedStats.hiddenStories || 0} stories</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`users-kpi-card glass-panel ${feedContentFilter === "flagged" ? "is-active" : ""}`}
+                    onClick={() => { setFeedViewMode("posts"); setFeedContentFilter((prev) => (prev === "flagged" ? "all" : "flagged")); }}
+                  >
+                    <div className="users-kpi-top">
+                      <AlertTriangle size={15} style={{ color: "#ef4444" }} />
+                      <span>Flagged &amp; Reports</span>
+                    </div>
+                    <div className="users-kpi-val">{(feedStats.reportedPostsCount || 0) + (feedStats.flaggedPosts || 0)}</div>
+                    <div className="users-kpi-sub">{feedStats.reportedPostsCount || 0} user reports · {feedStats.flaggedPosts || 0} flagged</div>
+                  </button>
+                </div>
+
+                {/* ENTERPRISE INSTAGRAM MODERATION TOOLBAR */}
+                <div className="users-toolbar-card glass-panel">
+                  <div className="users-toolbar-search">
+                    <Search size={14} className="search-icon" />
+                    <input
+                      type="search"
+                      name="admin-feed-search"
+                      autoComplete="off"
+                      placeholder="Search creators by username or email..."
+                      value={feedSearch}
+                      onChange={(e) => {
+                        setFeedSearch(e.target.value);
+                        setFeedPage(1);
+                      }}
+                      className="table-search-input"
+                    />
+                    {feedSearch && (
+                      <button
+                        type="button"
+                        className="users-search-clear-btn"
+                        onClick={() => {
+                          setFeedSearch("");
+                          setFeedPage(1);
+                        }}
+                        title="Clear search"
+                      >
+                        <X size={13} />
+                      </button>
+                    )}
+                    {loadingPosts && <Loader className="spinner table-inline-loader" size={14} />}
+                  </div>
+
+                  <div className="users-toolbar-controls">
+                    <div className="users-filter-pills">
+                      {[
+                        { id: "creators", label: "Creators" },
+                        { id: "posts", label: `Posts (${allLoadedPosts.length})` },
+                        { id: "stories", label: `Stories (${allLoadedStories.length})` }
+                      ].map((mode) => (
+                        <button
+                          key={mode.id}
+                          type="button"
+                          className={`users-filter-pill ${feedViewMode === mode.id ? "active" : ""}`}
+                          onClick={() => setFeedViewMode(mode.id)}
+                        >
+                          {mode.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="users-filter-pills">
+                      {[
+                        { id: "all", label: "All" },
+                        { id: "active", label: "Active" },
+                        { id: "hidden", label: "Hidden" },
+                        { id: "flagged", label: "Flagged" },
+                        { id: "featured", label: "Featured" }
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          className={`users-filter-pill ${feedContentFilter === f.id ? "active" : ""}`}
+                          onClick={() => setFeedContentFilter(f.id)}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {feedViewMode === "creators" && (
+                      <button
+                        type="button"
+                        className="users-tool-btn"
+                        onClick={handleToggleExpandAllFeed}
+                        disabled={filteredFeedUsers.length === 0}
+                      >
+                        <span>{allCreatorsExpanded ? "Collapse All" : "Expand All"}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="users-tool-btn"
+                      onClick={handleExportFeedCsv}
+                      disabled={allLoadedPosts.length === 0}
+                    >
+                      <Download size={13} />
+                      <span>Export CSV</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="users-tool-btn"
+                      onClick={fetchPosts}
+                      title="Refresh Network Feed"
+                    >
+                      <RefreshCw size={13} className={loadingPosts ? "spinner" : ""} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* VIEW 1: INSTAGRAM POSTS GALLERY */}
+                {feedViewMode === "posts" && (
+                  <div className="insta-gallery-container glass-panel">
+                    {filteredGalleryPosts.length === 0 ? (
+                      <div className="dev-empty-state">
+                        <FileText size={24} />
+                        <span>No posts match the current filter.</span>
+                      </div>
+                    ) : (
+                      <div className="insta-posts-grid">
+                        {filteredGalleryPosts.map((post) => renderInstaPostCard(post, post._creator))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* VIEW 2: INSTAGRAM STORIES GALLERY */}
+                {feedViewMode === "stories" && (
+                  <div className="insta-gallery-container glass-panel">
+                    {filteredGalleryStories.length === 0 ? (
+                      <div className="dev-empty-state">
+                        <Sparkles size={24} />
+                        <span>No stories match the current filter.</span>
+                      </div>
+                    ) : (
+                      <div className="insta-stories-grid">
+                        {filteredGalleryStories.map((story) => renderInstaStoryCard(story, story._creator))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* VIEW 3: CREATORS TABLE (EXPANDABLE) */}
+                {feedViewMode === "creators" && (
+                  <div className="tab-pane-table glass-panel">
+                    <div className="table-wrapper-responsive">
+                      <table className="admin-data-table">
+                        <thead>
+                          <tr>
+                            <th>Creator</th>
+                            <th>Email</th>
+                            <th>Designation</th>
+                            <th>Feed Content</th>
+                            <th style={{ textAlign: "right", paddingRight: "20px" }}>Action</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredFeedUsers.length === 0 ? (
+                            <tr>
+                              <td colSpan="5" className="empty-table-row">
+                                {loadingPosts ? "Loading content creators..." : "No creators match your search or filter."}
+                              </td>
+                            </tr>
+                          ) : (
+                            filteredFeedUsers.map((developer) => {
+                              const isExpanded = !!expandedUserFeed[developer.id];
+                              const activeSubTab = expandedUserSubTab[developer.id] || "posts";
+                              const devPosts = (developer.posts || []).filter(matchPostFilter);
+                              const devStories = (developer.stories || []).filter(matchStoryFilter);
+
+                              return (
+                                <Fragment key={developer.id}>
+                                  <tr
+                                    className={`developer-log-row ${isExpanded ? "row-expanded" : ""}`}
+                                    onClick={() => {
+                                      setExpandedUserFeed((prev) => ({
+                                        ...prev,
+                                        [developer.id]: !prev[developer.id]
+                                      }));
+                                    }}
+                                  >
+                                    <td className="user-details-cell">
+                                      <div className="user-avatar-wrapper">
+                                        {developer.avatar ? (
+                                          <img src={developer.avatar} alt={developer.username} className="avatar-img" />
+                                        ) : (
+                                          <div className="avatar-placeholder">{(developer?.username || developer?.email || "U").substring(0, 2).toUpperCase()}</div>
+                                        )}
+                                      </div>
+                                      <span className="username-text">{developer.username}</span>
+                                      {developer.isOnline && <span className="online-badge-dot" />}
+                                    </td>
+                                    <td>
+                                      <div className="email-flex">
+                                        <Mail size={12} className="muted-icon" />
+                                        <span>{developer.email}</span>
+                                      </div>
+                                    </td>
+                                    <td className="developer-designation-cell">
+                                      {developer.title || "Developer"}
+                                    </td>
+                                    <td>
+                                      <span className="session-count-badge">
+                                        {developer.posts?.length || 0} Posts / {developer.stories?.length || 0} Stories
+                                      </span>
+                                    </td>
+                                    <td className="expand-action-cell">
+                                      <div className="login-row-actions">
+                                        <button
+                                          type="button"
+                                          className="btn-action btn-action-inspect"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleViewUserLogs(developer);
+                                          }}
+                                          title="Open Developer Inspector"
+                                        >
+                                          <Eye size={12} />
+                                          <span>Inspect</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="btn-expand-logs"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            setExpandedUserFeed((prev) => ({
+                                              ...prev,
+                                              [developer.id]: !prev[developer.id]
+                                            }));
+                                          }}
+                                        >
+                                          {isExpanded ? "Hide Feed" : "View Feed"}
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+
+                                  {isExpanded && (
+                                    <tr className="expanded-logs-subrow">
+                                      <td colSpan="5">
+                                        <div className="nested-logs-container animate-fade-in" style={{ padding: "18px" }}>
+                                          <div className="dev-workspace-tabs" style={{ marginBottom: "16px" }}>
+                                            <button
+                                              type="button"
+                                              onClick={() => setExpandedUserSubTab((prev) => ({ ...prev, [developer.id]: "posts" }))}
+                                              className={`dev-tab-btn ${activeSubTab === "posts" ? "active" : ""}`}
+                                            >
+                                              <FileText size={14} />
+                                              <span>Posts</span>
+                                              <span className="dev-tab-count">{devPosts.length}</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => setExpandedUserSubTab((prev) => ({ ...prev, [developer.id]: "stories" }))}
+                                              className={`dev-tab-btn ${activeSubTab === "stories" ? "active" : ""}`}
+                                            >
+                                              <Sparkles size={14} />
+                                              <span>Stories</span>
+                                              <span className="dev-tab-count">{devStories.length}</span>
+                                            </button>
+                                          </div>
+
+                                          {activeSubTab === "posts" ? (
+                                            devPosts.length === 0 ? (
+                                              <div className="dev-empty-state" style={{ padding: "24px" }}>
+                                                No posts match the current filter for this creator.
+                                              </div>
+                                            ) : (
+                                              <div className="insta-posts-grid">
+                                                {devPosts.map((post) => renderInstaPostCard(post, developer))}
+                                              </div>
+                                            )
+                                          ) : devStories.length === 0 ? (
+                                            <div className="dev-empty-state" style={{ padding: "24px" }}>
+                                              No stories match the current filter for this creator.
+                                            </div>
+                                          ) : (
+                                            <div className="insta-stories-grid">
+                                              {devStories.map((story) => renderInstaStoryCard(story, developer))}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </Fragment>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* PAGINATION PANEL */}
+                {feedPagination.totalPages > 1 && (
+                  <div className="table-pagination-row" style={{ marginTop: "18px" }}>
+                    <button
+                      disabled={feedPage <= 1}
+                      onClick={() => setFeedPage((prev) => Math.max(1, prev - 1))}
+                      className="btn-page-nav"
+                    >
+                      <ChevronLeft size={14} />
+                      <span>Previous</span>
+                    </button>
+                    <span className="page-indicator">
+                      Page <strong>{feedPage}</strong> of <strong>{feedPagination.totalPages}</strong> ({feedPagination.totalUsers} content creators)
+                    </span>
+                    <button
+                      disabled={feedPage >= feedPagination.totalPages}
+                      onClick={() => setFeedPage((prev) => Math.min(feedPagination.totalPages, prev + 1))}
+                      className="btn-page-nav"
+                    >
+                      <span>Next</span>
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                )}
+
+              </div>
+            );
+          })()}
 
           {/* TAB 6: SYSTEM LOCKS & RESOURCE CONFIGS */}
           {activeTab === "maintenance" && (
@@ -5268,7 +7798,7 @@ const AdminDashboard = () => {
                               <img src={group.user.avatar} alt={group.user.username} style={{ width: "32px", height: "32px", borderRadius: "50%", objectFit: "cover" }} />
                             ) : (
                               <div style={{ width: "32px", height: "32px", borderRadius: "50%", background: "#ef4444", color: "#fff", display: "flex", justifyContent: "center", alignItems: "center", fontSize: "0.85rem", fontWeight: "700" }}>
-                                {group.user.username.substring(0, 2).toUpperCase()}
+                                {(group?.user?.username || group?.user?.email || "U").substring(0, 2).toUpperCase()}
                               </div>
                             )}
                             <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
@@ -5302,7 +7832,7 @@ const AdminDashboard = () => {
                           <img src={selectedReportGroup.user.avatar} alt={selectedReportGroup.user.username} style={{ width: "56px", height: "56px", borderRadius: "50%", objectFit: "cover" }} />
                         ) : (
                           <div style={{ width: "56px", height: "56px", borderRadius: "50%", background: "#ef4444", color: "#fff", display: "flex", justifyContent: "center", alignItems: "center", fontSize: "1.2rem", fontWeight: "700" }}>
-                            {selectedReportGroup.user.username.substring(0, 2).toUpperCase()}
+                            {(selectedReportGroup?.user?.username || selectedReportGroup?.user?.email || "U").substring(0, 2).toUpperCase()}
                           </div>
                         )}
                         <div>

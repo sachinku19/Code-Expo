@@ -1783,6 +1783,224 @@
   background: rgba(0, 0, 0, 0.04) !important;
 }
 
+.tp-room-trigger-lang {
+  font-size: 0.64rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(245, 158, 11, 0.14);
+  color: var(--tp-accent);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  flex-shrink: 0;
+}
+
+.tp-room-dropdown-rich {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 999;
+  width: 310px;
+  max-width: min(320px, 88vw);
+  background: var(--tp-card-bg);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.light .tp-room-dropdown-rich {
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.14);
+}
+
+.tp-room-dropdown-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--tp-border);
+  transition: border-color 0.15s ease;
+}
+
+.tp-room-dropdown-search:focus-within {
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.light .tp-room-dropdown-search {
+  background: #f8fafc;
+}
+
+.tp-room-dropdown-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  color: var(--tp-text-primary);
+  font-size: 0.78rem;
+}
+
+.tp-room-dropdown-search input:focus,
+.tp-room-dropdown-search input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border: none !important;
+}
+
+.tp-room-search-clear {
+  background: transparent;
+  border: none;
+  color: var(--tp-text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 2px;
+}
+
+.tp-room-dropdown-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 310px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}
+
+.tp-room-dropdown-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.tp-room-dropdown-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 999px;
+}
+
+.tp-room-item-rich {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--tp-text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tp-room-item-rich.is-selected {
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.tp-room-lang-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.25);
+}
+
+.tp-room-lang-badge.lang-python {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+  border-color: rgba(59, 130, 246, 0.3);
+}
+
+.tp-room-lang-badge.lang-javascript {
+  background: rgba(234, 179, 8, 0.16);
+  color: #facc15;
+  border-color: rgba(234, 179, 8, 0.3);
+}
+
+.tp-room-lang-badge.lang-cpp {
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+  border-color: rgba(99, 102, 241, 0.3);
+}
+
+.tp-room-lang-badge.lang-java {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+  border-color: rgba(244, 63, 94, 0.3);
+}
+
+.tp-room-item-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tp-room-item-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tp-room-item-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--tp-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tp-room-item-rich.is-selected .tp-room-item-title {
+  color: var(--tp-accent);
+}
+
+.tp-room-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.68rem;
+  color: var(--tp-text-muted);
+}
+
+.tp-room-meta-id {
+  font-family: ui-monospace, SFMono-Regular, monospace;
+}
+
+.tp-room-meta-vis,
+.tp-room-meta-members {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.tp-room-item-check {
+  color: var(--tp-accent);
+  flex-shrink: 0;
+}
+
+.tp-room-dropdown-empty {
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--tp-text-muted);
+}
+
 /* Loading Roller Spinner */
 .ce-roller-container {
   display: flex;

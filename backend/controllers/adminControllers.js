@@ -554,6 +554,7 @@ const getAllRooms = async (req, res) => {
     const total = await Room.countDocuments(query);
     const rooms = await Room.find(query)
       .populate("createdBy", "username email avatar")
+      .populate("participants.user", "username email avatar")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit);
@@ -562,9 +563,22 @@ const getAllRooms = async (req, res) => {
       id: r._id,
       roomId: r.roomId,
       title: r.title,
-      language: r.language,
-      isPrivate: r.isPrivate,
+      description: r.description || "",
+      language: r.language || "javascript",
+      isPrivate: !!r.isPrivate,
+      likesCount: r.likes ? r.likes.length : 0,
+      pendingRequestsCount: r.pendingRequests ? r.pendingRequests.length : 0,
+      kickedUsersCount: r.kickedUsers ? r.kickedUsers.length : 0,
       participantsCount: r.participants ? r.participants.length : 0,
+      participants: (r.participants || []).map((p) => ({
+        userId: p.user?._id || p.user,
+        username: p.user?.username || "Developer",
+        email: p.user?.email || "",
+        avatar: p.user?.avatar || "",
+        role: p.role || "MEMBER",
+        isMuted: !!p.isMuted,
+        joinedAt: p.joinedAt
+      })),
       createdBy: r.createdBy ? {
         id: r.createdBy._id,
         username: r.createdBy.username,
@@ -624,6 +638,200 @@ const deleteRoom = async (req, res) => {
     res.status(500).json({
       success: false,
       message: error.message || "Failed to delete room"
+    });
+  }
+};
+
+// 6b. Room Management: Update Room Metadata & Privacy
+const updateAdminRoom = async (req, res) => {
+  try {
+    const roomId = req.params.id;
+    const { title, description, language, isPrivate } = req.body;
+
+    const room = await Room.findOne({ $or: [{ _id: roomId.match(/^[0-9a-fA-F]{24}$/) ? roomId : null }, { roomId }] });
+    if (!room) {
+      return res.status(404).json({ success: false, message: "Room not found." });
+    }
+
+    if (typeof title === "string") {
+      const trimmedTitle = title.trim();
+      if (!trimmedTitle) {
+        return res.status(400).json({ success: false, message: "Room title cannot be empty." });
+      }
+      room.title = trimmedTitle;
+    }
+
+    if (typeof description === "string") {
+      room.description = description.trim().slice(0, 1000);
+    }
+
+    if (typeof language === "string" && language.trim()) {
+      room.language = language.trim().toLowerCase();
+    }
+
+    if (typeof isPrivate === "boolean") {
+      room.isPrivate = isPrivate;
+    }
+
+    room.lastActivity = new Date();
+    await room.save();
+
+    res.status(200).json({
+      success: true,
+      message: `Room "${room.title}" updated successfully.`,
+      room: {
+        id: room._id,
+        roomId: room.roomId,
+        title: room.title,
+        description: room.description || "",
+        language: room.language,
+        isPrivate: !!room.isPrivate,
+        lastActivity: room.lastActivity
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to update room"
+    });
+  }
+};
+
+// 6c. Room Management: Remove Participant from Room
+const removeRoomParticipant = async (req, res) => {
+  try {
+    const { id: roomId, userId } = req.params;
+    const room = await Room.findOne({ $or: [{ _id: roomId.match(/^[0-9a-fA-F]{24}$/) ? roomId : null }, { roomId }] });
+    if (!room) {
+      return res.status(404).json({ success: false, message: "Room not found." });
+    }
+
+    if (String(room.createdBy) === String(userId)) {
+      return res.status(400).json({ success: false, message: "Cannot remove the room owner." });
+    }
+
+    const beforeCount = room.participants.length;
+    room.participants = room.participants.filter((p) => String(p.user) !== String(userId));
+    if (room.participants.length === beforeCount) {
+      return res.status(404).json({ success: false, message: "Participant not found in this room." });
+    }
+
+    room.lastActivity = new Date();
+    await room.save();
+
+    res.status(200).json({
+      success: true,
+      message: "Participant removed from room.",
+      participantsCount: room.participants.length
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to remove participant"
+    });
+  }
+};
+
+// 6d. Room Management: Get Room Chat Messages
+const getRoomMessagesAdmin = async (req, res) => {
+  try {
+    const roomIdParam = req.params.id;
+    const room = await Room.findOne({ $or: [{ _id: roomIdParam.match(/^[0-9a-fA-F]{24}$/) ? roomIdParam : null }, { roomId: roomIdParam }] });
+    if (!room) {
+      return res.status(404).json({ success: false, message: "Room not found." });
+    }
+
+    const messages = await Message.find({ roomId: room.roomId })
+      .populate("sender", "username email avatar role")
+      .sort({ createdAt: 1 })
+      .limit(100);
+
+    const formatted = messages.map((m) => ({
+      id: m._id,
+      roomId: m.roomId,
+      username: m.sender?.username || m.username || "Deleted User",
+      avatar: m.sender?.avatar || "",
+      role: m.sender?.role || "user",
+      message: m.message,
+      createdAt: m.createdAt
+    }));
+
+    res.status(200).json({
+      success: true,
+      messages: formatted
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to fetch room messages"
+    });
+  }
+};
+
+// 6e. Room Management: Send Admin Broadcast Message to Room
+const sendAdminRoomMessage = async (req, res) => {
+  try {
+    const roomIdParam = req.params.id;
+    const text = (req.body?.message || "").trim();
+    if (!text) {
+      return res.status(400).json({ success: false, message: "Message cannot be empty." });
+    }
+
+    const room = await Room.findOne({ $or: [{ _id: roomIdParam.match(/^[0-9a-fA-F]{24}$/) ? roomIdParam : null }, { roomId: roomIdParam }] });
+    if (!room) {
+      return res.status(404).json({ success: false, message: "Room not found." });
+    }
+
+    const senderId = req.user._id;
+    const senderUsername = req.user.username || "Admin";
+    const created = await Message.create({
+      roomId: room.roomId,
+      sender: senderId,
+      username: senderUsername,
+      message: text
+    });
+
+    room.lastActivity = new Date();
+    await room.save();
+
+    const populatedMessage = {
+      id: created._id,
+      _id: created._id,
+      roomId: room.roomId,
+      sender: {
+        _id: senderId,
+        id: senderId,
+        username: senderUsername,
+        avatar: req.user.avatar || "",
+        email: req.user.email || ""
+      },
+      username: senderUsername,
+      message: text,
+      isPrivate: false,
+      createdAt: created.createdAt
+    };
+
+    const io = req.app.get("io");
+    if (io) {
+      io.to(room.roomId).emit("Receive-Message", populatedMessage);
+    }
+
+    res.status(201).json({
+      success: true,
+      message: {
+        id: created._id,
+        roomId: room.roomId,
+        username: senderUsername,
+        avatar: req.user.avatar || "",
+        role: req.user.role || "admin",
+        message: text,
+        createdAt: created.createdAt
+      }
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to send room message"
     });
   }
 };
@@ -1037,7 +1245,7 @@ const getAdminPosts = async (req, res) => {
         .limit(limit)
         .lean();
 
-      const usersWithContent = await Promise.all(users.map(async (u) => {
+      const usersWithContentRaw = await Promise.all(users.map(async (u) => {
         const posts = await Post.find({ author: u._id }).sort({ createdAt: -1 }).lean();
         const stories = await Story.find({ user: u._id }).sort({ createdAt: -1 }).lean();
         return {
@@ -1075,6 +1283,50 @@ const getAdminPosts = async (req, res) => {
         };
       }));
 
+      // Batch-fetch all reports for these posts (no N+1)
+      const allGroupedPostIds = usersWithContentRaw.flatMap(u => u.posts.map(p => String(p.id)));
+      const postReportsList = allGroupedPostIds.length > 0
+        ? await Report.find({ evidenceType: "POST", evidenceId: { $in: allGroupedPostIds } })
+            .populate("reporter", "username email avatar")
+            .populate("resolvedBy", "username")
+            .sort({ createdAt: -1 })
+            .lean()
+        : [];
+      const reportsByPostMap = {};
+      postReportsList.forEach(r => {
+        const key = String(r.evidenceId);
+        if (!reportsByPostMap[key]) reportsByPostMap[key] = [];
+        reportsByPostMap[key].push({
+          id: r._id,
+          reason: r.reason,
+          details: r.details,
+          status: r.status || "pending",
+          resolutionNotes: r.resolutionNotes || "",
+          resolvedAt: r.resolvedAt || null,
+          resolvedBy: r.resolvedBy?.username || null,
+          createdAt: r.createdAt,
+          reporter: r.reporter ? {
+            id: r.reporter._id,
+            username: r.reporter.username,
+            email: r.reporter.email,
+            avatar: r.reporter.avatar
+          } : { username: "Deleted User", email: "" }
+        });
+      });
+
+      const usersWithContent = usersWithContentRaw.map(u => ({
+        ...u,
+        posts: u.posts.map(p => {
+          const rList = reportsByPostMap[String(p.id)] || [];
+          return {
+            ...p,
+            reportsCount: rList.length,
+            pendingReportsCount: rList.filter(r => r.status === "pending").length,
+            reports: rList
+          };
+        })
+      }));
+
       // Also get overall overview stats for the stats cards
       const [
         totalPosts,
@@ -1083,7 +1335,9 @@ const getAdminPosts = async (req, res) => {
         featuredPosts,
         pinnedPosts,
         totalStories,
-        hiddenStories
+        hiddenStories,
+        reportedPostsCount,
+        pendingPostReportsCount
       ] = await Promise.all([
         Post.countDocuments(),
         Post.countDocuments({ status: "flagged" }),
@@ -1091,7 +1345,9 @@ const getAdminPosts = async (req, res) => {
         Post.countDocuments({ isFeatured: true }),
         Post.countDocuments({ isPinned: true }),
         Story.countDocuments(),
-        Story.countDocuments({ status: "hidden" })
+        Story.countDocuments({ status: "hidden" }),
+        Report.countDocuments({ evidenceType: "POST" }),
+        Report.countDocuments({ evidenceType: "POST", status: "pending" })
       ]);
 
       return res.status(200).json({
@@ -1105,7 +1361,9 @@ const getAdminPosts = async (req, res) => {
           featuredPosts,
           pinnedPosts,
           totalStories,
-          hiddenStories
+          hiddenStories,
+          reportedPostsCount,
+          pendingPostReportsCount
         },
         pagination: {
           page,
@@ -1865,7 +2123,14 @@ const toggleAdminStoryFeature = async (req, res) => {
 const adminGetReports = async (req, res) => {
   try {
     const status = req.query.status || "pending";
-    const reports = await Report.find({ status })
+    const reportQuery = {};
+    if (status && status !== "all") {
+      reportQuery.status = status;
+    }
+    if (req.query.userId) {
+      reportQuery.reportedUser = req.query.userId;
+    }
+    const reports = await Report.find(reportQuery)
       .populate("reporter", "username email avatar")
       .populate("reportedUser", "username email avatar isSuspended accountStatus accountHealth loginHistory totalWarnings totalViolations")
       .populate("resolvedBy", "username")
@@ -2228,6 +2493,10 @@ module.exports = {
   updateUserRole,
   updateUserTitle,
   getAllRooms,
+  updateAdminRoom,
+  removeRoomParticipant,
+  getRoomMessagesAdmin,
+  sendAdminRoomMessage,
   deleteRoom,
   getAllRatings,
   deleteRating,

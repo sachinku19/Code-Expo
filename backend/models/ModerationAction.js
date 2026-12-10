@@ -24,7 +24,13 @@ const moderationActionSchema = new mongoose.Schema({
       "Temporary Restriction",
       "Suspension",
       "Ban",
-      "Account Reactivated"
+      "Account Reactivated",
+      "Pin Post",
+      "Feature Post",
+      "Featured by Admin",
+      "Story Hidden",
+      "Story Restored",
+      "Story Deleted"
     ]
   },
   postId: {

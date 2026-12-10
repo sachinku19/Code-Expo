@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   FolderKanban, ClipboardList, LayoutDashboard, Search, Filter, ArrowUpDown,
   Plus, Check, X, Calendar, AlertCircle, Play, ShieldAlert, Award, Loader2,
-  NotebookPen, ChevronDown, DoorOpen
+  NotebookPen, ChevronDown, DoorOpen, Lock, Globe, Users
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -68,6 +68,7 @@ export default function TaskPlanner({ roomId: editorRoomId }) {
   const [roomDetails, setRoomDetails] = useState(null);
   const [currentUserRole, setCurrentUserRole] = useState("MEMBER");
   const [showRoomDropdown, setShowRoomDropdown] = useState(false);
+  const [roomDropdownSearch, setRoomDropdownSearch] = useState("");
 
   // Selected task details overlay
   const [selectedTask, setSelectedTask] = useState(null);
@@ -528,18 +529,33 @@ export default function TaskPlanner({ roomId: editorRoomId }) {
                   gap: "8px",
                   fontWeight: "600",
                   padding: "7px 12px",
-                  borderRadius: "8px",
+                  borderRadius: "10px",
                   background: "var(--tp-card-bg)",
                   border: "1.5px solid var(--tp-accent)",
                   color: "var(--tp-text-primary)",
                   cursor: "pointer",
                   fontSize: "0.825rem",
+                  maxWidth: "260px",
                   transition: "all 0.2s ease"
                 }}
               >
-                <DoorOpen size={15} style={{ color: "var(--tp-accent)" }} />
-                <span>{myRooms.find(r => r.roomId === selectedRoomId)?.roomName || selectedRoomId}</span>
-                <ChevronDown size={14} style={{ opacity: 0.6 }} />
+                <DoorOpen size={15} style={{ color: "var(--tp-accent)", flexShrink: 0 }} />
+                {(() => {
+                  const activeObj = myRooms.find(r => r.roomId === selectedRoomId);
+                  const activeTitle = activeObj?.title || activeObj?.roomName || selectedRoomId;
+                  const activeLang = (activeObj?.language || "").toUpperCase();
+                  return (
+                    <>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        {activeTitle}
+                      </span>
+                      {activeLang && (
+                        <span className="tp-room-trigger-lang">{activeLang}</span>
+                      )}
+                    </>
+                  );
+                })()}
+                <ChevronDown size={14} style={{ opacity: 0.65, flexShrink: 0 }} />
               </button>
 
               {showRoomDropdown && (
@@ -548,57 +564,98 @@ export default function TaskPlanner({ roomId: editorRoomId }) {
                     style={{ position: "fixed", top: 0, left: 0, right: 0, bottom: 0, zIndex: 998 }}
                     onClick={() => setShowRoomDropdown(false)}
                   />
-                  <div
-                    className="room-dropdown-menu fade-in-up"
-                    style={{
-                      position: "absolute",
-                      top: "calc(100% + 6px)",
-                      left: 0,
-                      zIndex: 999,
-                      background: "var(--tp-card-bg)",
-                      border: "1px solid var(--tp-border)",
-                      borderRadius: "8px",
-                      boxShadow: "var(--tp-shadow)",
-                      minWidth: "220px",
-                      padding: "4px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "2px"
-                    }}
-                  >
-                    {myRooms.map(room => {
-                      const isSelected = room.roomId === selectedRoomId;
-                      return (
+                  <div className="room-dropdown-menu tp-room-dropdown-rich fade-in-up">
+                    <div className="tp-room-dropdown-search">
+                      <Search size={13} style={{ color: "var(--tp-text-muted)", flexShrink: 0 }} />
+                      <input
+                        type="text"
+                        placeholder="Search room name, ID, or language..."
+                        value={roomDropdownSearch}
+                        onChange={(e) => setRoomDropdownSearch(e.target.value)}
+                        onClick={(e) => e.stopPropagation()}
+                        autoFocus
+                      />
+                      {roomDropdownSearch && (
                         <button
-                          key={room.roomId}
-                          onClick={() => {
-                            setSelectedRoomId(room.roomId);
-                            setShowRoomDropdown(false);
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRoomDropdownSearch("");
                           }}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "8px",
-                            padding: "8px 12px",
-                            borderRadius: "6px",
-                            border: "none",
-                            background: isSelected ? "rgba(99, 102, 241, 0.08)" : "transparent",
-                            color: isSelected ? "var(--tp-accent)" : "var(--tp-text-primary)",
-                            fontWeight: isSelected ? "700" : "500",
-                            textAlign: "left",
-                            cursor: "pointer",
-                            fontSize: "0.825rem",
-                            transition: "all 0.15s ease"
-                          }}
-                          className="room-dropdown-item"
+                          className="tp-room-search-clear"
+                          title="Clear"
                         >
-                          <DoorOpen size={14} style={{ opacity: isSelected ? 1 : 0.6, color: isSelected ? "var(--tp-accent)" : "inherit" }} />
-                          <span style={{ textOverflow: "ellipsis", overflow: "hidden", whiteSpace: "nowrap", flexGrow: 1 }}>
-                            {room.roomName || room.roomId}
-                          </span>
+                          <X size={12} />
                         </button>
-                      );
-                    })}
+                      )}
+                    </div>
+
+                    <div className="tp-room-dropdown-list">
+                      {(() => {
+                        const q = roomDropdownSearch.trim().toLowerCase();
+                        const filteredRooms = q
+                          ? myRooms.filter(r =>
+                              (r.title || r.roomName || "").toLowerCase().includes(q) ||
+                              (r.roomId || "").toLowerCase().includes(q) ||
+                              (r.language || "").toLowerCase().includes(q)
+                            )
+                          : myRooms;
+
+                        if (filteredRooms.length === 0) {
+                          return (
+                            <div className="tp-room-dropdown-empty">
+                              No rooms match "{roomDropdownSearch}"
+                            </div>
+                          );
+                        }
+
+                        return filteredRooms.map(room => {
+                          const isSelected = room.roomId === selectedRoomId;
+                          const displayTitle = room.title || room.roomName || "Untitled Workspace";
+                          const lang = (room.language || "CODE").toUpperCase();
+                          const langShort = lang === "JAVASCRIPT" ? "JS" : lang === "PYTHON" ? "PY" : lang === "TYPESCRIPT" ? "TS" : lang.slice(0, 4);
+                          const membersCount = room.participants?.length || 1;
+
+                          return (
+                            <button
+                              key={room.roomId}
+                              type="button"
+                              onClick={() => {
+                                setSelectedRoomId(room.roomId);
+                                setShowRoomDropdown(false);
+                                setRoomDropdownSearch("");
+                              }}
+                              className={`room-dropdown-item tp-room-item-rich ${isSelected ? "is-selected" : ""}`}
+                            >
+                              <div className={`tp-room-lang-badge lang-${lang.toLowerCase()}`}>
+                                {langShort}
+                              </div>
+                              <div className="tp-room-item-info">
+                                <div className="tp-room-item-title-row">
+                                  <span className="tp-room-item-title">{displayTitle}</span>
+                                </div>
+                                <div className="tp-room-item-meta">
+                                  <span className="tp-room-meta-id">#{room.roomId}</span>
+                                  <span className="tp-room-meta-dot">·</span>
+                                  <span className="tp-room-meta-vis">
+                                    {room.isPrivate ? <Lock size={10} /> : <Globe size={10} />}
+                                    {room.isPrivate ? "Private" : "Public"}
+                                  </span>
+                                  <span className="tp-room-meta-dot">·</span>
+                                  <span className="tp-room-meta-members">
+                                    <Users size={10} />
+                                    {membersCount}
+                                  </span>
+                                </div>
+                              </div>
+                              {isSelected && (
+                                <Check size={14} className="tp-room-item-check" />
+                              )}
+                            </button>
+                          );
+                        });
+                      })()}
+                    </div>
                   </div>
                 </>
               )}
