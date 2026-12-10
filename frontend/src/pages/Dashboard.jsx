@@ -78,7 +78,7 @@ import {
   Heart, Bookmark, UserPlus, UserCheck, ArrowLeft, Flame, Trophy, Calendar, Share2,
   Megaphone, Wrench, Award, Compass, MessageSquare, LayoutGrid, Image, Play, MapPin, MoreVertical, Trash2, Edit3,
   Volume2, VolumeX, Radio, GitPullRequest, Send, DoorOpen, FileText, Video,
-  Rss, NotebookPen, SquareCode, Gem, Star, LogOut
+  Rss, NotebookPen, SquareCode, Gem, Star, LogOut, Link2, GitBranch
 } from "lucide-react";
 import {
   toggleFollowUser,
@@ -12489,7 +12489,10 @@ function Dashboard() {
 
                         {settingsTab === "integrations" && (
                           <div className="settings-pane-form integrations-pane">
-                            <h3>Integrations & API Services</h3>
+                            <div className="integrations-pane-title-row">
+                              <Link2 size={18} style={{ color: "#f59e0b", flexShrink: 0 }} />
+                              <h3>Integrations & API Services</h3>
+                            </div>
                             <p>Connect your account to third-party services and generate personal API tokens for CLI tool access.</p>
 
                             {/* GitHub Integration Section */}
@@ -12497,7 +12500,7 @@ function Dashboard() {
                               <div className="integration-card-header">
                                 <div className="integration-service-meta">
                                   <div className="integration-icon-bg github">
-                                    <Code size={18} style={{ color: "#fff" }} />
+                                    <DashboardGithubIcon size={18} />
                                   </div>
                                   <div>
                                     <h4>GitHub Integration</h4>
@@ -12505,9 +12508,9 @@ function Dashboard() {
                                   </div>
                                 </div>
                                 {gitConnectionInfo ? (
-                                  <span className="badge-status-new success">Connected</span>
+                                  <span className="badge-status-new success"><span className="status-dot" /> Connected</span>
                                 ) : (
-                                  <span className="badge-status-new danger">Disconnected</span>
+                                  <span className="badge-status-new danger"><span className="status-dot" /> Disconnected</span>
                                 )}
                               </div>
 
@@ -12567,21 +12570,26 @@ function Dashboard() {
                                   <div className="settings-form-row">
                                     <div className="settings-form-field flex-1">
                                       <label>Default Branch</label>
-                                      <input
-                                        type="text"
-                                        value={gitDefaultBranch}
-                                        onChange={(e) => setGitDefaultBranch(e.target.value)}
-                                        placeholder="main"
-                                      />
+                                      <div className="integration-branch-input-wrap">
+                                        <GitBranch size={14} className="integration-branch-icon" />
+                                        <input
+                                          type="text"
+                                          value={gitDefaultBranch}
+                                          onChange={(e) => setGitDefaultBranch(e.target.value)}
+                                          placeholder="main"
+                                        />
+                                        <ChevronDown size={14} className="integration-branch-chevron" />
+                                      </div>
                                     </div>
                                     <div className="settings-form-field flex-1" style={{ justifyContent: "flex-end" }}>
                                       <button
                                         type="submit"
-                                        className="settings-save-btn"
+                                        className="settings-save-btn integration-cta-btn"
                                         disabled={isVerifyingGit}
                                         style={{ width: "100%", alignSelf: "unset" }}
                                       >
-                                        {isVerifyingGit ? "Verifying..." : "Verify & Connect"}
+                                        <Link2 size={14} />
+                                        <span>{isVerifyingGit ? "Verifying..." : "Verify & Connect"}</span>
                                       </button>
                                     </div>
                                   </div>
@@ -12589,19 +12597,24 @@ function Dashboard() {
                               )}
                             </div>
 
-                            <div className="settings-divider-horizontal" />
-
                             {/* Personal API Keys Section */}
                             <div className="integration-card-wrapper api-keys-section">
-                              <h4>Personal Access Keys</h4>
-                              <p className="section-desc-sub text-muted" style={{ marginTop: "-10px", marginBottom: "16px", fontSize: "0.78rem" }}>
-                                Generate secure tokens to interface with the CODE-EXPO command line tools and automated runners.
-                              </p>
+                              <div className="integration-card-header">
+                                <div className="integration-service-meta">
+                                  <div className="integration-icon-bg keys">
+                                    <Key size={17} style={{ color: "#e2e8f0" }} />
+                                  </div>
+                                  <div>
+                                    <h4>Personal Access Keys</h4>
+                                    <span className="integration-desc-small">Generate secure tokens to interface with the CODE-EXPO command line tools and automated runners.</span>
+                                  </div>
+                                </div>
+                              </div>
 
                               <div className="generate-api-key-form">
                                 <div className="settings-form-field">
                                   <label>New Key Identifier / Name</label>
-                                  <div style={{ display: "flex", gap: "12px" }}>
+                                  <div className="integration-key-input-row">
                                     <input
                                       type="text"
                                       placeholder="e.g. VSCode-Local-Dev"
@@ -12611,13 +12624,14 @@ function Dashboard() {
                                     />
                                     <button
                                       type="button"
-                                      className="settings-save-btn"
+                                      className="settings-save-btn integration-cta-btn"
                                       onClick={() => {
                                         handleGenerateApiKey(apiKeyName);
                                         setApiKeyName("");
                                       }}
                                     >
-                                      Generate Key
+                                      <Key size={14} />
+                                      <span>Generate Key</span>
                                     </button>
                                   </div>
                                 </div>
@@ -12648,9 +12662,9 @@ function Dashboard() {
                               )}
 
                               <div className="active-keys-table-container">
-                                <h5>Active Keys</h5>
+                                {apiKeys.length > 0 && <h5>Active Keys</h5>}
                                 {apiKeys.length === 0 ? (
-                                  <p className="no-active-keys-hint">No active API keys found. Generate one above to get started.</p>
+                                  <p className="no-active-keys-hint">No active personal access keys. Generate your first key above.</p>
                                 ) : (
                                   <div className="keys-list-container">
                                     {apiKeys.map(key => (
