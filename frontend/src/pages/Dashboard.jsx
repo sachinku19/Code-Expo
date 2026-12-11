@@ -2255,10 +2255,37 @@ function Dashboard() {
   );
   const tabScrollPositionsRef = useRef({});
   const prevMobileSectionRef = useRef(activeSection);
+  const [mobileSlideDir, setMobileSlideDir] = useState("none");
+  const skipNextMobileAnimRef = useRef(false);
+  const swipeRafRef = useRef(null);
+  const mobileSwipeContainerRef = useRef(null);
+  const mobileSwipeStateRef = useRef({
+    active: false,
+    locked: null,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    lastDx: 0,
+    neighborId: null,
+    containerWidth: 360,
+    mainTop: 56,
+    mainHeight: 600,
+    padTop: "0px",
+    padLeft: "0px",
+    padRight: "0px",
+    bgColor: ""
+  });
 
   useEffect(() => {
     if (isMobileTransition && MOBILE_PRIMARY_TABS.includes(activeSection)) {
-      setVisitedPrimaryTabs((prev) => (prev.includes(activeSection) ? prev : [...prev, activeSection]));
+      const idx = MOBILE_PRIMARY_TABS.indexOf(activeSection);
+      const toEnsure = [activeSection];
+      if (idx > 0) toEnsure.push(MOBILE_PRIMARY_TABS[idx - 1]);
+      if (idx < MOBILE_PRIMARY_TABS.length - 1) toEnsure.push(MOBILE_PRIMARY_TABS[idx + 1]);
+      setVisitedPrimaryTabs((prev) => {
+        const missing = toEnsure.filter((t) => !prev.includes(t));
+        return missing.length > 0 ? [...prev, ...missing] : prev;
+      });
     }
   }, [isMobileTransition, activeSection, MOBILE_PRIMARY_TABS]);
 
@@ -2269,6 +2296,35 @@ function Dashboard() {
     }
     const scrollEl = document.querySelector(".ce-main-content");
     const prevTab = prevMobileSectionRef.current;
+    if (prevTab && prevTab !== activeSection) {
+      if (skipNextMobileAnimRef.current) {
+        skipNextMobileAnimRef.current = false;
+        setMobileSlideDir("none");
+      } else {
+        const prevIdx = MOBILE_PRIMARY_TABS.indexOf(prevTab);
+        const nextIdx = MOBILE_PRIMARY_TABS.indexOf(activeSection);
+        if (prevIdx !== -1 && nextIdx !== -1) {
+          setMobileSlideDir(nextIdx > prevIdx ? "from-right" : "from-left");
+        } else {
+          setMobileSlideDir("none");
+        }
+      }
+      // Clean up any leftover swipe transforms only AFTER React commits the new activeSection
+      requestAnimationFrame(() => {
+        const panes = mobileSwipeContainerRef.current?.querySelectorAll(".ce-mobile-tab-pane");
+        panes?.forEach((pane) => {
+          pane.classList.remove("is-swiping-neighbor", "is-swiping-active");
+          pane.style.transition = "";
+          pane.style.transform = "";
+          pane.style.top = "";
+          pane.style.height = "";
+          pane.style.paddingTop = "";
+          pane.style.paddingLeft = "";
+          pane.style.paddingRight = "";
+          pane.style.backgroundColor = "";
+        });
+      });
+    }
     if (prevTab && prevTab !== activeSection && scrollEl) {
       tabScrollPositionsRef.current[prevTab] = scrollEl.scrollTop;
     }
@@ -2322,6 +2378,213 @@ function Dashboard() {
     const searchStr = params.toString();
     navigate(searchStr ? `${path}?${searchStr}` : path, { replace: false });
   }, [location.search, navigate]);
+
+  const shouldIgnoreMobileSwipe = useCallback((target) => {
+    if (!target || typeof target.closest !== "function") return true;
+    if (
+      target.closest(
+        'input, textarea, select, [contenteditable="true"], [role="dialog"], .story-viewer-overlay, .ce-chat-conversation-active, .mobile-detail-open, .admin-modal-overlay, .modal-overlay'
+      )
+    ) {
+      return true;
+    }
+    let el = target;
+    const boundary = mobileSwipeContainerRef.current;
+    while (el && el !== boundary && el !== document.body) {
+      const style = window.getComputedStyle(el);
+      const ox = style.overflowX;
+      if ((ox === "auto" || ox === "scroll") && el.scrollWidth > el.clientWidth + 6) {
+        return true;
+      }
+      el = el.parentElement;
+    }
+    return false;
+  }, []);
+
+  const handleMobileTouchStart = useCallback((e) => {
+    if (!isMobileTransition || !MOBILE_PRIMARY_TABS.includes(activeSection)) return;
+    if (e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    if (touch.clientX < 18 || touch.clientX > window.innerWidth - 18) return;
+    if (shouldIgnoreMobileSwipe(e.target)) return;
+
+    const container = mobileSwipeContainerRef.current;
+    const mainEl = document.querySelector(".ce-main-content");
+    const mainRect = mainEl ? mainEl.getBoundingClientRect() : null;
+    const containerCs = container ? window.getComputedStyle(container) : null;
+    const mainCs = mainEl ? window.getComputedStyle(mainEl) : null;
+    const width = container?.clientWidth || window.innerWidth || 360;
+    mobileSwipeStateRef.current = {
+      active: true,
+      locked: null,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      lastDx: 0,
+      neighborId: null,
+      containerWidth: width,
+      mainTop: mainRect ? mainRect.top : 56,
+      mainHeight: mainRect ? mainRect.height : window.innerHeight - 116,
+      padTop: containerCs ? containerCs.paddingTop : "0px",
+      padLeft: containerCs ? containerCs.paddingLeft : "0px",
+      padRight: containerCs ? containerCs.paddingRight : "0px",
+      bgColor: mainCs ? mainCs.backgroundColor : ""
+    };
+  }, [isMobileTransition, activeSection, MOBILE_PRIMARY_TABS, shouldIgnoreMobileSwipe]);
+
+  const handleMobileTouchMove = useCallback((e) => {
+    const st = mobileSwipeStateRef.current;
+    if (!st.active || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    const dx = touch.clientX - st.startX;
+    const dy = touch.clientY - st.startY;
+
+    if (!st.locked) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dy) >= Math.abs(dx) * 0.9) {
+        st.locked = "vertical";
+        st.active = false;
+        return;
+      }
+      st.locked = "horizontal";
+    }
+
+    if (st.locked === "horizontal") {
+      const idx = MOBILE_PRIMARY_TABS.indexOf(activeSection);
+      const nextId = dx < 0
+        ? (idx < MOBILE_PRIMARY_TABS.length - 1 ? MOBILE_PRIMARY_TABS[idx + 1] : null)
+        : (idx > 0 ? MOBILE_PRIMARY_TABS[idx - 1] : null);
+
+      st.lastDx = dx;
+      st.neighborId = nextId;
+
+      if (swipeRafRef.current) cancelAnimationFrame(swipeRafRef.current);
+      swipeRafRef.current = requestAnimationFrame(() => {
+        const container = mobileSwipeContainerRef.current;
+        if (!container) return;
+        const activePane = container.querySelector(".ce-mobile-tab-pane.is-active");
+        const prevNeighbor = container.querySelector(".ce-mobile-tab-pane.is-swiping-neighbor");
+        const neighborPane = nextId ? container.querySelector(`.ce-mobile-tab-pane[data-mobile-tab="${nextId}"]`) : null;
+
+        if (prevNeighbor && prevNeighbor !== neighborPane) {
+          prevNeighbor.classList.remove("is-swiping-neighbor");
+          prevNeighbor.style.transform = "";
+          prevNeighbor.style.transition = "";
+          prevNeighbor.style.top = "";
+          prevNeighbor.style.height = "";
+          prevNeighbor.style.paddingTop = "";
+          prevNeighbor.style.paddingLeft = "";
+          prevNeighbor.style.paddingRight = "";
+          prevNeighbor.style.backgroundColor = "";
+        }
+
+        if (!neighborPane) {
+          // Rubber-band resistance at edges (Home / Profile)
+          const edgeDx = Math.max(-42, Math.min(42, dx * 0.28));
+          if (activePane) {
+            activePane.classList.add("is-swiping-active");
+            activePane.style.transition = "none";
+            activePane.style.transform = `translate3d(${edgeDx}px, 0, 0)`;
+          }
+          return;
+        }
+
+        const w = st.containerWidth;
+        const clampedDx = dx < 0 ? Math.max(-w, dx) : Math.min(w, dx);
+        const neighborOffset = (dx < 0 ? w : -w) + clampedDx;
+
+        if (activePane) {
+          activePane.classList.add("is-swiping-active");
+          activePane.style.transition = "none";
+          activePane.style.transform = `translate3d(${clampedDx}px, 0, 0)`;
+        }
+        neighborPane.classList.add("is-swiping-neighbor");
+        neighborPane.style.top = `${st.mainTop}px`;
+        neighborPane.style.height = `${st.mainHeight}px`;
+        neighborPane.style.paddingTop = st.padTop;
+        neighborPane.style.paddingLeft = st.padLeft;
+        neighborPane.style.paddingRight = st.padRight;
+        if (st.bgColor) neighborPane.style.backgroundColor = st.bgColor;
+        neighborPane.style.transition = "none";
+        neighborPane.style.transform = `translate3d(${neighborOffset}px, 0, 0)`;
+      });
+    }
+  }, [activeSection, MOBILE_PRIMARY_TABS]);
+
+  const handleMobileTouchEnd = useCallback(() => {
+    const st = mobileSwipeStateRef.current;
+    if (!st.active) return;
+    mobileSwipeStateRef.current.active = false;
+    if (swipeRafRef.current) {
+      cancelAnimationFrame(swipeRafRef.current);
+      swipeRafRef.current = null;
+    }
+
+    const container = mobileSwipeContainerRef.current;
+    const activePane = container?.querySelector(".ce-mobile-tab-pane.is-active");
+    const neighborPane = st.neighborId
+      ? container?.querySelector(`.ce-mobile-tab-pane[data-mobile-tab="${st.neighborId}"]`)
+      : null;
+
+    const cleanupPanes = () => {
+      if (activePane) {
+        activePane.classList.remove("is-swiping-active");
+        activePane.style.transition = "";
+        activePane.style.transform = "";
+      }
+      if (neighborPane) {
+        neighborPane.classList.remove("is-swiping-neighbor");
+        neighborPane.style.transition = "";
+        neighborPane.style.transform = "";
+        neighborPane.style.top = "";
+        neighborPane.style.height = "";
+        neighborPane.style.paddingTop = "";
+        neighborPane.style.paddingLeft = "";
+        neighborPane.style.paddingRight = "";
+        neighborPane.style.backgroundColor = "";
+      }
+    };
+
+    if (st.locked !== "horizontal") {
+      cleanupPanes();
+      return;
+    }
+
+    const dx = st.lastDx;
+    const w = st.containerWidth;
+    const elapsed = Math.max(1, Date.now() - st.startTime);
+    const velocity = Math.abs(dx) / elapsed;
+    const shouldSwitch = !!neighborPane && (Math.abs(dx) > w * 0.24 || (Math.abs(dx) > 30 && velocity > 0.32));
+    const ease = "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)";
+
+    if (shouldSwitch && st.neighborId) {
+      const targetId = st.neighborId;
+      const exitX = dx < 0 ? -w : w;
+      if (activePane) {
+        activePane.style.transition = ease;
+        activePane.style.transform = `translate3d(${exitX}px, 0, 0)`;
+      }
+      if (neighborPane) {
+        neighborPane.style.transition = ease;
+        neighborPane.style.transform = "translate3d(0px, 0, 0)";
+      }
+      setTimeout(() => {
+        skipNextMobileAnimRef.current = true;
+        setActiveSection(targetId);
+      }, 240);
+    } else {
+      const resetX = dx < 0 ? w : -w;
+      if (activePane) {
+        activePane.style.transition = ease;
+        activePane.style.transform = "translate3d(0px, 0, 0)";
+      }
+      if (neighborPane) {
+        neighborPane.style.transition = ease;
+        neighborPane.style.transform = `translate3d(${resetX}px, 0, 0)`;
+      }
+      setTimeout(cleanupPanes, 240);
+    }
+  }, [setActiveSection]);
   const [selectedRoomDetails, setSelectedRoomDetails] = useState(null);
   const [selectedActivityMsg, setSelectedActivityMsg] = useState(null);
   const [selectedRoomLikes, setSelectedRoomLikes] = useState([]);
@@ -5222,10 +5485,14 @@ function Dashboard() {
       );
     }
     if (!visitedPrimaryTabs.includes(id) && !isActive) return null;
+    const slideClass = isActive
+      ? (mobileSlideDir === "from-right" ? " slide-from-right" : mobileSlideDir === "from-left" ? " slide-from-left" : " no-slide-anim")
+      : "";
     return (
       <div
         key={`mobile-pane-${id}`}
-        className={`ce-mobile-tab-pane ${isActive ? "is-active" : "is-hidden"}${className ? ` ${className}` : ""}`}
+        data-mobile-tab={id}
+        className={`ce-mobile-tab-pane ${isActive ? "is-active" : "is-hidden"}${slideClass}${className ? ` ${className}` : ""}`}
         style={style}
         aria-hidden={!isActive}
       >
@@ -5242,7 +5509,14 @@ function Dashboard() {
       onSearchSelect={handleSearchSelect}
       joinRequests={joinRequests}
     >
-      <div className={`ce-dashboard-container ${activeSection === "feed" ? "feed-layout-active" : ""} ${activeSection === "messages" ? "messages-layout-active" : ""}`}>
+      <div
+        ref={mobileSwipeContainerRef}
+        className={`ce-dashboard-container ${activeSection === "feed" ? "feed-layout-active" : ""} ${activeSection === "messages" ? "messages-layout-active" : ""}`}
+        onTouchStart={isMobileTransition ? handleMobileTouchStart : undefined}
+        onTouchMove={isMobileTransition ? handleMobileTouchMove : undefined}
+        onTouchEnd={isMobileTransition ? handleMobileTouchEnd : undefined}
+        onTouchCancel={isMobileTransition ? handleMobileTouchEnd : undefined}
+      >
         {(() => {
           const sectionsContent = (
             <>
