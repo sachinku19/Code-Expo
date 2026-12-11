@@ -129,6 +129,7 @@ export default function CallOverlay() {
     callError,
     clearCallError,
     networkQuality,
+    facingMode,
     switchCamera,
     audioDevices,
     videoDevices,
@@ -276,7 +277,12 @@ export default function CallOverlay() {
 
         {activeCall.status === "incoming" ? (
           <div className="incoming-call-screen">
-            <div className="audio-stream-container">
+            <div className="incoming-caller-hero">
+              <span className="incoming-call-type-pill">
+                {activeCall.type === "video" ? <Video size={13} /> : <Phone size={13} />}
+                <span>{getStatusLabel(activeCall, callDuration)}</span>
+              </span>
+
               <div className="audio-avatar-wrapper">
                 <div className="pulsing-avatar-ring animating"></div>
                 <div className="pulsing-avatar large">
@@ -289,34 +295,40 @@ export default function CallOverlay() {
                   )}
                 </div>
               </div>
-              <h3 className="call-partner-name">{partnerDisplayName}</h3>
+
+              <h3 className="call-partner-name">
+                {isGroup ? partnerDisplayName : `@${partnerDisplayName}`}
+              </h3>
               <span className="call-status">
-                {getStatusLabel(activeCall, callDuration)}
+                {isGroup && activeCall.caller
+                  ? `Group call started by @${activeCall.caller.username}`
+                  : "CodeExpo Encrypted Call"}
               </span>
-              {isGroup && activeCall.caller && (
-                <div className="call-initiator-info">
-                  Started by @{activeCall.caller.username}
-                </div>
-              )}
             </div>
 
             <div className="call-control-panel incoming-actions">
-              <button
-                type="button"
-                onClick={handleAcceptCall}
-                className="control-btn accept-call"
-                title="Accept Call"
-              >
-                <Phone size={22} />
-              </button>
-              <button
-                type="button"
-                onClick={handleDeclineCall}
-                className="control-btn hang-up"
-                title="Decline Call"
-              >
-                <PhoneOff size={22} />
-              </button>
+              <div className="incoming-action-item">
+                <button
+                  type="button"
+                  onClick={handleDeclineCall}
+                  className="control-btn hang-up"
+                  title="Decline Call"
+                >
+                  <PhoneOff size={24} />
+                </button>
+                <span className="incoming-action-label">Decline</span>
+              </div>
+              <div className="incoming-action-item">
+                <button
+                  type="button"
+                  onClick={handleAcceptCall}
+                  className="control-btn accept-call"
+                  title="Accept Call"
+                >
+                  {activeCall.type === "video" ? <Video size={24} /> : <Phone size={24} />}
+                </button>
+                <span className="incoming-action-label">Accept</span>
+              </div>
             </div>
           </div>
         ) : (
@@ -326,10 +338,24 @@ export default function CallOverlay() {
                 <div className={`video-streams-container ${gridClass}`}>
                   {remoteStreamsArray.length === 0 ? (
                     <div className="video-box remote-video simulated-placeholder">
-                      <div className="spinner-glow"></div>
-                      <span className="calling-text">
-                        {getStatusLabel(activeCall, callDuration)}
-                      </span>
+                      <div className="call-waiting-stage">
+                        <div className="audio-avatar-wrapper">
+                          <div className="pulsing-avatar-ring animating"></div>
+                          <div className="pulsing-avatar large">
+                            {activeCall.partner?.avatar ? (
+                              <img src={activeCall.partner.avatar} alt={partnerDisplayName} />
+                            ) : (
+                              <div className="user-avatar-placeholder">
+                                {partnerDisplayName.charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <h3 className="call-partner-name">{partnerDisplayName}</h3>
+                        <span className="calling-text">
+                          {getStatusLabel(activeCall, callDuration)}
+                        </span>
+                      </div>
                     </div>
                   ) : (
                     remoteStreamsArray.map((feed) => (
@@ -344,7 +370,13 @@ export default function CallOverlay() {
 
                   <div className={`video-box local-video ${isGroup ? "group-tile" : ""}`}>
                     {localStream && !isVideoOff ? (
-                      <video ref={localVideoRef} autoPlay playsInline muted className="local-video-element" />
+                      <video
+                        ref={localVideoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        className={`local-video-element ${facingMode === "environment" ? "is-rear-camera" : ""}`}
+                      />
                     ) : (
                       <div className="local-video-placeholder">
                         <User size={32} />

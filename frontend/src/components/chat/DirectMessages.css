@@ -3357,13 +3357,13 @@
   color: #4b5563 !important;
 }
 
-.light .call-theme-glassmorphism .control-btn:not(.hang-up) {
+.light .call-theme-glassmorphism .control-btn:not(.hang-up):not(.accept-call) {
   background: rgba(0, 0, 0, 0.04) !important;
   border-color: rgba(0, 0, 0, 0.08) !important;
   color: #1f2937 !important;
 }
 
-.light .call-theme-glassmorphism .control-btn:not(.hang-up):hover {
+.light .call-theme-glassmorphism .control-btn:not(.hang-up):not(.accept-call):hover {
   background: rgba(0, 0, 0, 0.08) !important;
 }
 
@@ -3381,7 +3381,7 @@
 
 .light .call-theme-glassmorphism .call-minimize-toggle-btn svg,
 .light .call-theme-glassmorphism .call-resize-toggle-btn svg,
-.light .call-theme-glassmorphism .control-btn:not(.hang-up) svg {
+.light .call-theme-glassmorphism .control-btn:not(.hang-up):not(.accept-call) svg {
   color: #1f2937 !important;
   stroke: #1f2937 !important;
 }
@@ -7036,4 +7036,372 @@
   font-size: 0.76rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* ==========================================================================
+   WHATSAPP-INSPIRED CALL OVERLAY POLISH & MOBILE FULL-BLEED STAGE
+   ========================================================================== */
+.local-video-element.is-rear-camera {
+  transform: none !important;
+}
+
+.call-waiting-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  text-align: center;
+}
+
+.call-container:not(.minimized) .video-box.remote-video.simulated-placeholder {
+  background: radial-gradient(circle at 50% 35%, rgba(99, 102, 241, 0.18), rgba(11, 14, 20, 0.96) 72%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+}
+
+.call-container:not(.minimized) .call-waiting-stage .call-partner-name {
+  color: #f8fafc !important;
+  margin: 4px 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.call-container:not(.minimized) .call-waiting-stage .calling-text {
+  color: rgba(226, 232, 240, 0.78) !important;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 768px) {
+  .dm-call-overlay:not(.minimized) {
+    z-index: 250000 !important;
+    padding: 0 !important;
+    align-items: stretch !important;
+    justify-content: stretch !important;
+    background: #090b10 !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-container:not(.minimized) {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    border-radius: 0 !important;
+    border: none !important;
+    padding: 0 !important;
+    background: #0b0e14 !important;
+    color: #f8fafc !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-header {
+    padding: max(12px, env(safe-area-inset-top)) 14px 10px !important;
+    gap: 8px !important;
+    background: linear-gradient(180deg, rgba(9, 11, 16, 0.92), rgba(9, 11, 16, 0)) !important;
+    z-index: 12;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-theme-selector {
+    background: rgba(255, 255, 255, 0.08) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 999px !important;
+    padding: 4px 10px !important;
+    color: #e2e8f0 !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-theme-selector label {
+    display: none;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-theme-selector select,
+  .light .dm-call-overlay:not(.minimized) .call-theme-selector select {
+    color: #f8fafc !important;
+    background: transparent !important;
+    font-size: 0.76rem !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-theme-selector select option,
+  .light .dm-call-overlay:not(.minimized) .call-theme-selector select option {
+    background: #0f172a !important;
+    color: #f8fafc !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-header-right {
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-type-badge,
+  .light .dm-call-overlay:not(.minimized) .call-type-badge {
+    background: rgba(255, 255, 255, 0.1) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    color: #f8fafc !important;
+    padding: 4px 10px !important;
+    font-size: 0.72rem !important;
+    white-space: nowrap !important;
+    flex-shrink: 0 !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-resize-toggle-btn,
+  .dm-call-overlay:not(.minimized) .call-minimize-toggle-btn,
+  .light .dm-call-overlay:not(.minimized) .call-resize-toggle-btn,
+  .light .dm-call-overlay:not(.minimized) .call-minimize-toggle-btn {
+    background: rgba(255, 255, 255, 0.1) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    color: #f8fafc !important;
+    width: 32px !important;
+    height: 32px !important;
+    flex-shrink: 0 !important;
+  }
+
+  .light .dm-call-overlay:not(.minimized) .call-resize-toggle-btn svg,
+  .light .dm-call-overlay:not(.minimized) .call-minimize-toggle-btn svg {
+    color: #f8fafc !important;
+    stroke: #f8fafc !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-streams-board {
+    flex: 1 !important;
+    min-height: 0 !important;
+    padding: 6px 10px !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .video-streams-container {
+    height: 100% !important;
+    border-radius: 18px !important;
+    overflow: hidden !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .video-box.local-video:not(.group-tile) {
+    width: 104px !important;
+    height: 148px !important;
+    bottom: 14px !important;
+    right: 12px !important;
+    border-radius: 14px !important;
+    border: 2px solid rgba(255, 255, 255, 0.25) !important;
+    background: #141923 !important;
+    overflow: hidden !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .local-video-placeholder {
+    background: #141923 !important;
+    color: #cbd5e1 !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .call-control-panel {
+    padding: 12px 16px max(18px, env(safe-area-inset-bottom)) !important;
+    gap: 12px !important;
+    justify-content: center !important;
+    background: rgba(15, 19, 28, 0.92) !important;
+    border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+    backdrop-filter: blur(16px);
+  }
+
+  .dm-call-overlay:not(.minimized) .control-btn {
+    width: 48px !important;
+    height: 48px !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .control-btn:not(.hang-up):not(.accept-call),
+  .light .dm-call-overlay.call-theme-glassmorphism:not(.minimized) .control-btn:not(.hang-up):not(.accept-call),
+  .light .dm-call-overlay:not(.minimized) .control-btn:not(.hang-up):not(.accept-call) {
+    background: rgba(255, 255, 255, 0.14) !important;
+    border: 1px solid rgba(255, 255, 255, 0.2) !important;
+    color: #f8fafc !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .control-btn:not(.hang-up):not(.accept-call) svg,
+  .light .dm-call-overlay.call-theme-glassmorphism:not(.minimized) .control-btn:not(.hang-up):not(.accept-call) svg,
+  .light .dm-call-overlay:not(.minimized) .control-btn:not(.hang-up):not(.accept-call) svg {
+    color: #f8fafc !important;
+    stroke: #f8fafc !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .control-btn.muted,
+  .light .dm-call-overlay:not(.minimized) .control-btn.muted,
+  .dm-call-overlay:not(.minimized) .control-btn.video-off,
+  .light .dm-call-overlay:not(.minimized) .control-btn.video-off {
+    background: rgba(239, 68, 68, 0.24) !important;
+    border-color: rgba(239, 68, 68, 0.55) !important;
+    color: #fca5a5 !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .control-btn.muted svg,
+  .light .dm-call-overlay:not(.minimized) .control-btn.muted svg,
+  .dm-call-overlay:not(.minimized) .control-btn.video-off svg,
+  .light .dm-call-overlay:not(.minimized) .control-btn.video-off svg {
+    color: #fca5a5 !important;
+    stroke: #fca5a5 !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .control-btn.hang-up {
+    width: 52px !important;
+    height: 52px !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .incoming-call-screen {
+    justify-content: space-between !important;
+    padding: 40px 20px 0 !important;
+    background: radial-gradient(circle at 50% 28%, rgba(16, 185, 129, 0.14), rgba(11, 14, 20, 0.98) 65%) !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .incoming-caller-hero .call-partner-name,
+  .light .dm-call-overlay:not(.minimized) .incoming-caller-hero .call-partner-name {
+    color: #f8fafc !important;
+    font-size: 1.45rem !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .incoming-caller-hero .call-status,
+  .light .dm-call-overlay:not(.minimized) .incoming-caller-hero .call-status {
+    color: rgba(203, 213, 225, 0.8) !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .incoming-actions {
+    gap: 54px !important;
+    padding: 18px 24px max(26px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .incoming-actions .control-btn {
+    width: 62px !important;
+    height: 62px !important;
+  }
+}
+
+/* Receiver Incoming Call Screen Enhancements (Desktop & Mobile) */
+.incoming-caller-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  padding: 12px 16px;
+}
+
+.incoming-call-type-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #10b981;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.incoming-action-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.incoming-action-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ce-text-muted, #94a3b8);
+}
+
+@media (max-width: 768px) {
+  .dm-call-overlay:not(.minimized) .audio-stream-container,
+  .light .dm-call-overlay.call-theme-glassmorphism:not(.minimized) .audio-stream-container {
+    background: radial-gradient(circle at 50% 35%, rgba(99, 102, 241, 0.18), rgba(11, 14, 20, 0.96) 72%) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-radius: 18px !important;
+    height: 100% !important;
+    color: #f8fafc !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .audio-stream-container .call-partner-name,
+  .light .dm-call-overlay.call-theme-glassmorphism:not(.minimized) .audio-stream-container .call-partner-name {
+    color: #f8fafc !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .audio-stream-container .call-status,
+  .light .dm-call-overlay.call-theme-glassmorphism:not(.minimized) .audio-stream-container .call-status {
+    color: rgba(203, 213, 225, 0.85) !important;
+  }
+
+  .dm-call-overlay:not(.minimized) .incoming-action-label,
+  .light .dm-call-overlay:not(.minimized) .incoming-action-label {
+    color: #e2e8f0 !important;
+  }
+}
+
+/* Google Phone / WhatsApp-style Accept Call Ripple + Bounce Animation */
+.control-btn.accept-call,
+.light .dm-call-overlay .control-btn.accept-call,
+.light .call-theme-glassmorphism .control-btn.accept-call {
+  position: relative !important;
+  background: #10b981 !important;
+  border: 2px solid #34d399 !important;
+  color: #ffffff !important;
+  overflow: visible !important;
+  animation: waAcceptFloat 1.6s ease-in-out infinite !important;
+}
+
+.control-btn.accept-call svg,
+.light .dm-call-overlay .control-btn.accept-call svg,
+.light .call-theme-glassmorphism .control-btn.accept-call svg {
+  color: #ffffff !important;
+  stroke: #ffffff !important;
+  animation: waAcceptIconShake 1.6s ease-in-out infinite;
+}
+
+.control-btn.accept-call::before,
+.control-btn.accept-call::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid rgba(16, 185, 129, 0.65);
+  pointer-events: none;
+  animation: waAcceptRipple 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.control-btn.accept-call::after {
+  animation-delay: 0.75s;
+}
+
+@keyframes waAcceptRipple {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes waAcceptFloat {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-4px) scale(1.05);
+  }
+}
+
+@keyframes waAcceptIconShake {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(-10deg);
+  }
+  35% {
+    transform: rotate(10deg);
+  }
+  50% {
+    transform: rotate(-6deg);
+  }
+  65% {
+    transform: rotate(0deg);
+  }
 }

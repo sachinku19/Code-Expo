@@ -2270,9 +2270,6 @@ function Dashboard() {
     containerWidth: 360,
     mainTop: 56,
     mainHeight: 600,
-    padTop: "0px",
-    padLeft: "0px",
-    padRight: "0px",
     bgColor: ""
   });
 
@@ -2309,19 +2306,18 @@ function Dashboard() {
           setMobileSlideDir("none");
         }
       }
-      // Clean up any leftover swipe transforms only AFTER React commits the new activeSection
+      // Clean up any leftover swipe transforms only AFTER React commits & paints the new activeSection
       requestAnimationFrame(() => {
-        const panes = mobileSwipeContainerRef.current?.querySelectorAll(".ce-mobile-tab-pane");
-        panes?.forEach((pane) => {
-          pane.classList.remove("is-swiping-neighbor", "is-swiping-active");
-          pane.style.transition = "";
-          pane.style.transform = "";
-          pane.style.top = "";
-          pane.style.height = "";
-          pane.style.paddingTop = "";
-          pane.style.paddingLeft = "";
-          pane.style.paddingRight = "";
-          pane.style.backgroundColor = "";
+        requestAnimationFrame(() => {
+          const panes = mobileSwipeContainerRef.current?.querySelectorAll(".ce-mobile-tab-pane");
+          panes?.forEach((pane) => {
+            pane.classList.remove("is-swiping-neighbor", "is-swiping-active");
+            pane.style.transition = "";
+            pane.style.transform = "";
+            pane.style.top = "";
+            pane.style.height = "";
+            pane.style.backgroundColor = "";
+          });
         });
       });
     }
@@ -2411,7 +2407,6 @@ function Dashboard() {
     const container = mobileSwipeContainerRef.current;
     const mainEl = document.querySelector(".ce-main-content");
     const mainRect = mainEl ? mainEl.getBoundingClientRect() : null;
-    const containerCs = container ? window.getComputedStyle(container) : null;
     const mainCs = mainEl ? window.getComputedStyle(mainEl) : null;
     const width = container?.clientWidth || window.innerWidth || 360;
     mobileSwipeStateRef.current = {
@@ -2425,9 +2420,6 @@ function Dashboard() {
       containerWidth: width,
       mainTop: mainRect ? mainRect.top : 56,
       mainHeight: mainRect ? mainRect.height : window.innerHeight - 116,
-      padTop: containerCs ? containerCs.paddingTop : "0px",
-      padLeft: containerCs ? containerCs.paddingLeft : "0px",
-      padRight: containerCs ? containerCs.paddingRight : "0px",
       bgColor: mainCs ? mainCs.backgroundColor : ""
     };
   }, [isMobileTransition, activeSection, MOBILE_PRIMARY_TABS, shouldIgnoreMobileSwipe]);
@@ -2472,9 +2464,6 @@ function Dashboard() {
           prevNeighbor.style.transition = "";
           prevNeighbor.style.top = "";
           prevNeighbor.style.height = "";
-          prevNeighbor.style.paddingTop = "";
-          prevNeighbor.style.paddingLeft = "";
-          prevNeighbor.style.paddingRight = "";
           prevNeighbor.style.backgroundColor = "";
         }
 
@@ -2498,13 +2487,14 @@ function Dashboard() {
           activePane.style.transition = "none";
           activePane.style.transform = `translate3d(${clampedDx}px, 0, 0)`;
         }
+        const wasAlreadyNeighbor = neighborPane.classList.contains("is-swiping-neighbor");
         neighborPane.classList.add("is-swiping-neighbor");
         neighborPane.style.top = `${st.mainTop}px`;
         neighborPane.style.height = `${st.mainHeight}px`;
-        neighborPane.style.paddingTop = st.padTop;
-        neighborPane.style.paddingLeft = st.padLeft;
-        neighborPane.style.paddingRight = st.padRight;
         if (st.bgColor) neighborPane.style.backgroundColor = st.bgColor;
+        if (!wasAlreadyNeighbor) {
+          neighborPane.scrollTop = tabScrollPositionsRef.current[nextId] || 0;
+        }
         neighborPane.style.transition = "none";
         neighborPane.style.transform = `translate3d(${neighborOffset}px, 0, 0)`;
       });
@@ -2538,9 +2528,6 @@ function Dashboard() {
         neighborPane.style.transform = "";
         neighborPane.style.top = "";
         neighborPane.style.height = "";
-        neighborPane.style.paddingTop = "";
-        neighborPane.style.paddingLeft = "";
-        neighborPane.style.paddingRight = "";
         neighborPane.style.backgroundColor = "";
       }
     };

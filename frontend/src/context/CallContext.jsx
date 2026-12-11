@@ -533,38 +533,88 @@ export function CallProvider({ children }) {
 
   const switchCamera = useCallback(async () => {
     if (!localStreamRef.current || activeCallRef.current?.type !== "video") return;
-    const nextMode = facingMode === "user" ? "environment" : "user";
-    try {
-      const newStream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: nextMode },
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
+    const prevMode = facingMode;
+    const nextMode = prevMode === "user" ? "environment" : "user";
+
+    // Release active camera track FIRST so Android WebView/Chrome unlocks the hardware camera
+    const oldVideoTracks = localStreamRef.current.getVideoTracks();
+    const currentDeviceId = oldVideoTracks[0]?.getSettings?.()?.deviceId || selectedVideoId || "";
+    oldVideoTracks.forEach((t) => {
+      localStreamRef.current.removeTrack(t);
+      t.stop();
+    });
+
+    const acquireCameraStream = async (mode, preferDeviceId) => {
+      // 1. Try exact facingMode first (works on mobile browsers that honor facingMode)
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { exact: mode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+      } catch (_) {}
+
+      // 2. Enumerate video devices & match by label or pick the other camera
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const cams = devices.filter((d) => d.kind === "videoinput");
+        setVideoDevices(cams);
+        if (cams.length > 1) {
+          const isBackRegex = /back|rear|environment|world|trás|trasera/i;
+          const isFrontRegex = /front|user|facetime|selfie|frontal/i;
+          let target =
+            mode === "environment"
+              ? cams.find((c) => isBackRegex.test(c.label) && c.deviceId !== preferDeviceId)
+              : cams.find((c) => isFrontRegex.test(c.label) && c.deviceId !== preferDeviceId);
+          if (!target) {
+            target = cams.find((c) => c.deviceId && c.deviceId !== preferDeviceId) || cams[0];
+          }
+          if (target?.deviceId) {
+            return await navigator.mediaDevices.getUserMedia({
+              video: { deviceId: { exact: target.deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } },
+              audio: false,
+            });
+          }
+        }
+      } catch (_) {}
+
+      // 3. Soft facingMode fallback
+      return await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       });
-      const newVideoTrack = newStream.getVideoTracks()[0];
-      if (!newVideoTrack) return;
+    };
 
-      const oldVideoTracks = localStreamRef.current.getVideoTracks();
-      oldVideoTracks.forEach((t) => {
-        localStreamRef.current.removeTrack(t);
-        t.stop();
-      });
+    try {
+      const newStream = await acquireCameraStream(nextMode, currentDeviceId);
+      const newVideoTrack = newStream.getVideoTracks()[0];
+      if (!newVideoTrack) throw new Error("No video track acquired");
+
       localStreamRef.current.addTrack(newVideoTrack);
       newVideoTrack.enabled = !isVideoOff;
 
       if (webrtcRef.current) {
         await webrtcRef.current.replaceTrack(newVideoTrack);
       }
+      const nextDeviceId = newVideoTrack.getSettings?.()?.deviceId || "";
+      if (nextDeviceId) setSelectedVideoId(nextDeviceId);
       setFacingMode(nextMode);
-      // Force local preview refresh with new MediaStream wrapper
       setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
     } catch (err) {
       console.warn("[WebRTC] Failed to switch camera:", err?.message);
-      showTransientError("Could not switch camera on this device.");
+      // Restore previous camera so user is never left without video
+      try {
+        const restoreStream = await acquireCameraStream(prevMode, "");
+        const restoreTrack = restoreStream.getVideoTracks()[0];
+        if (restoreTrack && localStreamRef.current) {
+          localStreamRef.current.addTrack(restoreTrack);
+          restoreTrack.enabled = !isVideoOff;
+          if (webrtcRef.current) await webrtcRef.current.replaceTrack(restoreTrack);
+          setLocalStream(new MediaStream(localStreamRef.current.getTracks()));
+        }
+      } catch (_) {}
+      showTransientError("Could not switch to rear camera on this device.");
     }
-  }, [facingMode, isVideoOff, showTransientError]);
+  }, [facingMode, selectedVideoId, isVideoOff, showTransientError]);
 
   const selectAudioDevice = useCallback(async (deviceId) => {
     setSelectedAudioId(deviceId);
@@ -676,23 +726,25 @@ export function CallProvider({ children }) {
 
   const handleAcceptCall = useCallback(async () => {
     const current = activeCallRef.current;
-    if (!current) return;
+    if (!current || current.status !== "incoming") return;
 
+    // 0ms instant UI feedback: stop ringtone & switch to connecting immediately
     clearCallError();
     setIsCallMinimized(false);
     callSynth.stopAll();
     setIsVideoOff(current.type !== "video");
+    setActiveCall((prev) => (prev ? { ...prev, status: "connecting" } : null));
 
     const manager = getWebRTCManager();
-    await manager.prepareIceServers();
+    const [, stream] = await Promise.all([
+      manager.prepareIceServers(),
+      startLocalStream(current.type)
+    ]);
 
-    const stream = await startLocalStream(current.type);
     if (!stream) {
       handleDeclineCall();
       return;
     }
-
-    setActiveCall((prev) => (prev ? { ...prev, status: "connecting" } : null));
 
     const callerId = current.caller?._id || current.partner._id || current.partner.id;
     const isGroup = Boolean(current.partner.isGroup);
